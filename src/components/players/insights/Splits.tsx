@@ -7,6 +7,7 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Meter, Segmented } from '@/components/ui/misc';
 import { cn } from '@/lib/utils';
+import { WeekdayBars } from './WeekdayBars';
 
 type Split = PlayerInsights['splits']['maps'][number];
 
@@ -19,14 +20,20 @@ function SplitLine({ split }: { split: Split }): React.ReactElement {
             <div className="flex items-baseline justify-between gap-2">
                 <span className="text-foreground text-sm font-medium">{split.label}</span>
                 <span className="tabular text-xs">
-                    <span className="text-foreground font-semibold">{split.winRate.toFixed(0)}%</span>
+                    <span className="text-foreground font-semibold">
+                        {split.winRate.toFixed(0)}%
+                    </span>
                     <span className="text-subtle">
                         {' '}
                         · {split.wins}–{losses}
                     </span>
                 </span>
             </div>
-            <Meter value={split.winRate} tone={split.winRate >= 50 ? 'win' : 'loss'} className="mt-1.5" />
+            <Meter
+                value={split.winRate}
+                tone={split.winRate >= 50 ? 'win' : 'loss'}
+                className="mt-1.5"
+            />
         </div>
     );
 }
@@ -39,7 +46,9 @@ function SplitCard({ title, splits }: { title: string; splits: Split[] }): React
     return (
         <Card className="p-5">
             <div className="mb-3 flex items-center justify-between gap-2">
-                <h3 className="text-muted text-xs font-semibold tracking-wider uppercase">{title}</h3>
+                <h3 className="text-muted text-xs font-semibold tracking-wider uppercase">
+                    {title}
+                </h3>
                 {better && delta >= 8 && (
                     <Badge tone="accent">
                         +{delta.toFixed(0)} pts in {better.label.toLowerCase()}
@@ -62,13 +71,17 @@ function SplitCard({ title, splits }: { title: string; splits: Split[] }): React
 function MapsTable({ maps }: { maps: Split[] }): React.ReactElement {
     const [sort, setSort] = useState<'games' | 'winRate'>('games');
     const eligible = maps.filter((m) => m.games >= MIN_MAP_GAMES);
-    const best = eligible.length > 1 ? eligible.reduce((x, y) => (y.winRate > x.winRate ? y : x)) : null;
-    const worst = eligible.length > 1 ? eligible.reduce((x, y) => (y.winRate < x.winRate ? y : x)) : null;
+    const best =
+        eligible.length > 1 ? eligible.reduce((x, y) => (y.winRate > x.winRate ? y : x)) : null;
+    const worst =
+        eligible.length > 1 ? eligible.reduce((x, y) => (y.winRate < x.winRate ? y : x)) : null;
 
     const rows = useMemo(
         () =>
             [...maps].sort((a, b) =>
-                sort === 'games' ? b.games - a.games || b.winRate - a.winRate : b.winRate - a.winRate || b.games - a.games
+                sort === 'games'
+                    ? b.games - a.games || b.winRate - a.winRate
+                    : b.winRate - a.winRate || b.games - a.games
             ),
         [maps, sort]
     );
@@ -125,7 +138,9 @@ function MapsTable({ maps }: { maps: Split[] }): React.ReactElement {
                                             <Meter
                                                 value={m.winRate}
                                                 tone={m.winRate >= 50 ? 'win' : 'loss'}
-                                                className={cn(m.games < MIN_MAP_GAMES && 'opacity-50')}
+                                                className={cn(
+                                                    m.games < MIN_MAP_GAMES && 'opacity-50'
+                                                )}
                                             />
                                             <span className="text-foreground w-10 shrink-0 text-right text-xs font-semibold">
                                                 {m.winRate.toFixed(0)}%
@@ -152,6 +167,7 @@ export function Splits({ splits }: { splits: PlayerInsights['splits'] }): React.
                 <SplitCard title="Margin" splits={splits.closeGames} />
             </div>
             <MapsTable maps={splits.maps} />
+            <WeekdayBars days={splits.weekdays} />
         </div>
     );
 }

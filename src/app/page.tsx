@@ -10,6 +10,7 @@ import { Leaderboard } from '@/components/dashboard/Leaderboard';
 import { Records } from '@/components/dashboard/Records';
 import { Playstyle } from '@/components/dashboard/Playstyle';
 import { ChemistryView, Leaders } from '@/components/dashboard/Insights';
+import { WeekdayGrid } from '@/components/dashboard/Weekdays';
 import type { PlayerRow } from '@/components/dashboard/types';
 
 const TABS = ['overview', 'leaderboard', 'leaders', 'chemistry', 'records', 'playstyle'] as const;
@@ -47,12 +48,54 @@ function Dashboard(): React.ReactElement {
                         value={tab}
                         onChange={setTab}
                         options={[
-                            { value: 'overview', label: <><LayoutGrid /> Overview</> },
-                            { value: 'leaderboard', label: <><BarChart3 /> Leaderboard</> },
-                            { value: 'leaders', label: <><Medal /> Leaders</> },
-                            { value: 'chemistry', label: <><HeartHandshake /> Chemistry</> },
-                            { value: 'records', label: <><Award /> Records</> },
-                            { value: 'playstyle', label: <><MapIcon /> Playstyle</> }
+                            {
+                                value: 'overview',
+                                label: (
+                                    <>
+                                        <LayoutGrid /> Overview
+                                    </>
+                                )
+                            },
+                            {
+                                value: 'leaderboard',
+                                label: (
+                                    <>
+                                        <BarChart3 /> Leaderboard
+                                    </>
+                                )
+                            },
+                            {
+                                value: 'leaders',
+                                label: (
+                                    <>
+                                        <Medal /> Leaders
+                                    </>
+                                )
+                            },
+                            {
+                                value: 'chemistry',
+                                label: (
+                                    <>
+                                        <HeartHandshake /> Chemistry
+                                    </>
+                                )
+                            },
+                            {
+                                value: 'records',
+                                label: (
+                                    <>
+                                        <Award /> Records
+                                    </>
+                                )
+                            },
+                            {
+                                value: 'playstyle',
+                                label: (
+                                    <>
+                                        <MapIcon /> Playstyle
+                                    </>
+                                )
+                            }
                         ]}
                         className="max-w-full overflow-x-auto"
                     />
@@ -61,8 +104,15 @@ function Dashboard(): React.ReactElement {
 
             <div key={tab} className="animate-slide-up">
                 {tab === 'overview' && <Overview />}
-                {tab === 'leaderboard' && <Leaderboard players={players.data} isLoading={players.isLoading} />}
-                {tab === 'leaders' && <Leaders />}
+                {tab === 'leaderboard' && (
+                    <Leaderboard players={players.data} isLoading={players.isLoading} />
+                )}
+                {tab === 'leaders' && (
+                    <div className="space-y-8">
+                        <Leaders />
+                        <WeekdayGrid />
+                    </div>
+                )}
                 {tab === 'chemistry' && <ChemistryView />}
                 {tab === 'records' && <Records />}
                 {tab === 'playstyle' && <Playstyle />}

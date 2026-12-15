@@ -1,7 +1,9 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { Activity } from 'lucide-react';
 import { useApi } from '@/lib/api';
+import { viewerTimeZone } from '@/lib/format';
 import type { PlayerInsights } from '@/lib/insights';
 import { Card } from '@/components/ui/card';
 import { EmptyState, SectionTitle, Skeleton } from '@/components/ui/misc';
@@ -30,9 +32,15 @@ function LoadingState(): React.ReactElement {
 
 /** Everything below the hero on /players/[id], driven by /api/players/[id]/insights. */
 export function PlayerInsightsSection({ playerId }: { playerId: string }): React.ReactElement {
-    const { data, error, isLoading } = useApi<PlayerInsights>(`/api/players/${playerId}/insights`);
+    // Weekday splits are bucketed in the viewer's timezone; resolve it after mount
+    // so the server render and the first client render agree.
+    const [tz, setTz] = useState<string | null>(null);
+    useEffect(() => setTz(viewerTimeZone()), []);
+    const { data, error, isLoading } = useApi<PlayerInsights>(
+        tz ? `/api/players/${playerId}/insights?tz=${encodeURIComponent(tz)}` : null
+    );
 
-    if (isLoading && !data) return <LoadingState />;
+    if ((isLoading || !tz) && !data) return <LoadingState />;
 
     if (error || !data) {
         return (
@@ -90,7 +98,10 @@ export function PlayerInsightsSection({ playerId }: { playerId: string }): React
             </section>
 
             <section>
-                <SectionTitle title="Career highs" description="Best single-game numbers. Click to open the game." />
+                <SectionTitle
+                    title="Career highs"
+                    description="Best single-game numbers. Click to open the game."
+                />
                 <CareerHighs
                     highs={data.careerHighs}
                     longestWinStreak={data.longestWinStreak}

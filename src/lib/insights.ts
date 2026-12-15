@@ -233,6 +233,42 @@ function sideOf(game: Game, playerId: string): 'blue' | 'orange' | null {
 }
 
 /* ------------------------------------------------------------------ */
+/* Days of the week                                                    */
+/* ------------------------------------------------------------------ */
+
+export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
+/** Validates an IANA timezone, falling back to UTC. */
+export function safeTimeZone(tz: string | null | undefined): string {
+    if (!tz) return 'UTC';
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: tz });
+        return tz;
+    } catch {
+        return 'UTC';
+    }
+}
+
+/**
+ * Weekday a game was played on, in the viewer's timezone. Games are stored
+ * in UTC, so an evening session in the Americas would otherwise land on
+ * the next day.
+ */
+function weekdayFormatter(tz: string): (d: Date) => Weekday {
+    const fmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: tz });
+    return (d) => fmt.format(d) as Weekday;
+}
+
+/** Seven splits in Mon..Sun order, including days with no games. */
+function weekdaySplits(m: Map<string, [number, number]>): Split[] {
+    return WEEKDAYS.map((day) => {
+        const [g, w] = m.get(day) ?? [0, 0];
+        return toSplit(day, g, w);
+    });
+}
+
+/* ------------------------------------------------------------------ */
 /* Player insights                                                     */
 /* ------------------------------------------------------------------ */
 
@@ -277,6 +313,8 @@ export interface PlayerInsights {
         maps: Split[];
         overtime: Split[];
         closeGames: Split[];
+        /** Mon..Sun in the requested timezone; always 7 entries */
+        weekdays: Split[];
     };
     teammates: PersonLink[];
     opponents: PersonLink[];
@@ -288,10 +326,7 @@ export interface PlayerInsights {
 
 const MIN_GAMES_FOR_RANK = 3;
 
-function percentileRanks(
-    target: string,
-    accs: Map<string, Acc>
-): Partial<Record<AvgKey, number>> {
+function percentileRanks(target: string, accs: Map<string, Acc>): Partial<Record<AvgKey, number>> {
     const eligible = [...accs.entries()].filter(([, a]) => a.games >= MIN_GAMES_FOR_RANK);
     const mine = accs.get(target);
     if (!mine || eligible.length < 2 || mine.games < MIN_GAMES_FOR_RANK) return {};
@@ -305,8 +340,12 @@ function percentileRanks(
     return out;
 }
 
-export async function getPlayerInsights(playerId: string): Promise<PlayerInsights | null> {
+export async function getPlayerInsights(
+    playerId: string,
+    timeZone = 'UTC'
+): Promise<PlayerInsights | null> {
     const games = await loadGames();
+    const weekdayOf = weekdayFormatter(safeTimeZone(timeZone));
 
     const all = new Map<string, Acc>();
     const group = new Acc();
@@ -318,6 +357,7 @@ export async function getPlayerInsights(playerId: string): Promise<PlayerInsight
     const mapSplit = new Map<string, [number, number]>();
     const otSplit = new Map<string, [number, number]>();
     const closeSplit = new Map<string, [number, number]>();
+    const daySplit = new Map<string, [number, number]>();
     const mates = new Map<string, PersonLink>();
     const opps = new Map<string, PersonLink>();
     const highs = new Map<string, CareerHigh>();
@@ -379,7 +419,12 @@ export async function getPlayerInsights(playerId: string): Promise<PlayerInsight
         bump(colorSplit, side === 'blue' ? 'Blue' : 'Orange', won);
         bump(mapSplit, game.map, won);
         bump(otSplit, game.overtime ? 'Overtime' : 'Regulation', won);
-        bump(closeSplit, Math.abs(team.goals - other.goals) <= 1 ? 'One-goal games' : 'Decided by 2+', won);
+        bump(daySplit, weekdayOf(game.date), won);
+        bump(
+            closeSplit,
+            Math.abs(team.goals - other.goals) <= 1 ? 'One-goal games' : 'Decided by 2+',
+            won
+        );
         for (const t of team.players) if (t.globalPlayer.id !== playerId) link(mates, t, won);
         for (const o of other.players) link(opps, o, won);
 
@@ -436,7 +481,8 @@ export async function getPlayerInsights(playerId: string): Promise<PlayerInsight
             color: splits(colorSplit),
             maps: splits(mapSplit),
             overtime: splits(otSplit),
-            closeGames: splits(closeSplit)
+            closeGames: splits(closeSplit),
+            weekdays: weekdaySplits(daySplit)
         },
         teammates: [...mates.values()].sort((a, b) => b.games - a.games),
         opponents: [...opps.values()].sort((a, b) => b.games - a.games),
@@ -476,11 +522,23 @@ const LEADER_DEFS: Omit<LeaderBoard, 'entries'>[] = [
     { key: 'assists', label: 'Assists / game', unit: '', category: 'Offense' },
     { key: 'mvpRate', label: 'MVP rate', unit: '%', category: 'Offense' },
     { key: 'saves', label: 'Saves / game', unit: '', category: 'Defense' },
-    { key: 'lastDefenderGoals', label: 'Conceded as last man', unit: '', category: 'Defense', lowerIsBetter: true },
+    {
+        key: 'lastDefenderGoals',
+        label: 'Conceded as last man',
+        unit: '',
+        category: 'Defense',
+        lowerIsBetter: true
+    },
     { key: 'mostBackPct', label: 'Time as last man', unit: '%', category: 'Defense' },
     { key: 'boostBpm', label: 'Boost / minute', unit: '', category: 'Boost' },
     { key: 'boostStolen', label: 'Boost stolen / game', unit: '', category: 'Boost' },
-    { key: 'zeroBoostPct', label: 'Time on 0 boost', unit: '%', category: 'Boost', lowerIsBetter: true },
+    {
+        key: 'zeroBoostPct',
+        label: 'Time on 0 boost',
+        unit: '%',
+        category: 'Boost',
+        lowerIsBetter: true
+    },
     { key: 'avgSpeed', label: 'Avg speed', unit: 'uu/s', category: 'Movement' },
     { key: 'supersonicPct', label: 'Supersonic time', unit: '%', category: 'Movement' },
     { key: 'highAirPct', label: 'High air time', unit: '%', category: 'Movement' },
@@ -489,7 +547,13 @@ const LEADER_DEFS: Omit<LeaderBoard, 'entries'>[] = [
     { key: 'behindBallPct', label: 'Behind the ball', unit: '%', category: 'Positioning' },
     { key: 'closestToBallPct', label: 'Closest to ball', unit: '%', category: 'Positioning' },
     { key: 'demos', label: 'Demos / game', unit: '', category: 'Aggression' },
-    { key: 'demosTaken', label: 'Demoed / game', unit: '', category: 'Aggression', lowerIsBetter: true }
+    {
+        key: 'demosTaken',
+        label: 'Demoed / game',
+        unit: '',
+        category: 'Aggression',
+        lowerIsBetter: true
+    }
 ];
 
 export async function getStatLeaders(minGames = 3): Promise<LeaderBoard[]> {
@@ -637,4 +701,113 @@ export async function getChemistry(minGames = 3): Promise<Chemistry> {
                 .sort((a, b) => b.games - a.games)
         }
     };
+}
+
+/* ------------------------------------------------------------------ */
+/* Weekday breakdown across players                                    */
+/* ------------------------------------------------------------------ */
+
+export interface PlayerWeekdays {
+    id: string;
+    name: string;
+    imageUrl: string | null;
+    games: number;
+    wins: number;
+    /** Mon..Sun; always 7 entries */
+    days: Split[];
+    /** Best/worst day among days with at least `minGames` games; null if none qualify */
+    best: Split | null;
+    worst: Split | null;
+}
+
+export interface WeekdayBreakdown {
+    timeZone: string;
+    minGames: number;
+    /** Games played per day, group-wide (each game counted once; win fields unused) */
+    overall: Split[];
+    players: PlayerWeekdays[];
+}
+
+export async function getWeekdayBreakdown(
+    timeZone = 'UTC',
+    minGames = 3
+): Promise<WeekdayBreakdown> {
+    const tz = safeTimeZone(timeZone);
+    const weekdayOf = weekdayFormatter(tz);
+    const games = await loadGames();
+
+    const overall = new Map<string, [number, number]>();
+    const per = new Map<
+        string,
+        {
+            who: Row['globalPlayer'];
+            days: Map<string, [number, number]>;
+            games: number;
+            wins: number;
+        }
+    >();
+
+    for (const game of games) {
+        const day = weekdayOf(game.date);
+        const o = overall.get(day) ?? [0, 0];
+        o[0]++;
+        overall.set(day, o);
+
+        const blueWon = game.blue.goals > game.orange.goals;
+        for (const [side, won] of [
+            [game.blue, blueWon],
+            [game.orange, !blueWon]
+        ] as const) {
+            for (const p of side.players) {
+                const e = per.get(p.globalPlayer.id) ?? {
+                    who: p.globalPlayer,
+                    days: new Map(),
+                    games: 0,
+                    wins: 0
+                };
+                e.games++;
+                if (won) e.wins++;
+                const d = e.days.get(day) ?? [0, 0];
+                d[0]++;
+                if (won) d[1]++;
+                e.days.set(day, d);
+                per.set(p.globalPlayer.id, e);
+            }
+        }
+    }
+
+    const players: PlayerWeekdays[] = [...per.values()]
+        .map((e) => {
+            const days = weekdaySplits(e.days);
+            const eligible = days.filter((d) => d.games >= minGames);
+            // Ties broken by sample size: more games = more convincing.
+            const best = eligible.length
+                ? eligible.reduce((a, b) =>
+                      b.winRate > a.winRate || (b.winRate === a.winRate && b.games > a.games)
+                          ? b
+                          : a
+                  )
+                : null;
+            const worst =
+                eligible.length > 1
+                    ? eligible.reduce((a, b) =>
+                          b.winRate < a.winRate || (b.winRate === a.winRate && b.games > a.games)
+                              ? b
+                              : a
+                      )
+                    : null;
+            return {
+                id: e.who.id,
+                name: e.who.name,
+                imageUrl: e.who.imageUrl,
+                games: e.games,
+                wins: e.wins,
+                days,
+                best,
+                worst: worst && best && worst.label === best.label ? null : worst
+            };
+        })
+        .sort((a, b) => b.games - a.games);
+
+    return { timeZone: tz, minGames, overall: weekdaySplits(overall), players };
 }

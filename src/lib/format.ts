@@ -56,3 +56,12 @@ export function splitTeam(s: string | undefined): string[] {
         .map((p) => p.trim())
         .filter(Boolean);
 }
+
+/** The viewer's IANA timezone (browser only; UTC during SSR). */
+export function viewerTimeZone(): string {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch {
+        return 'UTC';
+    }
+}
