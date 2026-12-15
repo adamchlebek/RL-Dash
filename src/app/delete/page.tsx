@@ -1,130 +1,181 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { GameHistoryResult } from '@/models/stats';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useMemo, useState } from 'react';
+import { KeyRound, Search, Trash2, Trophy } from 'lucide-react';
+import { useApi, refreshAll } from '@/lib/api';
+import { fmtSmartDate, parseScore } from '@/lib/format';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { EmptyState, Input, PageHeader, Skeleton } from '@/components/ui/misc';
+import { PlayerChip } from '@/components/game/MatchRow';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle
+} from '@/components/ui/dialog';
+import type { GameHistoryResult } from '@/models/stats';
 
 export default function DeletePage(): React.ReactElement {
-    const [games, setGames] = useState<GameHistoryResult[]>([]);
-    const [loading, setLoading] = useState<boolean>(true);
-    const [gameToDelete, setGameToDelete] = useState<GameHistoryResult | null>(null);
-    const [password, setPassword] = useState<string>('');
-    const [error, setError] = useState<string>('');
+    const { data, isLoading, mutate } = useApi<GameHistoryResult[]>('/api/stats/games');
+    const [query, setQuery] = useState('');
+    const [target, setTarget] = useState<GameHistoryResult | null>(null);
+    const [password, setPassword] = useState('');
+    const [error, setError] = useState('');
+    const [deleting, setDeleting] = useState(false);
 
-    useEffect(() => {
-        const fetchGames = async (): Promise<void> => {
-            try {
-                const response = await fetch('/api/stats/games');
-                if (!response.ok) throw new Error('Failed to fetch games');
-                const data = await response.json();
-                setGames(data);
-            } catch (error) {
-                console.error('Error fetching games:', error);
-            } finally {
-                setLoading(false);
-            }
-        };
+    const games = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        const all = data ?? [];
+        if (!q) return all;
+        return all.filter((g) =>
+            [...g.winningTeam, ...g.losingTeam].some((p) => p.toLowerCase().includes(q))
+        );
+    }, [data, query]);
 
-        fetchGames();
-    }, []);
+    const close = () => {
+        setTarget(null);
+        setPassword('');
+        setError('');
+    };
 
-    const handleDelete = async (gameId: string): Promise<void> => {
+    const handleDelete = async (): Promise<void> => {
+        if (!target) return;
         if (!password) {
             setError('Please enter a password');
             return;
         }
+        setDeleting(true);
         try {
-            const response = await fetch(`/api/game/${gameId}`, {
+            const response = await fetch(`/api/game/${target.id}`, {
                 method: 'DELETE',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ password })
             });
             if (!response.ok) {
-                const data = await response.json();
-                throw new Error(data.error || 'Failed to delete game');
+                const body = await response.json().catch(() => ({}));
+                throw new Error(body.error || 'Failed to delete game');
             }
-            setGames(games.filter((game) => game.id !== gameId));
-            setGameToDelete(null);
-            setPassword('');
-            setError('');
-        } catch (error) {
-            setError(error instanceof Error ? error.message : 'Failed to delete game');
+            const id = target.id;
+            await mutate((prev) => prev?.filter((g) => g.id !== id), { revalidate: false });
+            close();
+            void refreshAll();
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'Failed to delete game');
+        } finally {
+            setDeleting(false);
         }
     };
 
-    if (loading) {
-        return <div className="flex min-h-screen items-center justify-center">Loading...</div>;
-    }
-
     return (
-        <div className="container mx-auto p-4">
-            <h1 className="mb-4 text-2xl font-bold">Delete Games</h1>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {games.map((game) => (
-                    <div key={game.id} className="flex flex-col rounded-lg border p-3">
-                        <div className="mb-1 flex justify-between">
-                            <span className="text-sm text-gray-500">
-                                {new Date(game.date).toLocaleDateString()}
-                            </span>
-                            <span className="font-semibold">{game.score}</span>
-                        </div>
-                        <div className="mb-1 text-sm">
-                            <span className="text-green-600">W: </span>
-                            {game.winningTeam.join(', ')}
-                        </div>
-                        <div className="mb-1 text-sm">
-                            <span className="text-red-600">L: </span>
-                            {game.losingTeam.join(', ')}
-                        </div>
-                        <button
-                            onClick={() => setGameToDelete(game)}
-                            className="mt-1 cursor-pointer rounded bg-red-500 px-2 py-1 text-sm text-white hover:bg-red-600"
-                        >
-                            Delete
-                        </button>
-                    </div>
-                ))}
-            </div>
+        <div className="space-y-6">
+            <PageHeader
+                eyebrow="Admin"
+                title="Delete games"
+                description="Permanently remove a game and its stats. Requires the delete password."
+            />
 
-            <Dialog open={gameToDelete !== null} onOpenChange={() => setGameToDelete(null)}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Confirm Delete</DialogTitle>
-                    </DialogHeader>
-                    <p className="text-muted-foreground">
-                        Are you sure you want to delete this game?
-                    </p>
-                    {error && (
-                        <div className="mb-2 rounded-lg bg-red-100 p-2 text-sm text-red-600">
-                            {error}
-                        </div>
-                    )}
-                    <input
-                        type="password"
-                        value={password}
-                        onChange={(e) => {
-                            setPassword(e.target.value);
-                            setError('');
-                        }}
-                        placeholder="Enter delete password"
-                        className="mt-2 rounded-lg border p-2"
-                    />
-                    <div className="mt-4 flex justify-end gap-4">
-                        <button
-                            onClick={() => setGameToDelete(null)}
-                            className="rounded-lg bg-zinc-700 px-4 py-2 font-medium text-white transition-colors hover:bg-zinc-600"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            onClick={() => gameToDelete && handleDelete(gameToDelete.id)}
-                            className="rounded-lg bg-red-500 px-4 py-2 font-medium text-white transition-colors hover:bg-red-600"
-                        >
-                            Delete
-                        </button>
+            <Input
+                icon={<Search />}
+                placeholder="Filter by player name…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="max-w-md"
+            />
+
+            <Card className="overflow-hidden">
+                {isLoading && !data ? (
+                    <div className="divide-border divide-y">
+                        {Array.from({ length: 6 }).map((_, i) => (
+                            <div key={i} className="flex items-center gap-4 px-5 py-4">
+                                <Skeleton className="h-4 w-32" />
+                                <Skeleton className="h-5 flex-1" />
+                                <Skeleton className="h-8 w-20" />
+                            </div>
+                        ))}
                     </div>
+                ) : games.length === 0 ? (
+                    <EmptyState icon={<Trophy />} title="No games found" />
+                ) : (
+                    <div className="divide-border divide-y">
+                        {games.map((g) => {
+                            const [a, b] = parseScore(g.score);
+                            return (
+                                <div
+                                    key={g.id}
+                                    className="hover:bg-surface-2/60 flex flex-col gap-3 px-5 py-3.5 transition-colors sm:flex-row sm:items-center sm:gap-4"
+                                >
+                                    <span className="text-muted tabular w-40 shrink-0 text-xs">
+                                        {fmtSmartDate(g.date)}
+                                    </span>
+                                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                                        {g.winningTeam.map((p) => (
+                                            <PlayerChip key={p} name={p} tone="win" />
+                                        ))}
+                                        <span className="tabular mx-1.5 font-mono text-sm font-semibold">
+                                            {Math.max(a, b)}–{Math.min(a, b)}
+                                        </span>
+                                        {g.losingTeam.map((p) => (
+                                            <PlayerChip key={p} name={p} tone="loss" />
+                                        ))}
+                                    </div>
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        className="hover:text-loss self-start sm:self-auto"
+                                        onClick={() => setTarget(g)}
+                                    >
+                                        <Trash2 /> Delete
+                                    </Button>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+            </Card>
+
+            <Dialog open={target !== null} onOpenChange={(o) => !o && close()}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Delete this game?</DialogTitle>
+                        <DialogDescription>
+                            {target && (
+                                <>
+                                    {target.winningTeam.join(', ')} vs {target.losingTeam.join(', ')} ·{' '}
+                                    {fmtSmartDate(target.date)}. This can&apos;t be undone.
+                                </>
+                            )}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form
+                        className="space-y-3"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleDelete();
+                        }}
+                    >
+                        <Input
+                            type="password"
+                            icon={<KeyRound />}
+                            value={password}
+                            autoFocus
+                            onChange={(e) => {
+                                setPassword(e.target.value);
+                                setError('');
+                            }}
+                            placeholder="Delete password"
+                        />
+                        {error && (
+                            <p className="bg-loss-soft text-loss rounded-lg px-3 py-2 text-sm">{error}</p>
+                        )}
+                        <div className="flex justify-end gap-2 pt-2">
+                            <Button onClick={close}>Cancel</Button>
+                            <Button type="submit" variant="danger" disabled={deleting}>
+                                <Trash2 /> {deleting ? 'Deleting…' : 'Delete game'}
+                            </Button>
+                        </div>
+                    </form>
                 </DialogContent>
             </Dialog>
         </div>

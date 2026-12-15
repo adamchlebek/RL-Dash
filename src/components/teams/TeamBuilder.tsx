@@ -1,684 +1,485 @@
-import { useState } from 'react';
-import {
-    DndContext,
-    DragEndEvent,
-    DragOverlay,
-    DragStartEvent,
-    useDraggable,
-    useDroppable
-} from '@dnd-kit/core';
-import type { CSSProperties } from 'react';
-import { GlobalPlayer } from '@prisma/client';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { GameDetailsModal } from '../GameDetailsModal';
+'use client';
 
-interface Player {
-    id: string;
+import { useMemo, useState } from 'react';
+import type { GlobalPlayer } from '@prisma/client';
+import { ArrowLeft, Loader2, Plus, RotateCcw, Search, Shuffle, Swords, X } from 'lucide-react';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Avatar, EmptyState, FormGuide, Input, Segmented } from '@/components/ui/misc';
+import { GameDetailsModal } from '@/components/GameDetailsModal';
+import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
+
+interface Slot {
+    id: string; // GlobalPlayer.id, or 'wildcard'
     platformId: string;
     name: string;
-    avatar?: string;
+    avatar?: string | null;
 }
 
-interface TeamBuilderProps {
-    teamSize: 2 | 3;
-    players: GlobalPlayer[];
-    onCalculate: (
-        team1: { id: string; name: string }[],
-        team2: { id: string; name: string }[]
-    ) => void;
-    isCalculated: boolean;
-    isCalculating: boolean;
-    teamStats: {
-        team1Stats: {
-            wins: number;
-            losses: number;
-            winRate: number;
-            totalGoals: number;
-            recentPerformance: ('W' | 'L')[];
-        };
-        team2Stats: {
-            wins: number;
-            losses: number;
-            winRate: number;
-            totalGoals: number;
-            recentPerformance: ('W' | 'L')[];
-        };
-        matchHistory: {
-            id: string;
-            winner: 1 | 2;
-            score: string;
-            date: string;
-            team1: string[];
-            team2: string[];
-            originalTeam1: { id: string; name: string }[];
-            originalTeam2: { id: string; name: string }[];
-        }[];
-    } | null;
+interface SideStats {
+    wins: number;
+    losses: number;
+    winRate: number;
+    totalGoals: number;
+    recentPerformance: ('W' | 'L')[];
 }
 
-interface TeamSlotProps {
-    id: string;
-    player: Player | null;
+interface MatchupResult {
+    team1Stats: SideStats;
+    team2Stats: SideStats;
+    matchHistory: {
+        id: string;
+        winner: 1 | 2;
+        score: string;
+        date: string;
+        team1: string[];
+        team2: string[];
+    }[];
 }
 
-const WILDCARD: Player = {
-    id: 'wildcard',
-    platformId: 'wildcard',
-    name: 'Wildcard',
-    avatar: undefined
-};
+type Side = 1 | 2;
 
-function TeamSlot({ id, player }: TeamSlotProps): React.ReactElement {
-    const { setNodeRef, isOver } = useDroppable({
-        id,
-        data: {
-            accepts: ['player']
-        }
-    });
+const WILDCARD: Slot = { id: 'wildcard', platformId: 'wildcard', name: 'Wildcard' };
 
-    return (
-        <div
-            ref={setNodeRef}
-            className={`h-32 w-32 ${!player ? 'border-2 border-dashed' : ''} flex items-center justify-center rounded-lg bg-gray-900 ${
-                isOver ? 'border-blue-500' : !player ? 'border-gray-300' : ''
-            }`}
-        >
-            {player && <DraggablePlayer player={player} slotId={id} />}
-            {!player && <span className="text-2xl text-gray-500">+</span>}
-        </div>
-    );
-}
-
-function DraggablePlayer({
-    player,
-    slotId
-}: {
-    player: Player;
-    slotId?: string;
-}): React.ReactElement {
-    const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
-        id: slotId && player.id === 'wildcard' ? `${player.id}-${slotId}` : player.id,
-        data: {
-            type: 'player',
-            player
-        }
-    });
-
-    if (isDragging) {
-        return <div ref={setNodeRef} />;
+const sideStyle = {
+    1: {
+        label: 'Team 1',
+        text: 'text-blue-team',
+        soft: 'bg-blue-team-soft',
+        ring: 'ring-blue-team',
+        dot: 'bg-blue-team'
+    },
+    2: {
+        label: 'Team 2',
+        text: 'text-orange-team',
+        soft: 'bg-orange-team-soft',
+        ring: 'ring-orange-team',
+        dot: 'bg-orange-team'
     }
+} as const;
 
-    const style: CSSProperties | undefined = transform
-        ? {
-              transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`
-          }
-        : undefined;
-
-    return (
-        <div
-            ref={setNodeRef}
-            style={style}
-            {...listeners}
-            {...attributes}
-            className={`flex h-32 w-32 cursor-grab flex-col items-center justify-center rounded-lg border shadow-sm ${
-                player.id === 'wildcard'
-                    ? 'border-purple-300 bg-gradient-to-r from-purple-500/10 via-pink-500/10 to-red-500/10'
-                    : 'border-gray-200 bg-white'
-            }`}
-        >
-            <div
-                className={`mb-2 h-16 w-16 overflow-hidden rounded-full ${
-                    player.id === 'wildcard'
-                        ? 'bg-gradient-to-r from-purple-500 via-pink-500 to-red-500'
-                        : 'bg-gray-200'
-                }`}
-            >
-                {player.avatar && (
-                    <img
-                        src={player.avatar}
-                        alt={player.name}
-                        className="h-full w-full rounded-full object-cover"
-                    />
-                )}
+function SlotCard({
+    slot,
+    side,
+    onClear
+}: {
+    slot: Slot | null;
+    side: Side;
+    onClear: () => void;
+}): React.ReactElement {
+    const s = sideStyle[side];
+    if (!slot) {
+        return (
+            <div className="border-border text-subtle flex h-14 items-center justify-center gap-2 rounded-xl border border-dashed text-xs">
+                <Plus className="h-3.5 w-3.5" />
+                Open slot
             </div>
-            <p
-                className={`w-full px-2 text-center text-sm font-semibold ${
-                    player.id === 'wildcard'
-                        ? 'bg-gradient-to-r from-purple-500 via-pink-500 to-red-500 bg-clip-text text-transparent'
-                        : 'text-gray-800'
-                }`}
-            >
-                {player.name}
-            </p>
-        </div>
-    );
-}
-
-function PlayerPool({ children }: { children: React.ReactNode }): React.ReactElement {
-    const { setNodeRef, isOver } = useDroppable({
-        id: 'pool',
-        data: {
-            accepts: ['player']
-        }
-    });
-
-    return (
-        <div
-            ref={setNodeRef}
-            className={`h-full rounded-lg bg-gray-800 p-4 ${isOver ? 'ring-2 ring-blue-500' : ''}`}
-        >
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
-                {children}
-            </div>
-        </div>
-    );
-}
-
-export default function TeamBuilder({
-    teamSize,
-    players,
-    onCalculate,
-    isCalculated,
-    teamStats,
-    isCalculating
-}: TeamBuilderProps): React.ReactElement {
-    const [teams, setTeams] = useState<{ [key: string]: Player | null }>({});
-    const [availablePlayers, setAvailablePlayers] = useState<Player[]>(
-        players.map((p) => ({
-            id: p.id,
-            platformId: p.platformId,
-            name: p.name,
-            avatar: p.imageUrl || undefined
-        }))
-    );
-    const [activeId, setActiveId] = useState<string | null>(null);
-    const [showResults, setShowResults] = useState<boolean>(false);
-    const [currentPage, setCurrentPage] = useState<number>(1);
-    const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
-    const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-    const ITEMS_PER_PAGE = 10;
-
-    const resetTeam = (teamNumber: 1 | 2): void => {
-        const teamKeys = Array.from({ length: teamSize }).map((_, i) => `team${teamNumber}-${i}`);
-        const teamPlayers = teamKeys
-            .map((key) => teams[key])
-            .filter((player) => player && player.id !== 'wildcard') as Player[];
-
-        setTeams((prev) => {
-            const newTeams = { ...prev };
-            teamKeys.forEach((key) => {
-                delete newTeams[key];
-            });
-            return newTeams;
-        });
-
-        setAvailablePlayers((prev) => [...prev, ...teamPlayers]);
-    };
-
-    const handleDragStart = (event: DragStartEvent): void => {
-        setActiveId(event.active.id.toString());
-    };
-
-    const handleDragEnd = (event: DragEndEvent): void => {
-        setActiveId(null);
-        const { active, over } = event;
-
-        if (!over) return;
-
-        const playerId = active.id.toString();
-        const targetId = over.id.toString();
-
-        if (targetId === 'pool') {
-            if (playerId.startsWith('wildcard-')) {
-                const [, , slotIndex] = playerId.split('-');
-                const teamSlotKey = `team2-${slotIndex}`;
-
-                setTeams((prev) => {
-                    const newTeams = { ...prev };
-                    delete newTeams[teamSlotKey];
-                    return newTeams;
-                });
-                return;
-            }
-
-            const teamSlotKey = Object.entries(teams).find(
-                ([, player]) => player?.id === playerId
-            )?.[0];
-
-            if (teamSlotKey) {
-                const player = teams[teamSlotKey];
-                if (player) {
-                    if (player.id !== 'wildcard') {
-                        setAvailablePlayers((prev) => [...prev, player]);
-                    }
-                    setTeams((prev) => {
-                        const newTeams = { ...prev };
-                        delete newTeams[teamSlotKey];
-                        return newTeams;
-                    });
-                }
-            }
-            return;
-        }
-
-        if (playerId === 'wildcard') {
-            const existingPlayer = teams[targetId];
-            if (existingPlayer && existingPlayer.id !== 'wildcard') {
-                setAvailablePlayers((prev) => [...prev, existingPlayer]);
-            }
-            setTeams((prev) => ({
-                ...prev,
-                [targetId]: WILDCARD
-            }));
-            return;
-        }
-
-        const sourceSlot = Object.entries(teams).find(([, player]) => player?.id === playerId)?.[0];
-        const player = sourceSlot
-            ? teams[sourceSlot]
-            : availablePlayers.find((p) => p.id === playerId);
-
-        if (!player) return;
-
-        const existingPlayer = teams[targetId];
-
-        setTeams((prev) => {
-            const newTeams = { ...prev };
-
-            if (sourceSlot) {
-                if (existingPlayer && existingPlayer.id !== 'wildcard') {
-                    newTeams[sourceSlot] = existingPlayer;
-                } else {
-                    delete newTeams[sourceSlot];
-                }
-            } else if (existingPlayer && existingPlayer.id !== 'wildcard') {
-                setAvailablePlayers((prev) => [...prev, existingPlayer]);
-            }
-
-            if (availablePlayers.some((p) => p.id === playerId)) {
-                setAvailablePlayers((prev) => prev.filter((p) => p.id !== playerId));
-            }
-
-            newTeams[targetId] = player;
-            return newTeams;
-        });
-    };
-
-    const handleCalculateClick = (): void => {
-        const newTeams = { ...teams };
-
-        Array.from({ length: teamSize }).forEach((_, i) => {
-            if (!teams[`team1-${i}`]) newTeams[`team1-${i}`] = WILDCARD;
-            if (!teams[`team2-${i}`]) newTeams[`team2-${i}`] = WILDCARD;
-        });
-
-        setTeams(newTeams);
-
-        const team1Players = Array.from({ length: teamSize }).map((_, i) => newTeams[`team1-${i}`]);
-        const team2Players = Array.from({ length: teamSize }).map((_, i) => newTeams[`team2-${i}`]);
-
-        setShowResults(false);
-        onCalculate(
-            team1Players.map((p) => ({
-                id: p!.platformId,
-                name: p!.name
-            })),
-            team2Players.map((p) => ({
-                id: p!.platformId,
-                name: p!.name
-            }))
         );
-        setShowResults(true);
+    }
+    const wild = slot.id === 'wildcard';
+    return (
+        <div className={cn('animate-fade-in flex h-14 items-center gap-3 rounded-xl px-3', s.soft)}>
+            {wild ? (
+                <div className="bg-accent-soft text-accent flex h-8 w-8 items-center justify-center rounded-full">
+                    <Shuffle className="h-4 w-4" />
+                </div>
+            ) : (
+                <Avatar name={slot.name} src={slot.avatar} size={32} />
+            )}
+            <div className="min-w-0 flex-1">
+                <p className={cn('truncate text-sm font-semibold', wild ? 'text-accent' : 'text-foreground')}>
+                    {slot.name}
+                </p>
+                {wild && <p className="text-muted text-[11px]">Any player</p>}
+            </div>
+            <button
+                onClick={onClear}
+                className="text-muted hover:text-foreground hover:bg-surface/60 cursor-pointer rounded-md p-1"
+                aria-label={`Remove ${slot.name}`}
+            >
+                <X className="h-3.5 w-3.5" />
+            </button>
+        </div>
+    );
+}
+
+function TeamPanel({
+    side,
+    slots,
+    active,
+    onActivate,
+    onClear,
+    onReset
+}: {
+    side: Side;
+    slots: (Slot | null)[];
+    active: boolean;
+    onActivate: () => void;
+    onClear: (i: number) => void;
+    onReset: () => void;
+}): React.ReactElement {
+    const s = sideStyle[side];
+    return (
+        <Card
+            onClick={onActivate}
+            className={cn(
+                'cursor-pointer p-4 transition-shadow',
+                active && cn('ring-2', s.ring)
+            )}
+        >
+            <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                    <span className={cn('h-2 w-2 rounded-full', s.dot)} />
+                    <h3 className={cn('text-sm font-semibold tracking-wide uppercase', s.text)}>
+                        {s.label}
+                    </h3>
+                    {active && <span className="text-muted text-xs">· adding here</span>}
+                </div>
+                <button
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onReset();
+                    }}
+                    className="text-muted hover:text-foreground cursor-pointer text-xs"
+                >
+                    Clear
+                </button>
+            </div>
+            <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
+                {slots.map((slot, i) => (
+                    <SlotCard key={i} slot={slot} side={side} onClear={() => onClear(i)} />
+                ))}
+            </div>
+        </Card>
+    );
+}
+
+function StatBlock({ label, a, b }: { label: string; a: React.ReactNode; b: React.ReactNode }) {
+    return (
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 py-2.5">
+            <div className="text-blue-team tabular text-right text-lg font-semibold">{a}</div>
+            <div className="text-muted w-24 text-center text-xs font-medium tracking-wider uppercase">{label}</div>
+            <div className="text-orange-team tabular text-lg font-semibold">{b}</div>
+        </div>
+    );
+}
+
+export default function TeamBuilder({ players }: { players: GlobalPlayer[] }): React.ReactElement {
+    const [size, setSize] = useState<2 | 3>(2);
+    const [team1, setTeam1] = useState<(Slot | null)[]>([null, null]);
+    const [team2, setTeam2] = useState<(Slot | null)[]>([null, null]);
+    const [activeSide, setActiveSide] = useState<Side>(1);
+    const [query, setQuery] = useState('');
+    const [result, setResult] = useState<MatchupResult | null>(null);
+    const [lineup, setLineup] = useState<{ t1: Slot[]; t2: Slot[] } | null>(null);
+    const [loading, setLoading] = useState(false);
+    const [openGame, setOpenGame] = useState<string | null>(null);
+
+    const picked = new Set([...team1, ...team2].filter((p) => p && p.id !== 'wildcard').map((p) => p!.id));
+
+    const pool = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        return [...players]
+            .filter((p) => !q || p.name.toLowerCase().includes(q))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }, [players, query]);
+
+    const changeSize = (n: 2 | 3) => {
+        setSize(n);
+        const fit = (t: (Slot | null)[]) => Array.from({ length: n }, (_, i) => t[i] ?? null);
+        setTeam1(fit);
+        setTeam2(fit);
     };
 
-    if (isCalculated && teamStats && showResults && !isCalculating) {
-        const noGamesPlayed = teamStats.matchHistory.length === 0;
+    const setSide = (side: Side) => (side === 1 ? setTeam1 : setTeam2);
 
-        const totalPages = Math.ceil(teamStats.matchHistory.length / ITEMS_PER_PAGE);
-        const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-        const endIndex = startIndex + ITEMS_PER_PAGE;
-        const currentGames = teamStats.matchHistory.slice(startIndex, endIndex);
-
-        const handlePrevPage = (): void => {
-            setCurrentPage((prev) => Math.max(1, prev - 1));
+    const add = (slot: Slot) => {
+        const tryAdd = (side: Side): boolean => {
+            const team = side === 1 ? team1 : team2;
+            const idx = team.findIndex((s) => s === null);
+            if (idx === -1) return false;
+            setSide(side)((t) => t.map((s, i) => (i === idx ? slot : s)));
+            return true;
         };
+        // Fill the selected team first, then spill over to the other one.
+        const other: Side = activeSide === 1 ? 2 : 1;
+        if (tryAdd(activeSide)) return;
+        if (tryAdd(other)) {
+            setActiveSide(other);
+            return;
+        }
+        toast('Both teams are full');
+    };
 
-        const handleNextPage = (): void => {
-            setCurrentPage((prev) => Math.min(totalPages, prev + 1));
-        };
+    const clearSlot = (side: Side, i: number) =>
+        setSide(side)((t) => t.map((s, idx) => (idx === i ? null : s)));
+
+    const resetAll = () => {
+        setTeam1(Array(size).fill(null));
+        setTeam2(Array(size).fill(null));
+        setResult(null);
+        setLineup(null);
+        setActiveSide(1);
+    };
+
+    const calculate = async () => {
+        const t1 = team1.map((s) => s ?? WILDCARD);
+        const t2 = team2.map((s) => s ?? WILDCARD);
+        if ([...t1, ...t2].every((s) => s.id === 'wildcard')) {
+            toast('Pick at least one player');
+            return;
+        }
+        setLoading(true);
+        try {
+            const params = new URLSearchParams({
+                team1: JSON.stringify(t1.map((p) => ({ id: p.platformId, name: p.name }))),
+                team2: JSON.stringify(t2.map((p) => ({ id: p.platformId, name: p.name })))
+            });
+            const res = await fetch(`/api/team-stats?${params}`);
+            const body = await res.json();
+            if (!res.ok) throw new Error(body.error || 'Failed to fetch team stats');
+            setLineup({ t1, t2 });
+            setResult(body);
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Failed to fetch team stats');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // ---------------------------------------------------------------- results
+    if (result && lineup) {
+        const { team1Stats: a, team2Stats: b, matchHistory } = result;
+        const names = (t: Slot[]) => new Set(t.filter((s) => s.id !== 'wildcard').map((s) => s.name));
+        const t1Names = names(lineup.t1);
+        const t2Names = names(lineup.t2);
+        const Roster = ({ team, side }: { team: Slot[]; side: Side }) => (
+            <div className={cn('flex flex-wrap gap-2', side === 2 && 'justify-end')}>
+                {team.map((s, i) => (
+                    <span
+                        key={i}
+                        className={cn(
+                            'flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm font-medium',
+                            sideStyle[side].soft,
+                            s.id === 'wildcard' ? 'text-accent' : 'text-foreground'
+                        )}
+                    >
+                        {s.id === 'wildcard' ? (
+                            <span className="bg-accent-soft flex h-6 w-6 items-center justify-center rounded-full">
+                                <Shuffle className="h-3 w-3" />
+                            </span>
+                        ) : (
+                            <Avatar name={s.name} src={s.avatar} size={24} />
+                        )}
+                        {s.name}
+                    </span>
+                ))}
+            </div>
+        );
 
         return (
-            <div className="flex min-h-[80vh] flex-col items-center justify-start px-4 py-12">
-                <div className="w-full max-w-7xl">
-                    <h2 className="mb-12 bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-center text-3xl font-bold text-transparent">
-                        Team Matchup
-                    </h2>
-
-                    <div className="mb-4 flex gap-4">
-                        <button
-                            onClick={() => {
-                                setShowResults(false);
-                            }}
-                            className="flex-1 rounded-lg bg-gray-800 px-4 py-2 text-white hover:bg-gray-700"
-                        >
-                            Edit Teams
-                        </button>
-                    </div>
-
-                    {noGamesPlayed ? (
-                        <div className="rounded-lg bg-gray-900 p-6 text-center">
-                            <h3 className="mb-2 text-xl font-semibold text-white">
-                                No Games Found
-                            </h3>
-                            <p className="text-gray-400">
-                                These teams haven&apos;t played any games together yet.
-                            </p>
-                        </div>
-                    ) : (
-                        <>
-                            <div className="mb-12 grid grid-cols-1 gap-8 md:grid-cols-2">
-                                {[1, 2].map((teamNum) => (
-                                    <div key={teamNum} className="rounded-lg bg-gray-900 p-6">
-                                        <h3 className="mb-4 text-xl font-semibold text-white">
-                                            Team {teamNum}
-                                        </h3>
-                                        <div className="flex flex-wrap gap-2">
-                                            {Array.from({ length: teamSize }).map((_, i) => {
-                                                const player = teams[`team${teamNum}-${i}`];
-                                                return (
-                                                    player && (
-                                                        <div
-                                                            key={i}
-                                                            className={`flex items-center gap-2 rounded-full bg-gray-800 px-3 py-1`}
-                                                        >
-                                                            {player.avatar && (
-                                                                <img
-                                                                    src={player.avatar}
-                                                                    alt={player.name}
-                                                                    className="h-6 w-6 rounded-full"
-                                                                />
-                                                            )}
-                                                            <span
-                                                                className={`text-sm ${player.id === 'wildcard' ? 'bg-gradient-to-r from-purple-500 via-pink-500 to-red-500 bg-clip-text text-transparent' : 'text-white'}`}
-                                                            >
-                                                                {player.name}
-                                                            </span>
-                                                        </div>
-                                                    )
-                                                );
-                                            })}
-                                        </div>
-
-                                        <div className="mt-6 space-y-4">
-                                            <div className="rounded-lg bg-gray-800 p-4">
-                                                <h4 className="mb-2 text-sm font-semibold text-gray-400">
-                                                    Win/Loss Record
-                                                </h4>
-                                                <div className="flex items-baseline gap-2">
-                                                    <span className="text-xl font-bold text-green-400">
-                                                        {teamNum === 1
-                                                            ? teamStats.team1Stats.wins
-                                                            : teamStats.team2Stats.wins}
-                                                    </span>
-                                                    <span className="text-gray-500">/</span>
-                                                    <span className="text-xl font-bold text-red-400">
-                                                        {teamNum === 1
-                                                            ? teamStats.team1Stats.losses
-                                                            : teamStats.team2Stats.losses}
-                                                    </span>
-                                                </div>
-                                            </div>
-
-                                            <div className="rounded-lg bg-gray-800 p-4">
-                                                <h4 className="mb-2 text-sm font-semibold text-gray-400">
-                                                    Win Rate
-                                                </h4>
-                                                <div className="text-xl font-bold text-purple-400">
-                                                    {teamNum === 1
-                                                        ? teamStats.team1Stats.winRate.toFixed(1)
-                                                        : teamStats.team2Stats.winRate.toFixed(1)}
-                                                    %
-                                                </div>
-                                            </div>
-
-                                            <div className="rounded-lg bg-gray-800 p-4">
-                                                <h4 className="mb-2 text-sm font-semibold text-gray-400">
-                                                    Total Goals
-                                                </h4>
-                                                <div className="text-xl font-bold text-blue-400">
-                                                    {teamNum === 1
-                                                        ? teamStats.team1Stats.totalGoals
-                                                        : teamStats.team2Stats.totalGoals}
-                                                </div>
-                                            </div>
-
-                                            <div className="rounded-lg bg-gray-800 p-4">
-                                                <h4 className="mb-2 text-sm font-semibold text-gray-400">
-                                                    Recent Performance
-                                                </h4>
-                                                <div className="flex gap-1">
-                                                    {(teamNum === 1
-                                                        ? teamStats.team1Stats.recentPerformance
-                                                        : teamStats.team2Stats.recentPerformance
-                                                    ).map((result, i) => (
-                                                        <div
-                                                            key={i}
-                                                            className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${
-                                                                result === 'W'
-                                                                    ? 'bg-green-400/20 text-green-400'
-                                                                    : 'bg-red-400/20 text-red-400'
-                                                            }`}
-                                                        >
-                                                            {result}
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-
-                            <div className="rounded-lg bg-gray-900 p-6">
-                                <h3 className="mb-4 text-lg font-semibold text-gray-400">
-                                    Match History
-                                </h3>
-                                <div className="space-y-3">
-                                    {currentGames.map((match, i) => (
-                                        <div
-                                            key={i}
-                                            className="flex cursor-pointer items-center justify-between rounded-lg bg-gray-800 p-6 hover:bg-gray-700"
-                                            onClick={() => {
-                                                setSelectedGameId(match.id);
-                                                setIsModalOpen(true);
-                                            }}
-                                        >
-                                            <div className="flex items-center gap-8">
-                                                <div className="flex items-center gap-4">
-                                                    {match.team1.map((name, idx) => {
-                                                        const isWildcard = !Array.from({
-                                                            length: teamSize
-                                                        })
-                                                            .map((_, i) => teams[`team1-${i}`])
-                                                            .some((p) => p?.name === name);
-                                                        return (
-                                                            <div
-                                                                key={idx}
-                                                                className={`flex items-center gap-2 rounded-full ${isWildcard ? 'bg-gradient-to-r from-purple-500/20 via-pink-500/20 to-red-500/20' : 'bg-gray-700'} px-3 py-1 ${match.winner === 1 ? 'ring-1 ring-green-400' : ''}`}
-                                                            >
-                                                                <span
-                                                                    className={`text-sm ${isWildcard ? 'bg-gradient-to-r from-purple-500 via-pink-500 to-red-500 bg-clip-text text-transparent' : 'text-white'}`}
-                                                                >
-                                                                    {name}
-                                                                    {isWildcard && ' (Wildcard)'}
-                                                                </span>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                                <span className="font-semibold text-white">
-                                                    {match.score}
-                                                </span>
-                                                <div className="flex items-center gap-2">
-                                                    {match.team2.map((name, idx) => {
-                                                        const isWildcard = !Array.from({
-                                                            length: teamSize
-                                                        })
-                                                            .map((_, i) => teams[`team2-${i}`])
-                                                            .some((p) => p?.name === name);
-                                                        return (
-                                                            <div
-                                                                key={idx}
-                                                                className={`flex items-center gap-2 rounded-full ${isWildcard ? 'bg-gradient-to-r from-purple-500/20 via-pink-500/20 to-red-500/20' : 'bg-gray-700'} px-3 py-1 ${match.winner === 2 ? 'ring-1 ring-green-400' : ''}`}
-                                                            >
-                                                                <span
-                                                                    className={`text-sm ${isWildcard ? 'bg-gradient-to-r from-purple-500 via-pink-500 to-red-500 bg-clip-text text-transparent' : 'text-white'}`}
-                                                                >
-                                                                    {name}
-                                                                    {isWildcard && ' (Wildcard)'}
-                                                                </span>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            </div>
-                                            <span className="text-sm text-gray-400">
-                                                {match.date}
-                                            </span>
-                                        </div>
-                                    ))}
-                                </div>
-
-                                {totalPages > 1 && (
-                                    <div className="mt-4 flex items-center justify-between border-t border-gray-800 pt-4">
-                                        <button
-                                            onClick={handlePrevPage}
-                                            disabled={currentPage === 1}
-                                            className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-700 px-4 py-2 text-sm text-gray-400 transition-colors hover:border-gray-600 hover:text-white disabled:opacity-50"
-                                        >
-                                            <ChevronLeft className="h-4 w-4" />
-                                            Previous
-                                        </button>
-                                        <span className="text-sm text-gray-400">
-                                            Page {currentPage} of {totalPages}
-                                        </span>
-                                        <button
-                                            onClick={handleNextPage}
-                                            disabled={currentPage === totalPages}
-                                            className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-700 px-4 py-2 text-sm text-gray-400 transition-colors hover:border-gray-600 hover:text-white disabled:opacity-50"
-                                        >
-                                            Next
-                                            <ChevronRight className="h-4 w-4" />
-                                        </button>
-                                    </div>
-                                )}
-                            </div>
-
-                            <GameDetailsModal
-                                gameId={selectedGameId || ''}
-                                isOpen={isModalOpen}
-                                onClose={() => {
-                                    setIsModalOpen(false);
-                                    setSelectedGameId(null);
-                                }}
-                            />
-                        </>
-                    )}
+            <div className="animate-fade-in space-y-6">
+                <div className="flex items-center justify-between gap-3">
+                    <Button variant="ghost" size="sm" onClick={() => setResult(null)}>
+                        <ArrowLeft />
+                        Edit teams
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={resetAll}>
+                        <RotateCcw />
+                        New matchup
+                    </Button>
                 </div>
+
+                <Card className="overflow-hidden">
+                    <div className="absolute inset-0 bg-[linear-gradient(90deg,var(--blue-soft),transparent_40%,transparent_60%,var(--orange-soft))]" />
+                    <div className="relative p-6 sm:p-8">
+                        <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-[1fr_auto_1fr]">
+                            <Roster team={lineup.t1} side={1} />
+                            <div className="flex flex-col items-center">
+                                <div className="tabular flex items-center gap-4 font-mono text-5xl font-bold">
+                                    <span className="text-blue-team">{a.wins}</span>
+                                    <span className="text-subtle text-2xl">:</span>
+                                    <span className="text-orange-team">{b.wins}</span>
+                                </div>
+                                <p className="text-muted mt-1 text-xs tracking-wider uppercase">
+                                    {matchHistory.length} game{matchHistory.length === 1 ? '' : 's'} head to head
+                                </p>
+                            </div>
+                            <Roster team={lineup.t2} side={2} />
+                        </div>
+                        {matchHistory.length > 0 && (
+                            <>
+                                <div className="bg-surface-3 mt-6 flex h-2 overflow-hidden rounded-full">
+                                    <div className="bg-blue-team" style={{ width: `${a.winRate}%` }} />
+                                    <div className="bg-orange-team flex-1" />
+                                </div>
+                                <div className="divide-border mx-auto mt-4 max-w-md divide-y">
+                                    <StatBlock label="Win rate" a={`${a.winRate.toFixed(0)}%`} b={`${b.winRate.toFixed(0)}%`} />
+                                    <StatBlock label="Goals" a={a.totalGoals} b={b.totalGoals} />
+                                    <StatBlock
+                                        label="Form"
+                                        a={<FormGuide results={a.recentPerformance} className="justify-end" />}
+                                        b={<FormGuide results={b.recentPerformance} />}
+                                    />
+                                </div>
+                            </>
+                        )}
+                    </div>
+                </Card>
+
+                <Card className="overflow-hidden">
+                    {matchHistory.length === 0 ? (
+                        <EmptyState
+                            icon={<Swords />}
+                            title="No games found"
+                            description="These lineups haven't played each other yet. Try swapping someone for a wildcard."
+                        />
+                    ) : (
+                        <div className="divide-border divide-y">
+                            {matchHistory.map((m) => (
+                                <button
+                                    key={m.id}
+                                    onClick={() => setOpenGame(m.id)}
+                                    className="hover:bg-surface-2/60 grid w-full cursor-pointer grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 py-3.5 text-left transition-colors"
+                                >
+                                    <div className="flex flex-wrap justify-end gap-1">
+                                        {m.team1.map((n) => (
+                                            <span
+                                                key={n}
+                                                className={cn(
+                                                    'rounded-md px-2 py-0.5 text-xs font-medium',
+                                                    t1Names.has(n) ? 'bg-blue-team-soft text-blue-team' : 'bg-surface-2 text-muted'
+                                                )}
+                                            >
+                                                {n}
+                                            </span>
+                                        ))}
+                                    </div>
+                                    <div className="flex flex-col items-center">
+                                        <span
+                                            className={cn(
+                                                'tabular font-mono text-base font-semibold',
+                                                m.winner === 1 ? 'text-blue-team' : 'text-orange-team'
+                                            )}
+                                        >
+                                            {m.score}
+                                        </span>
+                                        <span className="text-subtle text-[11px]">{m.date}</span>
+                                    </div>
+                                    <div className="flex flex-wrap gap-1">
+                                        {m.team2.map((n) => (
+                                            <span
+                                                key={n}
+                                                className={cn(
+                                                    'rounded-md px-2 py-0.5 text-xs font-medium',
+                                                    t2Names.has(n) ? 'bg-orange-team-soft text-orange-team' : 'bg-surface-2 text-muted'
+                                                )}
+                                            >
+                                                {n}
+                                            </span>
+                                        ))}
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </Card>
+
+                <GameDetailsModal
+                    gameId={openGame ?? ''}
+                    isOpen={!!openGame}
+                    onClose={() => setOpenGame(null)}
+                />
             </div>
         );
     }
 
+    // ---------------------------------------------------------------- builder
     return (
-        <DndContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-            <div className="relative flex flex-col gap-4">
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div className="rounded-lg bg-gray-900 p-4">
-                        <div className="mb-3 flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                                <h2 className="bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-2xl font-bold text-transparent">
-                                    Team 1
-                                </h2>
-                                <button
-                                    onClick={() => resetTeam(1)}
-                                    className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-600 transition-colors hover:bg-red-200"
-                                >
-                                    Reset
-                                </button>
-                            </div>
-                        </div>
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                            {Array.from({ length: teamSize }).map((_, i) => (
-                                <TeamSlot
-                                    key={`team1-${i}`}
-                                    id={`team1-${i}`}
-                                    player={teams[`team1-${i}`]}
-                                />
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="rounded-lg bg-gray-900 p-4">
-                        <div className="mb-3 flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                                <h2 className="bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-2xl font-bold text-transparent">
-                                    Team 2
-                                </h2>
-                                <button
-                                    onClick={() => resetTeam(2)}
-                                    className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-600 transition-colors hover:bg-red-200"
-                                >
-                                    Reset
-                                </button>
-                            </div>
-                        </div>
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                            {Array.from({ length: teamSize }).map((_, i) => (
-                                <TeamSlot
-                                    key={`team2-${i}`}
-                                    id={`team2-${i}`}
-                                    player={teams[`team2-${i}`]}
-                                />
-                            ))}
-                        </div>
-                    </div>
-                </div>
-
-                <PlayerPool>
-                    {availablePlayers.map((player) => (
-                        <DraggablePlayer key={player.id} player={player} />
-                    ))}
-                    <DraggablePlayer player={WILDCARD} />
-                </PlayerPool>
-
-                <button
-                    onClick={handleCalculateClick}
-                    disabled={isCalculating}
-                    className="group relative mt-4 cursor-pointer overflow-hidden rounded-lg bg-gradient-to-r from-purple-500 via-pink-500 to-red-500 p-[2px] transition-all hover:scale-[1.01] hover:shadow-[0_0_20px_2px_rgba(191,66,245,0.3)] focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 focus:outline-none active:scale-100 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                    <div className="group-hover:bg-opacity-90 relative rounded-lg bg-gray-900 px-8 py-4 transition-all">
-                        <div className="flex items-center justify-center gap-2">
-                            <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-red-500 bg-clip-text text-xl font-bold text-transparent">
-                                {isCalculating ? 'Calculating...' : 'Calculate Stats'}
-                            </span>
-                        </div>
-                    </div>
-                </button>
-
-                <DragOverlay>
-                    {activeId ? (
-                        <div style={{ transform: 'rotate(5deg)' }}>
-                            <DraggablePlayer
-                                player={
-                                    availablePlayers.find((p) => p.id === activeId) ||
-                                    Object.values(teams).find((p) => p?.id === activeId) ||
-                                    (activeId.startsWith('wildcard') ? WILDCARD : WILDCARD)
-                                }
-                            />
-                        </div>
-                    ) : null}
-                </DragOverlay>
+        <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <Segmented<2 | 3>
+                    value={size}
+                    onChange={changeSize}
+                    options={[
+                        { value: 2, label: '2v2' },
+                        { value: 3, label: '3v3' }
+                    ]}
+                />
+                <Button variant="ghost" size="sm" onClick={resetAll}>
+                    <RotateCcw />
+                    Reset
+                </Button>
             </div>
-        </DndContext>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {([1, 2] as Side[]).map((side) => (
+                    <TeamPanel
+                        key={side}
+                        side={side}
+                        slots={side === 1 ? team1 : team2}
+                        active={activeSide === side}
+                        onActivate={() => setActiveSide(side)}
+                        onClear={(i) => clearSlot(side, i)}
+                        onReset={() => setSide(side)(Array(size).fill(null))}
+                    />
+                ))}
+            </div>
+
+            <Card className="p-4">
+                <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-muted text-sm">
+                        Click a player to add them to{' '}
+                        <span className={cn('font-semibold', sideStyle[activeSide].text)}>
+                            {sideStyle[activeSide].label}
+                        </span>
+                        . Empty slots count as wildcards.
+                    </p>
+                    <Input
+                        icon={<Search />}
+                        placeholder="Find player"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        className="sm:w-60"
+                    />
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
+                    <button
+                        onClick={() => add(WILDCARD)}
+                        className="border-accent/40 hover:bg-accent-soft flex cursor-pointer items-center gap-2.5 rounded-xl border border-dashed px-3 py-2.5 text-left transition-colors"
+                    >
+                        <span className="bg-accent-soft text-accent flex h-8 w-8 items-center justify-center rounded-full">
+                            <Shuffle className="h-4 w-4" />
+                        </span>
+                        <span className="text-accent text-sm font-semibold">Wildcard</span>
+                    </button>
+                    {pool.map((p) => {
+                        const used = picked.has(p.id);
+                        return (
+                            <button
+                                key={p.id}
+                                disabled={used}
+                                onClick={() =>
+                                    add({ id: p.id, platformId: p.platformId, name: p.name, avatar: p.imageUrl })
+                                }
+                                className="border-border bg-surface hover:border-border-strong hover:bg-surface-2 flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
+                            >
+                                <Avatar name={p.name} src={p.imageUrl} size={32} />
+                                <span className="text-foreground truncate text-sm font-medium">{p.name}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+                {pool.length === 0 && (
+                    <p className="text-muted py-6 text-center text-sm">No players match “{query}”.</p>
+                )}
+            </Card>
+
+            <Button variant="primary" size="lg" className="w-full" onClick={calculate} disabled={loading}>
+                {loading ? <Loader2 className="animate-spin" /> : <Swords />}
+                {loading ? 'Crunching head-to-head…' : 'Compare teams'}
+            </Button>
+        </div>
     );
 }

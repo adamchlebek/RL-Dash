@@ -1,120 +1,198 @@
 'use client';
 
-import { Switch } from '@/components/ui/switch';
-import { getEdgeConfig, setEdgeConfig } from '@/lib/edgeConfig';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { ArrowRight, RadioTower, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { PollingInterval } from '@/components/PollingInterval';
+import { Switch } from '@/components/ui/switch';
+import { Card, CardHeader } from '@/components/ui/card';
+import { PageHeader, Skeleton } from '@/components/ui/misc';
+import { getEdgeConfig, setEdgeConfig } from '@/lib/edgeConfig';
+import { cn } from '@/lib/utils';
 
-export default function SettingsPage() {
-    const [pollingEnabled, setPollingEnabled] = useState<boolean>(true);
-    const [checkPrivateMatches, setCheckPrivateMatches] = useState<boolean>(true);
-    const [isLoading, setIsLoading] = useState<boolean>(true);
-    const [isUpdating, setIsUpdating] = useState<boolean>(false);
+const MIN_INTERVAL = 5;
+const MAX_INTERVAL = 1000;
+
+function Row({
+    title,
+    description,
+    children,
+    className
+}: {
+    title: string;
+    description: React.ReactNode;
+    children: React.ReactNode;
+    className?: string;
+}): React.ReactElement {
+    return (
+        <div className={cn('flex items-center justify-between gap-6 px-5 py-4', className)}>
+            <div className="min-w-0">
+                <p className="text-foreground text-sm font-medium">{title}</p>
+                <p className="text-muted mt-0.5 text-xs">{description}</p>
+            </div>
+            <div className="shrink-0">{children}</div>
+        </div>
+    );
+}
+
+export default function SettingsPage(): React.ReactElement {
+    const [loaded, setLoaded] = useState(false);
+    const [polling, setPolling] = useState(true);
+    const [privateCheck, setPrivateCheck] = useState(true);
+    const [interval, setIntervalValue] = useState(30);
+    const [intervalDraft, setIntervalDraft] = useState('30');
+    const [saving, setSaving] = useState<string | null>(null);
 
     useEffect(() => {
-        fetchSettings();
+        (async () => {
+            const [p, c, i] = await Promise.all([
+                getEdgeConfig<boolean>('polling_enabled'),
+                getEdgeConfig<boolean>('check_private_matches'),
+                getEdgeConfig<number>('polling_interval')
+            ]);
+            setPolling(typeof p?.value === 'boolean' ? p.value : true);
+            setPrivateCheck(typeof c?.value === 'boolean' ? c.value : true);
+            const iv = typeof i?.value === 'number' ? i.value : 30;
+            setIntervalValue(iv);
+            setIntervalDraft(String(iv));
+            setLoaded(true);
+        })().catch(() => {
+            toast.error('Failed to load settings');
+            setLoaded(true);
+        });
     }, []);
 
-    const fetchSettings = async () => {
+    const toggle = async (
+        key: string,
+        next: boolean,
+        set: (v: boolean) => void,
+        label: string
+    ): Promise<void> => {
+        set(next);
+        setSaving(key);
         try {
-            const [pollingData, privateMatchesData] = await Promise.all([
-                getEdgeConfig('polling_enabled'),
-                getEdgeConfig('check_private_matches')
-            ]);
-            setPollingEnabled(typeof pollingData?.value === 'boolean' ? pollingData.value : true);
-            setCheckPrivateMatches(
-                typeof privateMatchesData?.value === 'boolean' ? privateMatchesData.value : true
-            );
-        } catch (error) {
-            console.error('Error fetching settings:', error);
-            toast.error('Failed to load settings');
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const handlePollingToggle = async (newValue: boolean) => {
-        setIsUpdating(true);
-        setPollingEnabled(newValue);
-
-        try {
-            await setEdgeConfig('polling_enabled', { value: newValue });
-            toast.success(`Background polling ${newValue ? 'enabled' : 'disabled'}`);
-        } catch (error) {
-            console.error('Error updating settings:', error);
-            setPollingEnabled(!newValue);
+            await setEdgeConfig(key, { value: next });
+            toast.success(`${label} ${next ? 'enabled' : 'disabled'}`);
+        } catch {
+            set(!next);
             toast.error('Failed to update settings');
         } finally {
-            setIsUpdating(false);
+            setSaving(null);
         }
     };
 
-    const handlePrivateMatchesToggle = async (newValue: boolean) => {
-        setIsUpdating(true);
-        setCheckPrivateMatches(newValue);
-
+    const saveInterval = async (): Promise<void> => {
+        const n = Number(intervalDraft);
+        if (!Number.isInteger(n) || n < MIN_INTERVAL || n > MAX_INTERVAL) {
+            toast.error(`Interval must be a whole number between ${MIN_INTERVAL} and ${MAX_INTERVAL}`);
+            setIntervalDraft(String(interval));
+            return;
+        }
+        if (n === interval) return;
+        setSaving('polling_interval');
         try {
-            await setEdgeConfig('check_private_matches', { value: newValue });
-            toast.success(`Private match checking ${newValue ? 'enabled' : 'disabled'}`);
-        } catch (error) {
-            console.error('Error updating settings:', error);
-            setCheckPrivateMatches(!newValue);
-            toast.error('Failed to update settings');
+            await setEdgeConfig('polling_interval', { value: n });
+            setIntervalValue(n);
+            toast.success(`Polling every ${n}s`);
+        } catch {
+            setIntervalDraft(String(interval));
+            toast.error('Failed to update interval');
         } finally {
-            setIsUpdating(false);
+            setSaving(null);
         }
     };
+
+    const control = (node: React.ReactNode) =>
+        loaded ? node : <Skeleton className="h-6 w-11 rounded-full" />;
 
     return (
-        <div className="bg-background text-foreground min-h-screen p-8">
-            <div className="mx-auto max-w-7xl space-y-8">
-                <h1 className="flex items-center gap-2 bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-4xl font-bold text-transparent">
-                    Settings
-                </h1>
+        <div className="mx-auto max-w-3xl space-y-8">
+            <PageHeader eyebrow="Configuration" title="Settings" description="Shared across everyone using this dashboard." />
 
-                <div className="border-border bg-background/50 space-y-6 rounded-xl border p-6 backdrop-blur-sm">
-                    <div className="flex items-center justify-between">
-                        <div>
-                            <h2 className="text-foreground text-xl font-semibold">
-                                Background Polling
-                            </h2>
-                            <p className="text-muted mt-1">
-                                Automatically check for new replay updates
-                            </p>
-                        </div>
-                        <div className="cursor-pointer">
+            <Card className="overflow-hidden">
+                <CardHeader
+                    icon={<RadioTower />}
+                    title="Replay processing"
+                    description="How the app checks Ballchasing for finished replays"
+                />
+                <div className="divide-border mt-4 divide-y border-t border-border">
+                    <Row title="Background polling" description="Automatically check processing replays while the app is open.">
+                        {control(
                             <Switch
-                                checked={pollingEnabled}
-                                onCheckedChange={handlePollingToggle}
-                                disabled={isLoading || isUpdating}
+                                checked={polling}
+                                disabled={saving === 'polling_enabled'}
+                                onCheckedChange={(v) => toggle('polling_enabled', v, setPolling, 'Background polling')}
                             />
-                        </div>
-                    </div>
-
-                    <PollingInterval />
+                        )}
+                    </Row>
+                    <Row
+                        title="Polling interval"
+                        description={`Seconds between checks (${MIN_INTERVAL}–${MAX_INTERVAL}).`}
+                        className={cn(!polling && 'opacity-50')}
+                    >
+                        {loaded ? (
+                            <div className="relative">
+                                <input
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={MIN_INTERVAL}
+                                    max={MAX_INTERVAL}
+                                    value={intervalDraft}
+                                    disabled={saving === 'polling_interval'}
+                                    onChange={(e) => setIntervalDraft(e.target.value)}
+                                    onBlur={saveInterval}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                                        if (e.key === 'Escape') {
+                                            setIntervalDraft(String(interval));
+                                            (e.target as HTMLInputElement).blur();
+                                        }
+                                    }}
+                                    className="border-border bg-surface text-foreground focus:border-accent focus:ring-accent/20 tabular h-9 w-24 rounded-lg border pr-7 pl-3 text-sm outline-none focus:ring-4 disabled:opacity-50"
+                                />
+                                <span className="text-subtle pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs">s</span>
+                            </div>
+                        ) : (
+                            <Skeleton className="h-9 w-24 rounded-lg" />
+                        )}
+                    </Row>
                 </div>
+            </Card>
 
-                <div className="border-border bg-background/50 space-y-6 rounded-xl border p-6 backdrop-blur-sm">
-                    <div className="flex items-center justify-between">
-                        <div>
-                            <h2 className="text-foreground text-xl font-semibold">
-                                Check Private Matches
-                            </h2>
-                            <p className="text-muted mt-1">
-                                Verify if uploaded replays are from private matches
-                            </p>
-                        </div>
-                        <div className="cursor-pointer">
+            <Card className="overflow-hidden">
+                <CardHeader icon={<ShieldCheck />} title="Uploads" description="Rules applied to every uploaded replay" />
+                <div className="divide-border mt-4 divide-y border-t border-border">
+                    <Row
+                        title="Private matches only"
+                        description="Skip replays from ranked, casual or tournament games so they don't pollute your stats."
+                    >
+                        {control(
                             <Switch
-                                checked={checkPrivateMatches}
-                                onCheckedChange={handlePrivateMatchesToggle}
-                                disabled={isLoading || isUpdating}
+                                checked={privateCheck}
+                                disabled={saving === 'check_private_matches'}
+                                onCheckedChange={(v) =>
+                                    toggle('check_private_matches', v, setPrivateCheck, 'Private match check')
+                                }
                             />
-                        </div>
-                    </div>
+                        )}
+                    </Row>
                 </div>
-            </div>
+            </Card>
+
+            <Card className="border-loss/30 overflow-hidden">
+                <CardHeader icon={<Trash2 />} title="Danger zone" description="Irreversible actions" />
+                <div className="mt-4 border-t border-border">
+                    <Row title="Delete games" description="Remove games and their stats. Requires the delete password.">
+                        <Link
+                            href="/delete"
+                            className="text-loss hover:bg-loss-soft inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors"
+                        >
+                            Manage
+                            <ArrowRight className="h-4 w-4" />
+                        </Link>
+                    </Row>
+                </div>
+            </Card>
         </div>
     );
 }

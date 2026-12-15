@@ -1,45 +1,197 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ------------------------------------------------------------------ */
+/* Design tokens                                                       */
+/* ------------------------------------------------------------------ */
+
 :root {
-    --background: #ffffff;
-    --foreground: #171717;
-    --border: #e5e7eb;
-    --muted: #9ca3af;
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --surface-2: #f1f3f6;
+    --surface-3: #e7eaef;
+    --border: #e3e6eb;
+    --border-strong: #cfd4dc;
+    --fg: #0d1117;
+    --fg-muted: #5b6472;
+    --fg-subtle: #8b93a1;
+
+    --blue: #1f7aff;
+    --blue-soft: rgb(31 122 255 / 0.1);
+    --orange: #ff7a1a;
+    --orange-soft: rgb(255 122 26 / 0.12);
+    --accent: #6d5dfc;
+    --accent-soft: rgb(109 93 252 / 0.12);
+    --win: #10a36b;
+    --win-soft: rgb(16 163 107 / 0.12);
+    --loss: #e5484d;
+    --loss-soft: rgb(229 72 77 / 0.12);
+    --gold: #d99a00;
+    --gold-soft: rgb(217 154 0 / 0.14);
+
+    --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
+    --grid-line: rgb(13 17 23 / 0.04);
 }
 
 .dark {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-    --border: #27272a;
-    --muted: #71717a;
+    --bg: #07090d;
+    --surface: #0d1117;
+    --surface-2: #131922;
+    --surface-3: #1a222d;
+    --border: #1c2430;
+    --border-strong: #2a3442;
+    --fg: #e9edf3;
+    --fg-muted: #8b96a8;
+    --fg-subtle: #5c6779;
+
+    --blue: #3d8bff;
+    --blue-soft: rgb(61 139 255 / 0.14);
+    --orange: #ff8a3d;
+    --orange-soft: rgb(255 138 61 / 0.14);
+    --accent: #8b7dff;
+    --accent-soft: rgb(139 125 255 / 0.14);
+    --win: #2fd68e;
+    --win-soft: rgb(47 214 142 / 0.12);
+    --loss: #ff5c63;
+    --loss-soft: rgb(255 92 99 / 0.12);
+    --gold: #ffc53d;
+    --gold-soft: rgb(255 197 61 / 0.12);
+
+    --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 24px rgb(0 0 0 / 0.25);
+    --grid-line: rgb(255 255 255 / 0.025);
 }
 
 @theme inline {
-    --color-background: var(--background);
-    --color-foreground: var(--foreground);
+    --color-background: var(--bg);
+    --color-surface: var(--surface);
+    --color-surface-2: var(--surface-2);
+    --color-surface-3: var(--surface-3);
+    --color-border: var(--border);
+    --color-border-strong: var(--border-strong);
+    --color-foreground: var(--fg);
+    --color-muted: var(--fg-muted);
+    --color-subtle: var(--fg-subtle);
+
+    --color-blue-team: var(--blue);
+    --color-blue-team-soft: var(--blue-soft);
+    --color-orange-team: var(--orange);
+    --color-orange-team-soft: var(--orange-soft);
+    --color-accent: var(--accent);
+    --color-accent-soft: var(--accent-soft);
+    --color-win: var(--win);
+    --color-win-soft: var(--win-soft);
+    --color-loss: var(--loss);
+    --color-loss-soft: var(--loss-soft);
+    --color-gold: var(--gold);
+    --color-gold-soft: var(--gold-soft);
+
     --font-sans: var(--font-geist-sans);
     --font-mono: var(--font-geist-mono);
-}
 
-@media (prefers-color-scheme: dark) {
-    :root {
-        --background: #0a0a0a;
-        --foreground: #ededed;
+    --shadow-card: var(--shadow-card);
+
+    --animate-fade-in: fade-in 0.35s ease-out both;
+    --animate-slide-up: slide-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+    --animate-shimmer: shimmer 1.6s linear infinite;
+
+    @keyframes fade-in {
+        from {
+            opacity: 0;
+        }
+        to {
+            opacity: 1;
+        }
+    }
+    @keyframes slide-up {
+        from {
+            opacity: 0;
+            transform: translateY(8px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+    @keyframes shimmer {
+        from {
+            background-position: -200% 0;
+        }
+        to {
+            background-position: 200% 0;
+        }
     }
 }
 
-body {
-    background: var(--background);
-    color: var(--foreground);
-    font-family: var(--font-geist-sans);
-    transition:
-        background-color 0.3s ease,
-        color 0.3s ease;
+/* ------------------------------------------------------------------ */
+/* Base                                                                */
+/* ------------------------------------------------------------------ */
+
+html {
+    color-scheme: light;
+}
+html.dark {
+    color-scheme: dark;
 }
 
-* {
-    transition:
-        border-color 0.3s ease,
-        background-color 0.3s ease,
-        color 0.3s ease;
+body {
+    background-color: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+/* Faint pitch grid + team glows behind the whole app */
+.app-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+        radial-gradient(60rem 30rem at 0% -10%, var(--blue-soft), transparent 60%),
+        radial-gradient(60rem 30rem at 100% -10%, var(--orange-soft), transparent 60%),
+        linear-gradient(var(--grid-line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size:
+        auto,
+        auto,
+        48px 48px,
+        48px 48px;
+    mask-image: linear-gradient(to bottom, black, transparent 70%);
+}
+
+::selection {
+    background: var(--accent-soft);
+}
+
+/* Numbers line up in tables and tiles */
+.tabular {
+    font-variant-numeric: tabular-nums;
+}
+
+.skeleton {
+    background: linear-gradient(
+        90deg,
+        var(--surface-2) 0%,
+        var(--surface-3) 50%,
+        var(--surface-2) 100%
+    );
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+}
+
+.scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }

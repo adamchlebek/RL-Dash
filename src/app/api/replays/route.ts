@@ -1,96 +1,141 @@
 import { NextRequest, NextResponse } from 'next/server';
+import axios from 'axios';
 import { uploadReplay } from '@/lib/ballchasing';
 import { prisma, checkDatabaseConnection } from '@/lib/prisma';
-import { uploadReplayToStorage, createStorageBucket, getStorageFileUrl } from '@/lib/storage';
+import { uploadReplayToStorage, getStorageFileUrl } from '@/lib/storage';
+import { parseReplayHeader } from '@/lib/replayHeader';
+
+export const maxDuration = 60;
+
+const MAX_BYTES = 50 * 1024 * 1024;
+
+async function shouldCheckPrivateMatches(): Promise<boolean> {
+    try {
+        const row = await prisma.edgeConfig.findUnique({ where: { key: 'check_private_matches' } });
+        const v = (row?.value as { value?: unknown } | null)?.value;
+        return typeof v === 'boolean' ? v : true;
+    } catch {
+        return true;
+    }
+}
+
+function fail(error: string, status: number, code?: string): NextResponse {
+    return NextResponse.json({ error, code }, { status });
+}
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+    let file: File | null = null;
     try {
         const formData = await request.formData();
-        const file = formData.get('file') as File;
+        file = formData.get('file') as File | null;
+    } catch {
+        return fail('Could not read upload', 400, 'bad_request');
+    }
 
-        if (!file) {
-            return NextResponse.json({ error: 'No file provided' }, { status: 400 });
+    if (!file) return fail('No file provided', 400, 'bad_request');
+    if (!file.name.toLowerCase().endsWith('.replay')) {
+        return fail('Only .replay files are supported', 415, 'bad_type');
+    }
+    if (file.size === 0) return fail('File is empty', 400, 'empty');
+    if (file.size > MAX_BYTES) return fail('File is larger than 50 MB', 413, 'too_large');
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+
+    // Private-match check runs here so the client only sends each file once.
+    const skipCheck = request.nextUrl.searchParams.get('skipPrivateCheck') === '1';
+    if (!skipCheck && (await shouldCheckPrivateMatches())) {
+        const header = parseReplayHeader(buffer);
+        if (header.match_type !== 'Private') {
+            return fail(
+                `Not a private match (${header.match_type || 'unknown type'})`,
+                422,
+                'not_private'
+            );
         }
+    }
 
-        // Read file as buffer
-        const buffer = Buffer.from(await file.arrayBuffer());
-
-        // Upload to Ballchasing API
-        const ballchasingResponse = await uploadReplay(buffer, file.name);
-
-        // Upload to Supabase Storage
-        let storageFilePath: string | null = null;
-        try {
-            // Ensure bucket exists before uploading
-            await createStorageBucket();
-            storageFilePath = await uploadReplayToStorage(buffer, file.name, ballchasingResponse.id);
-            console.log(`Successfully uploaded replay to storage: ${storageFilePath}`);
-        } catch (storageError) {
-            console.error('Failed to upload to storage:', storageError);
+    let ballchasing;
+    try {
+        ballchasing = await uploadReplay(buffer, file.name);
+    } catch (error) {
+        console.error('Ballchasing upload failed:', error);
+        if (axios.isAxiosError(error)) {
+            const status = error.response?.status;
+            if (status === 429) return fail('Ballchasing rate limit hit, retry shortly', 429, 'rate_limited');
+            if (status === 401 || status === 403) return fail('Ballchasing API key rejected', 502, 'auth');
+            if (status === 400) {
+                const msg = (error.response?.data as { error?: string })?.error;
+                return fail(msg ? `Ballchasing: ${msg}` : 'Ballchasing rejected this replay', 400, 'rejected');
+            }
         }
+        return fail('Upload to Ballchasing failed', 502, 'upstream');
+    }
 
-        // Check database connection
+    let storageFilePath: string | null = null;
+    try {
+        storageFilePath = await uploadReplayToStorage(buffer, file.name, ballchasing.id);
+    } catch (storageError) {
+        // Storage is a backup copy; never fail the upload because of it.
+        console.error('Failed to upload to storage:', storageError);
+    }
+
+    try {
         const isDbConnected = await checkDatabaseConnection();
-
-        let replayRecord;
+        let record: {
+            id: string;
+            ballchasingId: string;
+            fileName: string | null;
+            status: string;
+            uploadedAt: Date;
+            storageFilePath: string | null;
+        };
 
         if (isDbConnected) {
-            // Check if the replay already exists in our database by ballchasingId
-            const existingReplay = await prisma.replay.findUnique({
-                where: { ballchasingId: ballchasingResponse.id }
+            const existing = await prisma.replay.findUnique({
+                where: { ballchasingId: ballchasing.id }
             });
-
-            if (existingReplay) {
-                // Update existing replay with storage file path if not already present
-                if (!existingReplay.storageFilePath && storageFilePath) {
-                    replayRecord = await prisma.replay.update({
-                        where: { id: existingReplay.id },
-                        data: { storageFilePath: storageFilePath }
-                    });
-                    console.log(`Updated existing replay with storage file path: ${storageFilePath}`);
-                } else {
-                    replayRecord = existingReplay;
-                }
-                console.log(
-                    `Replay with ballchasingId ${ballchasingResponse.id} already exists in database`
-                );
+            if (existing) {
+                record =
+                    !existing.storageFilePath && storageFilePath
+                        ? await prisma.replay.update({
+                              where: { id: existing.id },
+                              data: { storageFilePath }
+                          })
+                        : existing;
             } else {
-                // Store in database
-                replayRecord = await prisma.replay.create({
+                record = await prisma.replay.create({
                     data: {
-                        ballchasingId: ballchasingResponse.id,
+                        ballchasingId: ballchasing.id,
                         fileName: file.name,
                         status: 'processing',
-                        storageFilePath: storageFilePath
+                        storageFilePath
                     }
                 });
             }
         } else {
-            // Return just the Ballchasing data if DB is not available
-            replayRecord = {
+            console.warn('Database connection failed, using in-memory record');
+            record = {
                 id: crypto.randomUUID(),
-                ballchasingId: ballchasingResponse.id,
+                ballchasingId: ballchasing.id,
                 fileName: file.name,
                 status: 'processing',
                 uploadedAt: new Date(),
-                processedAt: null,
-                storageFilePath: storageFilePath
+                storageFilePath
             };
-            console.warn('Database connection failed, using in-memory record');
         }
 
         return NextResponse.json({
-            id: replayRecord.id,
-            ballchasingId: replayRecord.ballchasingId,
-            fileName: replayRecord.fileName,
-            status: replayRecord.status,
-            uploadedAt: replayRecord.uploadedAt,
-            storageFilePath: replayRecord.storageFilePath,
-            storageUrl: replayRecord.storageFilePath ? getStorageFileUrl(replayRecord.storageFilePath) : null,
-            isDuplicate: ballchasingResponse.isDuplicate || false
+            id: record.id,
+            ballchasingId: record.ballchasingId,
+            fileName: record.fileName,
+            status: record.status,
+            uploadedAt: record.uploadedAt,
+            storageFilePath: record.storageFilePath,
+            storageUrl: record.storageFilePath ? getStorageFileUrl(record.storageFilePath) : null,
+            isDuplicate: ballchasing.isDuplicate || false
         });
     } catch (error) {
-        console.error('Error uploading replay:', error);
-        return NextResponse.json({ error: 'Failed to upload replay' }, { status: 500 });
+        console.error('Error saving replay:', error);
+        return fail('Uploaded, but saving to the database failed', 500, 'db');
     }
 }

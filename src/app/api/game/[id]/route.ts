@@ -23,21 +23,21 @@ export async function DELETE(
 ): Promise<NextResponse> {
     const { id } = await context.params;
 
-    const { password } = await req.json();
+    const { password } = await req.json().catch(() => ({ password: undefined }));
 
-    const correctPassword = await prisma.edgeConfig.findFirst({
-        where: {
-            key: 'delete_password'
-        }
-    });
+    // Password comes from EdgeConfig `delete_password` ({ value }) or the DELETE_PASSWORD env var.
+    const row = await prisma.edgeConfig.findFirst({ where: { key: 'delete_password' } });
+    const configured =
+        (row?.value as { value?: string } | null)?.value || process.env.DELETE_PASSWORD;
 
-    const correctPasswordValue: {
-        value: string;
-    } = correctPassword?.value as {
-        value: string;
-    };
+    if (!configured) {
+        return NextResponse.json(
+            { error: 'Deleting is disabled: no delete password is configured' },
+            { status: 503 }
+        );
+    }
 
-    if (password !== correctPasswordValue.value) {
+    if (password !== configured) {
         return NextResponse.json({ error: 'Invalid password' }, { status: 401 });
     }
 

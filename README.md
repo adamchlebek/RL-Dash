@@ -1,36 +1,60 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# RL Dash
 
-## Getting Started
+Stats for our private Rocket League matches. Drop in `.replay` files and you get
+leaderboards, records, head-to-head matchups and per-game breakdowns.
 
-First, run the development server:
+## How it works
+
+1. **Upload.** Drag replays (or whole folders) anywhere in the app, or use the
+   **Upload** button. Files go up three at a time with live progress. The upload
+   tray stays with you across pages. Each file is sent once to `POST /api/replays`,
+   which:
+    - rejects non-`.replay` files and anything over 50 MB,
+    - checks the replay header is a **private match** (toggle in Settings),
+    - uploads to Ballchasing (a `409` duplicate counts as success),
+    - keeps a backup copy in Vercel Blob (if configured),
+    - creates a `Replay` row with status `processing`.
+2. **Process.** Background polling (`/api/cron/poll-replays`, interval set in
+   Settings) pulls finished replays from Ballchasing into Postgres.
+3. **Update.** `RealtimeSync` polls the processing count (every 5s while something is
+   processing) and revalidates every SWR view when a replay finishes, so pages
+   refresh on their own.
+
+## Pages
+
+| Route          | What's there                                                     |
+| -------------- | ---------------------------------------------------------------- |
+| `/`            | Dashboard: overview, leaderboard, records, playstyle             |
+| `/games`       | Searchable game history; `/games/[id]` has the full breakdown    |
+| `/players`     | Player cards; `/players/[id]` has form, per-game stats, history  |
+| `/teams`       | Matchup builder: pick two 2v2/3v3 lineups and compare            |
+| `/replays`     | Upload zone and replay library with status filters and reprocess |
+| `/settings`    | Polling, private-match check                                     |
+| `/delete`      | Password-protected game deletion                                 |
+
+## Stack
+
+Next.js 15 (App Router) · React 19 · Tailwind CSS 4 · SWR · Prisma + Postgres
+(Neon) · Vercel Blob · Ballchasing API. Hosted on Vercel.
+
+UI primitives live in `src/components/ui`. Colors come from the CSS variables in
+`src/app/globals.css` (`bg-surface`, `text-muted`, `text-blue-team`, `text-win`, …),
+so every screen works in light and dark mode. Don't hardcode palette colors.
+
+## Development
 
 ```bash
+npm install          # also runs prisma generate
+vercel env pull     # pulls Neon + other env vars into .env.local
+npx prisma migrate deploy
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Required environment variables:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+DATABASE_URL, DATABASE_URL_UNPOOLED   # Neon (set automatically by the Vercel integration)
+BALLCHASING_API_KEY
+BLOB_READ_WRITE_TOKEN                 # optional, Vercel Blob backups of replay files
+DELETE_PASSWORD                       # optional, enables /delete
+```

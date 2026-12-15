@@ -1,0 +1,342 @@
+'use client';
+
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useMemo,
+    useReducer,
+    useRef,
+    useState
+} from 'react';
+import { toast } from 'sonner';
+import { refreshAll } from '@/lib/api';
+
+export type UploadStatus = 'queued' | 'uploading' | 'success' | 'duplicate' | 'skipped' | 'error';
+
+export interface UploadItem {
+    id: string;
+    file: File;
+    status: UploadStatus;
+    progress: number; // 0..100, bytes sent
+    error?: string;
+    replayId?: string;
+    ballchasingId?: string;
+    storageUrl?: string | null;
+    addedAt: number;
+}
+
+interface UploadContextValue {
+    items: UploadItem[];
+    counts: Record<UploadStatus, number> & { active: number; done: number; total: number };
+    isBusy: boolean;
+    trayOpen: boolean;
+    setTrayOpen: (open: boolean) => void;
+    addFiles: (files: File[] | FileList) => void;
+    openPicker: () => void;
+    retry: (id: string) => void;
+    retryFailed: () => void;
+    cancel: (id: string) => void;
+    clearFinished: () => void;
+}
+
+const UploadContext = createContext<UploadContextValue | null>(null);
+
+const CONCURRENCY = 3;
+const MAX_BYTES = 50 * 1024 * 1024;
+const FINISHED: UploadStatus[] = ['success', 'duplicate', 'skipped', 'error'];
+
+const isReplay = (f: File) => f.name.toLowerCase().endsWith('.replay');
+const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
+
+interface UploadResult {
+    ok: boolean;
+    status: number;
+    body: {
+        id?: string;
+        ballchasingId?: string;
+        storageUrl?: string | null;
+        isDuplicate?: boolean;
+        error?: string;
+        code?: string;
+    };
+}
+
+function sendFile(
+    file: File,
+    onProgress: (pct: number) => void,
+    xhrRef: (xhr: XMLHttpRequest) => void
+): Promise<UploadResult> {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhrRef(xhr);
+        xhr.open('POST', '/api/replays');
+        xhr.responseType = 'json';
+        xhr.upload.onprogress = (e) => {
+            if (e.lengthComputable) onProgress((e.loaded / e.total) * 100);
+        };
+        xhr.onload = () => {
+            const body = (xhr.response ?? {}) as UploadResult['body'];
+            resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, body });
+        };
+        xhr.onerror = () => reject(new Error('Network error'));
+        xhr.onabort = () => reject(new DOMException('Cancelled', 'AbortError'));
+        const fd = new FormData();
+        fd.append('file', file);
+        xhr.send(fd);
+    });
+}
+
+export function UploadProvider({ children }: { children: React.ReactNode }): React.ReactElement {
+    const [items, setItems] = useState<UploadItem[]>([]);
+    const [trayOpen, setTrayOpen] = useState(false);
+    const xhrs = useRef(new Map<string, XMLHttpRequest>());
+    const started = useRef(new Set<string>());
+    const inputRef = useRef<HTMLInputElement>(null);
+    const batchHadSuccess = useRef(false);
+    // Forces the scheduler to re-run after a slot frees up.
+    const [, bump] = useReducer((x: number) => x + 1, 0);
+
+    const patch = useCallback((id: string, p: Partial<UploadItem>) => {
+        setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...p } : it)));
+    }, []);
+
+    const run = useCallback(
+        async (item: UploadItem) => {
+            patch(item.id, { status: 'uploading', progress: 0, error: undefined });
+            try {
+                const res = await sendFile(
+                    item.file,
+                    (progress) => patch(item.id, { progress }),
+                    (xhr) => xhrs.current.set(item.id, xhr)
+                );
+                if (res.ok) {
+                    batchHadSuccess.current = true;
+                    patch(item.id, {
+                        status: res.body.isDuplicate ? 'duplicate' : 'success',
+                        progress: 100,
+                        replayId: res.body.id,
+                        ballchasingId: res.body.ballchasingId,
+                        storageUrl: res.body.storageUrl
+                    });
+                } else if (res.body.code === 'not_private') {
+                    patch(item.id, { status: 'skipped', error: res.body.error });
+                } else {
+                    patch(item.id, {
+                        status: 'error',
+                        error: res.body.error || `Upload failed (${res.status})`
+                    });
+                }
+            } catch (err) {
+                const cancelled = err instanceof DOMException && err.name === 'AbortError';
+                patch(item.id, {
+                    status: 'error',
+                    error: cancelled ? 'Cancelled' : err instanceof Error ? err.message : 'Upload failed'
+                });
+            } finally {
+                xhrs.current.delete(item.id);
+                started.current.delete(item.id);
+                bump();
+            }
+        },
+        [patch]
+    );
+
+    // Scheduler: keep up to CONCURRENCY uploads in flight.
+    useEffect(() => {
+        const slots = CONCURRENCY - started.current.size;
+        if (slots <= 0) return;
+        const next = items
+            .filter((i) => i.status === 'queued' && !started.current.has(i.id))
+            .slice(0, slots);
+        for (const item of next) {
+            started.current.add(item.id);
+            void run(item);
+        }
+    }, [items, run]);
+
+    const counts = useMemo(() => {
+        const c = {
+            queued: 0,
+            uploading: 0,
+            success: 0,
+            duplicate: 0,
+            skipped: 0,
+            error: 0,
+            active: 0,
+            done: 0,
+            total: items.length
+        };
+        for (const i of items) c[i.status]++;
+        c.active = c.queued + c.uploading;
+        c.done = c.total - c.active;
+        return c;
+    }, [items]);
+
+    const isBusy = counts.active > 0;
+
+    // When a batch drains, refresh data everywhere and summarize just that batch.
+    const wasBusy = useRef(false);
+    const batchBaseline = useRef(new Set<string>());
+    useEffect(() => {
+        if (!wasBusy.current && isBusy) {
+            batchBaseline.current = new Set(
+                items.filter((i) => FINISHED.includes(i.status)).map((i) => i.id)
+            );
+        }
+        if (wasBusy.current && !isBusy) {
+            if (batchHadSuccess.current) void refreshAll();
+            batchHadSuccess.current = false;
+            const batch = items.filter((i) => !batchBaseline.current.has(i.id));
+            const n = (s: UploadStatus) => batch.filter((i) => i.status === s).length;
+            const parts: string[] = [];
+            if (n('success')) parts.push(`${n('success')} uploaded`);
+            if (n('duplicate')) parts.push(`${n('duplicate')} already known`);
+            if (n('skipped')) parts.push(`${n('skipped')} skipped`);
+            if (n('error')) parts.push(`${n('error')} failed`);
+            const msg = parts.join(' · ') || 'Uploads finished';
+            if (n('error')) toast.error(msg);
+            else
+                toast.success(msg, {
+                    description: 'Stats update once Ballchasing finishes processing.'
+                });
+        }
+        wasBusy.current = isBusy;
+    }, [isBusy, items]);
+
+    // Don't let people close the tab mid-upload by accident.
+    useEffect(() => {
+        if (!isBusy) return;
+        const handler = (e: BeforeUnloadEvent) => {
+            e.preventDefault();
+        };
+        window.addEventListener('beforeunload', handler);
+        return () => window.removeEventListener('beforeunload', handler);
+    }, [isBusy]);
+
+    const itemsRef = useRef(items);
+    itemsRef.current = items;
+
+    const addFiles = useCallback((input: File[] | FileList) => {
+        const files = Array.from(input);
+        const replays = files.filter(isReplay);
+        const ignored = files.length - replays.length;
+        const tooBig = replays.filter((f) => f.size > MAX_BYTES);
+        const ok = replays.filter((f) => f.size <= MAX_BYTES);
+
+        // Skip files already queued, in flight, or uploaded this session.
+        const live = new Set(
+            itemsRef.current.filter((p) => p.status !== 'error').map((p) => fileKey(p.file))
+        );
+        const fresh: UploadItem[] = [];
+        for (const f of ok) {
+            const key = fileKey(f);
+            if (live.has(key)) continue;
+            live.add(key);
+            fresh.push({
+                id: `${key}:${Math.random().toString(36).slice(2, 8)}`,
+                file: f,
+                status: 'queued',
+                progress: 0,
+                addedAt: Date.now()
+            });
+        }
+
+        if (fresh.length > 0) {
+            const readded = new Set(fresh.map((f) => fileKey(f.file)));
+            // Re-adding a failed file replaces its old entry.
+            const next = [...fresh, ...itemsRef.current.filter((p) => !readded.has(fileKey(p.file)))];
+            // Update the ref now so a second addFiles in the same tick sees these files.
+            itemsRef.current = next;
+            setItems((prev) => [...fresh, ...prev.filter((p) => !readded.has(fileKey(p.file)))]);
+            setTrayOpen(true);
+            toast(`Uploading ${fresh.length} replay${fresh.length === 1 ? '' : 's'}`);
+        } else if (ok.length > 0) {
+            toast('Those replays are already in the queue');
+        }
+        if (files.length > 0 && replays.length === 0) {
+            toast.error('No .replay files found', {
+                description: 'Replays live in Documents/My Games/Rocket League/TAGame/Demos'
+            });
+        } else if (ignored > 0) {
+            toast.warning(
+                `Ignored ${ignored} file${ignored === 1 ? '' : 's'} that ${ignored === 1 ? "isn't a" : "aren't"} .replay`
+            );
+        }
+        if (tooBig.length > 0) {
+            toast.error(`${tooBig.length} replay${tooBig.length === 1 ? ' is' : 's are'} over 50 MB`);
+        }
+    }, []);
+
+    const retry = useCallback((id: string) => {
+        setItems((prev) =>
+            prev.map((it) =>
+                it.id === id ? { ...it, status: 'queued', progress: 0, error: undefined } : it
+            )
+        );
+    }, []);
+
+    const retryFailed = useCallback(() => {
+        setItems((prev) =>
+            prev.map((it) =>
+                it.status === 'error' ? { ...it, status: 'queued', progress: 0, error: undefined } : it
+            )
+        );
+    }, []);
+
+    const cancel = useCallback((id: string) => {
+        const xhr = xhrs.current.get(id);
+        if (xhr) {
+            xhr.abort();
+            return;
+        }
+        setItems((prev) => prev.filter((it) => it.id !== id));
+    }, []);
+
+    const clearFinished = useCallback(() => {
+        setItems((prev) => prev.filter((it) => !FINISHED.includes(it.status)));
+    }, []);
+
+    const openPicker = useCallback(() => inputRef.current?.click(), []);
+
+    const value = useMemo<UploadContextValue>(
+        () => ({
+            items,
+            counts,
+            isBusy,
+            trayOpen,
+            setTrayOpen,
+            addFiles,
+            openPicker,
+            retry,
+            retryFailed,
+            cancel,
+            clearFinished
+        }),
+        [items, counts, isBusy, trayOpen, addFiles, openPicker, retry, retryFailed, cancel, clearFinished]
+    );
+
+    return (
+        <UploadContext.Provider value={value}>
+            {children}
+            <input
+                ref={inputRef}
+                type="file"
+                multiple
+                accept=".replay"
+                className="hidden"
+                onChange={(e) => {
+                    if (e.target.files) addFiles(e.target.files);
+                    e.target.value = '';
+                }}
+            />
+        </UploadContext.Provider>
+    );
+}
+
+export function useUploads(): UploadContextValue {
+    const ctx = useContext(UploadContext);
+    if (!ctx) throw new Error('useUploads must be used inside <UploadProvider>');
+    return ctx;
+}

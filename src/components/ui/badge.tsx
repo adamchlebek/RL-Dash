@@ -1,31 +1,49 @@
 import { ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+
+export type Tone = 'neutral' | 'blue' | 'orange' | 'accent' | 'win' | 'loss' | 'gold';
+
+const tones: Record<Tone, string> = {
+    neutral: 'bg-surface-2 text-muted border-border',
+    blue: 'bg-blue-team-soft text-blue-team border-transparent',
+    orange: 'bg-orange-team-soft text-orange-team border-transparent',
+    accent: 'bg-accent-soft text-accent border-transparent',
+    win: 'bg-win-soft text-win border-transparent',
+    loss: 'bg-loss-soft text-loss border-transparent',
+    gold: 'bg-gold-soft text-gold border-transparent'
+};
+
+// Maps the legacy color names some callers still pass to the new tones.
+const legacy: Record<string, Tone> = {
+    blue: 'blue',
+    orange: 'orange',
+    yellow: 'gold',
+    red: 'loss',
+    green: 'win',
+    pink: 'accent'
+};
 
 interface BadgeProps {
     children: ReactNode;
-    color?: 'orange' | 'pink' | 'yellow' | 'red' | 'green' | 'blue';
+    tone?: Tone;
+    color?: string;
     size?: 'sm' | 'base';
     className?: string;
+    dot?: boolean;
 }
 
-export const Badge = ({ children, color = 'orange', size = 'sm', className = '' }: BadgeProps) => {
-    const colorClasses = {
-        orange: 'border-orange-500/50 bg-orange-500/20 text-orange-300',
-        pink: 'border-pink-500/50 bg-pink-500/20 text-pink-300',
-        yellow: 'border-yellow-500/50 bg-yellow-500/20 text-yellow-300',
-        red: 'border-red-500/50 bg-red-500/20 text-red-300',
-        green: 'border-green-500/50 bg-green-500/20 text-green-300',
-        blue: 'border-blue-500/50 bg-blue-500/20 text-blue-300'
-    };
-
-    const sizeClasses = {
-        sm: 'text-sm',
-        base: 'text-base'
-    };
-
+export const Badge = ({ children, tone, color, size = 'sm', className, dot }: BadgeProps) => {
+    const t: Tone = tone ?? (color ? (legacy[color] ?? 'neutral') : 'neutral');
     return (
         <span
-            className={`rounded-full px-3 py-1.5 font-medium ${colorClasses[color]} ${sizeClasses[size]} ${className}`}
+            className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border font-medium whitespace-nowrap',
+                size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-sm',
+                tones[t],
+                className
+            )}
         >
+            {dot && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
             {children}
         </span>
     );

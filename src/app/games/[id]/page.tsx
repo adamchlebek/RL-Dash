@@ -5,19 +5,18 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import GameOverview from './GameOverview';
 
-export default function GamePage() {
+export default function GamePage(): React.ReactElement {
     const { id } = useParams<{ id: string }>();
 
     return (
-        <div className="container mx-auto space-y-6 p-4">
+        <div className="space-y-5">
             <Link
                 href="/games"
-                className="inline-flex items-center gap-2 text-zinc-400 transition-colors hover:text-white"
+                className="text-muted hover:text-foreground inline-flex items-center gap-1.5 text-sm font-medium transition-colors"
             >
                 <ArrowLeft className="h-4 w-4" />
-                Back to Games
+                All games
             </Link>
-
             <GameOverview gameId={id} />
         </div>
     );

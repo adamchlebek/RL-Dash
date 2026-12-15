@@ -1,179 +1,111 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FC } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { GameDetailsModal } from './GameDetailsModal';
-import { GameHistoryResult } from '@/models/stats';
-import { format } from 'date-fns';
-import { useRouter } from 'next/navigation';
+import { ChevronLeft, ChevronRight, Trophy } from 'lucide-react';
+import { Card } from './ui/card';
+import { Button } from './ui/button';
+import { EmptyState, Skeleton } from './ui/misc';
+import { MatchRow } from './game/MatchRow';
+import type { GameHistoryResult } from '@/models/stats';
 
 interface GameHistoryTableProps {
     games: GameHistoryResult[];
     isLoading?: boolean;
     itemsPerPage?: number;
+    /** Player name: rows render from this player's side with a W/L marker. */
+    perspective?: string;
+    /** @deprecated ignored; use `perspective` (a player name). */
     highlightPlayerId?: string;
+}
+
+export function MatchRowSkeleton(): React.ReactElement {
+    return (
+        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-4 px-5 py-4">
+            <Skeleton className="h-4 w-28 sm:w-40" />
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                <div className="flex justify-end gap-1">
+                    <Skeleton className="h-5 w-16" />
+                    <Skeleton className="h-5 w-14" />
+                </div>
+                <Skeleton className="h-5 w-12" />
+                <div className="flex gap-1">
+                    <Skeleton className="h-5 w-14" />
+                    <Skeleton className="h-5 w-16" />
+                </div>
+            </div>
+            <Skeleton className="h-4 w-4" />
+        </div>
+    );
 }
 
 const GameHistoryTable: FC<GameHistoryTableProps> = ({
     games,
     isLoading = false,
     itemsPerPage = 10,
-    highlightPlayerId
+    perspective
 }): React.ReactElement => {
-    const router = useRouter();
-    const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
-    const [currentPage, setCurrentPage] = useState<number>(1);
+    const [page, setPage] = useState(1);
+    const totalPages = Math.max(1, Math.ceil(games.length / itemsPerPage));
 
-    const totalPages = Math.ceil(games.length / itemsPerPage);
-    const startIndex = (currentPage - 1) * itemsPerPage;
-    const endIndex = startIndex + itemsPerPage;
-    const currentGames = games.slice(startIndex, endIndex);
+    useEffect(() => {
+        if (page > totalPages) setPage(totalPages);
+    }, [page, totalPages]);
 
-    const handlePrevPage = (): void => {
-        setCurrentPage((prev) => Math.max(1, prev - 1));
-    };
-
-    const handleNextPage = (): void => {
-        setCurrentPage((prev) => Math.min(totalPages, prev + 1));
-    };
-
-    const handleGameClick = (gameId: string): void => {
-        router.push(`/games/${gameId}`);
-    };
+    const start = (page - 1) * itemsPerPage;
+    const current = games.slice(start, start + itemsPerPage);
 
     return (
-        <div className="border-border bg-background/50 overflow-hidden rounded-xl border shadow backdrop-blur-sm">
-            <table className="divide-border min-w-full divide-y">
-                <thead>
-                    <tr className="bg-background/80">
-                        <th className="text-muted px-6 py-4 text-left text-xs font-semibold tracking-wider uppercase">
-                            Date
-                        </th>
-                        <th className="text-muted px-6 py-4 text-center text-xs font-semibold tracking-wider uppercase">
-                            Match
-                        </th>
-                    </tr>
-                </thead>
-                <tbody className="divide-border divide-y">
-                    {isLoading ? (
-                        <tr>
-                            <td colSpan={2} className="text-muted px-6 py-8 text-center text-sm">
-                                Loading games...
-                            </td>
-                        </tr>
-                    ) : currentGames.length > 0 ? (
-                        currentGames.map((game: GameHistoryResult) => {
-                            const [blueScore, orangeScore] = game.score.split('-').map(Number);
-                            const winningScore = Math.max(blueScore, orangeScore);
-                            const losingScore = Math.min(blueScore, orangeScore);
-
-                            return (
-                                <tr
-                                    key={game.id}
-                                    className="hover:bg-muted/10 cursor-pointer transition-colors"
-                                    onClick={() => handleGameClick(game.id)}
-                                >
-                                    <td className="px-6 py-4">
-                                        {format(new Date(game.date), 'MMM dd, yyyy h:mm a')}
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <div className="flex w-full items-center">
-                                            <div
-                                                className="flex flex-wrap justify-end gap-1"
-                                                style={{ minWidth: 180 }}
-                                            >
-                                                {game.winningTeam.map((player: string) => (
-                                                    <span
-                                                        key={player}
-                                                        className={`rounded-full px-2 py-0.5 text-xs ${
-                                                            highlightPlayerId &&
-                                                            player === highlightPlayerId
-                                                                ? 'bg-green-500/50 text-green-300'
-                                                                : 'bg-green-900/50 text-green-400'
-                                                        }`}
-                                                    >
-                                                        {player}
-                                                    </span>
-                                                ))}
-                                            </div>
-                                            <div className="flex min-w-[120px] flex-1 items-center justify-center">
-                                                <span className="font-medium text-green-400">
-                                                    {winningScore}
-                                                </span>
-                                                <span className="text-muted mx-2">-</span>
-                                                <span className="font-medium text-red-400">
-                                                    {losingScore}
-                                                </span>
-                                            </div>
-                                            <div
-                                                className="flex flex-wrap justify-start gap-1"
-                                                style={{ minWidth: 180 }}
-                                            >
-                                                {game.losingTeam.map((player: string) => (
-                                                    <span
-                                                        key={player}
-                                                        className={`rounded-full px-2 py-0.5 text-xs ${
-                                                            highlightPlayerId &&
-                                                            player === highlightPlayerId
-                                                                ? 'bg-red-500/50 text-red-300'
-                                                                : 'bg-red-900/50 text-red-400'
-                                                        }`}
-                                                    >
-                                                        {player}
-                                                    </span>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    </td>
-                                </tr>
-                            );
-                        })
-                    ) : (
-                        <tr>
-                            <td colSpan={2} className="text-muted px-6 py-8 text-center text-sm">
-                                No games found.
-                            </td>
-                        </tr>
-                    )}
-                </tbody>
-            </table>
-
-            {!isLoading && games.length > 0 && (
-                <div className="border-border flex items-center justify-between border-t px-6 py-4">
-                    <div className="text-muted text-sm">
-                        Showing {startIndex + 1} to {Math.min(endIndex, games.length)} of{' '}
-                        {games.length} games
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <button
-                            onClick={handlePrevPage}
-                            disabled={currentPage === 1}
-                            className="border-border bg-background/50 text-muted hover:border-muted hover:text-foreground flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-sm transition-all disabled:opacity-50"
-                        >
-                            <ChevronLeft className="h-4 w-4" />
-                            Previous
-                        </button>
-                        <button
-                            onClick={handleNextPage}
-                            disabled={currentPage === totalPages}
-                            className="border-border bg-background/50 text-muted hover:border-muted hover:text-foreground flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-sm transition-all disabled:opacity-50"
-                        >
-                            Next
-                            <ChevronRight className="h-4 w-4" />
-                        </button>
-                    </div>
+        <Card className="overflow-hidden">
+            {isLoading ? (
+                <div className="divide-border divide-y">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                        <MatchRowSkeleton key={i} />
+                    ))}
                 </div>
-            )}
-
-            {selectedGameId && (
-                <GameDetailsModal
-                    gameId={selectedGameId}
-                    isOpen={!!selectedGameId}
-                    onClose={() => setSelectedGameId(null)}
+            ) : games.length === 0 ? (
+                <EmptyState
+                    icon={<Trophy />}
+                    title="No games yet"
+                    description="Upload some replays and finished games will show up here."
                 />
+            ) : (
+                <>
+                    <div className="divide-border divide-y">
+                        {current.map((g) => (
+                            <MatchRow key={g.id} game={g} perspective={perspective} />
+                        ))}
+                    </div>
+                    {totalPages > 1 && (
+                        <div className="border-border flex items-center justify-between border-t px-5 py-3">
+                            <span className="text-muted tabular text-xs">
+                                {start + 1}–{Math.min(start + itemsPerPage, games.length)} of{' '}
+                                {games.length}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                                <Button
+                                    size="sm"
+                                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                                    disabled={page === 1}
+                                >
+                                    <ChevronLeft /> Prev
+                                </Button>
+                                <span className="text-muted tabular px-2 text-xs">
+                                    {page} / {totalPages}
+                                </span>
+                                <Button
+                                    size="sm"
+                                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                                    disabled={page === totalPages}
+                                >
+                                    Next <ChevronRight />
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </>
             )}
-        </div>
+        </Card>
     );
 };
 
