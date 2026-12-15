@@ -3,7 +3,7 @@ import axios from 'axios';
 import { uploadReplay } from '@/lib/ballchasing';
 import { prisma, checkDatabaseConnection } from '@/lib/prisma';
 import { uploadReplayToStorage, getStorageFileUrl } from '@/lib/storage';
-import { parseReplayHeader } from '@/lib/replayHeader';
+import { parseReplayHeader, notPrivateReason } from '@/lib/replayHeader';
 
 export const maxDuration = 60;
 
@@ -44,10 +44,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Private-match check runs here so the client only sends each file once.
     const skipCheck = request.nextUrl.searchParams.get('skipPrivateCheck') === '1';
     if (!skipCheck && (await shouldCheckPrivateMatches())) {
+        // Fails closed: an unreadable header ("Unknown") is refused too.
         const header = parseReplayHeader(buffer);
         if (header.match_type !== 'Private') {
             return fail(
-                `Not a private match (${header.match_type || 'unknown type'})`,
+                notPrivateReason(header.match_type),
                 422,
                 'not_private'
             );

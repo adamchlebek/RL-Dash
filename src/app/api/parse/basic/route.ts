@@ -11,7 +11,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         }
 
         const buffer = Buffer.from(await file.arrayBuffer());
-        return NextResponse.json(parseReplayHeader(buffer));
+        // Headers contain 64-bit IDs (bigint), which JSON can't serialize natively.
+        const body = JSON.stringify(parseReplayHeader(buffer), (_k, v) =>
+            typeof v === 'bigint' ? v.toString() : v
+        );
+        return new NextResponse(body, { headers: { 'Content-Type': 'application/json' } });
     } catch (error) {
         console.error('Error parsing replay:', error);
         return NextResponse.json(

@@ -12,6 +12,8 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { refreshAll } from '@/lib/api';
+import { getEdgeConfig } from '@/lib/edgeConfig';
+import { headerLength, notPrivateReason, parseReplayHeader } from '@/lib/replayHeader';
 
 export type UploadStatus = 'queued' | 'uploading' | 'success' | 'duplicate' | 'skipped' | 'error';
 
@@ -88,6 +90,22 @@ function sendFile(
     });
 }
 
+/**
+ * Reads just the replay header in the browser (a few KB) to check the match
+ * type, so non-private replays are skipped without being uploaded at all.
+ * The server repeats the check; this one only saves bandwidth and time.
+ */
+async function readMatchType(file: File): Promise<string> {
+    try {
+        const prefix = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+        const len = headerLength(prefix);
+        if (len <= 8 || len > file.size) return 'Unknown';
+        return parseReplayHeader(new Uint8Array(await file.slice(0, len).arrayBuffer())).match_type;
+    } catch {
+        return 'Unknown';
+    }
+}
+
 export function UploadProvider({ children }: { children: React.ReactNode }): React.ReactElement {
     const [items, setItems] = useState<UploadItem[]>([]);
     const [trayOpen, setTrayOpen] = useState(false);
@@ -95,6 +113,15 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
     const started = useRef(new Set<string>());
     const inputRef = useRef<HTMLInputElement>(null);
     const batchHadSuccess = useRef(false);
+    // The private-match setting, read once per page load (defaults to on).
+    const privateCheck = useRef<Promise<boolean> | null>(null);
+    const privateCheckEnabled = useCallback((): Promise<boolean> => {
+        privateCheck.current ??= getEdgeConfig<boolean>('check_private_matches').then(
+            (c) => (typeof c?.value === 'boolean' ? c.value : true),
+            () => true
+        );
+        return privateCheck.current;
+    }, []);
     // Forces the scheduler to re-run after a slot frees up.
     const [, bump] = useReducer((x: number) => x + 1, 0);
 
@@ -106,6 +133,13 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
         async (item: UploadItem) => {
             patch(item.id, { status: 'uploading', progress: 0, error: undefined });
             try {
+                if (await privateCheckEnabled()) {
+                    const matchType = await readMatchType(item.file);
+                    if (matchType !== 'Private') {
+                        patch(item.id, { status: 'skipped', error: notPrivateReason(matchType) });
+                        return;
+                    }
+                }
                 const res = await sendFile(
                     item.file,
                     (progress) => patch(item.id, { progress }),
@@ -140,7 +174,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
                 bump();
             }
         },
-        [patch]
+        [patch, privateCheckEnabled]
     );
 
     // Scheduler: keep up to CONCURRENCY uploads in flight.
