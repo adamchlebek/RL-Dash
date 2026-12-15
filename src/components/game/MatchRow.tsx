@@ -3,8 +3,9 @@
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { fmtSmartDate, parseScore } from '@/lib/format';
+import { parseScore } from '@/lib/format';
 import type { GameHistoryResult } from '@/models/stats';
+import { LocalTime } from '@/components/ui/local-time';
 
 export function PlayerChip({
     name,
@@ -91,7 +92,7 @@ export function MatchRow({
             <div className="flex flex-col gap-2 sm:hidden">
                 <div className="flex items-center gap-2.5">
                     {marker}
-                    <span className="text-muted tabular flex-1 text-xs">{fmtSmartDate(game.date)}</span>
+                    <span className="text-muted tabular flex-1 text-xs"><LocalTime date={game.date} format="smart" /></span>
                     {score}
                     <ChevronRight className="text-subtle h-4 w-4" />
                 </div>
@@ -103,7 +104,7 @@ export function MatchRow({
             <div className="hidden grid-cols-[auto_1fr_auto] items-center gap-4 sm:grid">
                 <div className="flex w-40 items-center gap-3">
                     {marker}
-                    <span className="text-muted tabular text-xs">{fmtSmartDate(game.date)}</span>
+                    <span className="text-muted tabular text-xs"><LocalTime date={game.date} format="smart" /></span>
                 </div>
                 <div className="grid min-w-0 grid-cols-[1fr_auto_1fr] items-center gap-3">
                     {chips(game.winningTeam, 'win', 'end')}

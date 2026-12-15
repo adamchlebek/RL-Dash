@@ -6,8 +6,9 @@ import GameHistoryTable from '@/components/GameHistoryTable';
 import { Card } from '@/components/ui/card';
 import { Avatar, FormGuide, Ring, SectionTitle } from '@/components/ui/misc';
 import { StreakBadge } from '@/components/players/PlayerGrid';
-import { fmtDate, fmtRelative, perGame, pct } from '@/lib/format';
+import { perGame, pct } from '@/lib/format';
 import { PlayerInsightsSection } from '@/components/players/insights/PlayerInsightsSection';
+import { LocalTime } from '@/components/ui/local-time';
 
 // Always fresh: new replays should show up immediately (insights below also revalidate via SWR).
 export const dynamic = 'force-dynamic';
@@ -86,8 +87,8 @@ export default async function PlayerPage({ params }: Props): Promise<React.React
                                 />
                             </div>
                             <p className="text-subtle mt-1 text-xs">
-                                First seen {fmtDate(player.firstSeen)} · last played{' '}
-                                {fmtRelative(player.latestGame)}
+                                First seen <LocalTime date={player.firstSeen} format="date" /> · last played{' '}
+                                <LocalTime date={player.latestGame} format="relative" />
                             </p>
                         </div>
                     </div>

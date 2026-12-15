@@ -6,7 +6,8 @@ import { Flame, Search, Snowflake, Users } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Avatar, EmptyState, Input, Ring, Segmented } from '@/components/ui/misc';
 import { cn } from '@/lib/utils';
-import { fmtRelative, pct } from '@/lib/format';
+import { pct } from '@/lib/format';
+import { LocalTime } from '@/components/ui/local-time';
 
 export interface PlayerCardData {
     id: string;
@@ -152,7 +153,7 @@ export function PlayerGrid({ players }: { players: PlayerCardData[] }): React.Re
                                                 winning={p.isWinningStreak}
                                             />
                                             <span className="text-subtle text-xs">
-                                                {fmtRelative(p.latestGame)}
+                                                <LocalTime date={p.latestGame} format="relative" />
                                             </span>
                                         </div>
                                     </div>
