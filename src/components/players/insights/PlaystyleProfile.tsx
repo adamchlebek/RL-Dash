@@ -85,30 +85,35 @@ const GROUPS: { title: string; icon: React.ReactNode; metrics: Metric[] }[] = [
     }
 ];
 
-/** "Top 12%" style label from a percentile where higher = more of the stat. */
-function rankLabel(pctile: number | undefined, lowerIsBetter?: boolean) {
-    if (pctile == null) return null;
+/**
+ * "#2 of 8" label from a percentile where higher = more of the stat. In a
+ * friend group a rank reads truer than "Top 1%".
+ */
+function rankLabel(pctile: number | undefined, of: number, lowerIsBetter?: boolean) {
+    if (pctile == null || of < 2) return null;
     const better = lowerIsBetter ? 100 - pctile : pctile;
     const tone = better >= 67 ? 'good' : better <= 33 ? 'bad' : 'mid';
-    const label = better >= 50 ? `Top ${Math.max(1, 100 - better)}%` : `Bottom ${Math.max(1, better)}%`;
-    return { label, tone, better };
+    const rank = Math.round(((100 - better) / 100) * (of - 1)) + 1;
+    return { label: `#${rank} of ${of}`, tone, better };
 }
 
 function MetricRow({
     metric,
     value,
     group,
-    pctile
+    pctile,
+    rankedOf
 }: {
     metric: Metric;
     value: number;
     group: number;
     pctile?: number;
+    rankedOf: number;
 }): React.ReactElement {
     const max = Math.max(value, group, 0.0001) * 1.3;
     const fill = (value / max) * 100;
     const tick = (group / max) * 100;
-    const rank = rankLabel(pctile, metric.lowerIsBetter);
+    const rank = rankLabel(pctile, rankedOf, metric.lowerIsBetter);
     const aboveGroup = value >= group;
     const good = metric.lowerIsBetter ? !aboveGroup : aboveGroup;
 
@@ -158,7 +163,7 @@ function MetricRow({
 }
 
 export function PlaystyleProfile({ insights }: { insights: PlayerInsights }): React.ReactElement {
-    const { averages, groupAverages, percentiles } = insights;
+    const { averages, groupAverages, percentiles, rankedOf } = insights;
     return (
         <div>
             <div className="text-muted mb-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
@@ -184,6 +189,7 @@ export function PlaystyleProfile({ insights }: { insights: PlayerInsights }): Re
                                     value={averages[m.key]}
                                     group={groupAverages[m.key]}
                                     pctile={percentiles[m.key]}
+                                    rankedOf={rankedOf}
                                 />
                             ))}
                         </div>

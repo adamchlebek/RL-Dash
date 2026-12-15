@@ -67,8 +67,8 @@ export default async function PlayerPage({ params }: Props): Promise<React.React
             <Card className="animate-fade-in overflow-hidden">
                 <div className="absolute inset-0 bg-[radial-gradient(40rem_16rem_at_0%_0%,var(--accent-soft),transparent_70%)]" />
                 <div className="relative flex flex-col gap-6 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
-                    <div className="flex items-center gap-5">
-                        <Avatar name={player.name} size={72} />
+                    <div className="flex min-w-0 items-center gap-5">
+                        <Avatar name={player.name} playerId={player.id} size={72} />
                         <div className="min-w-0">
                             <h1 className="text-foreground truncate text-3xl font-semibold tracking-tight sm:text-4xl">
                                 {player.name}
@@ -91,11 +91,11 @@ export default async function PlayerPage({ params }: Props): Promise<React.React
                             </p>
                         </div>
                     </div>
-                    <div className="flex items-center gap-6">
+                    <div className="flex items-center justify-between gap-4 sm:justify-end sm:gap-6">
                         {form.length > 0 && (
-                            <div>
+                            <div className="min-w-0">
                                 <p className="text-muted mb-2 text-xs font-medium">Last {form.length}</p>
-                                <FormGuide results={form} />
+                                <FormGuide results={form} className="flex-wrap" />
                             </div>
                         )}
                         <Ring value={winRate} size={88} stroke={7} tone={winRate >= 50 ? 'win' : 'loss'}>

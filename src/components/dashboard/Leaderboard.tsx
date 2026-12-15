@@ -232,7 +232,7 @@ export function Leaderboard({
                                                 href={`/players/${p.id}`}
                                                 className="hover:text-accent flex items-center gap-2.5 font-medium transition-colors"
                                             >
-                                                <Avatar name={p.name} size={26} />
+                                                <Avatar name={p.name} playerId={p.id} size={26} />
                                                 <span className="flex flex-col">
                                                     <span className="text-foreground group-hover:text-accent truncate">
                                                         {p.name}

@@ -26,22 +26,19 @@ export const uploadReplay = async (file: Buffer, fileName: string): Promise<Repl
     });
 
     try {
-        if (DEBUG_MODE) console.log(`[Ballchasing API] Queuing upload for ${fileName}...`);
-
-        // Use rate limiter for the upload request
-        const response = await ballchasingRateLimiter.executeWithRateLimit(
-            'upload', // Using 'upload' as identifier for upload requests
-            async () => {
-                if (DEBUG_MODE)
-                    console.log(`[Ballchasing API] Executing upload for ${fileName}...`);
-                return await axios.post(`${BASE_URL}/v2/upload`, formData, {
-                    headers: {
-                        Authorization: API_KEY,
-                        ...formData.getHeaders()
-                    }
-                });
-            }
-        );
+        // Uploads are sent directly, not through the in-memory rate-limit queue:
+        // on serverless that queue can't coordinate across instances and could
+        // hold a request past the function timeout. A 429 is surfaced to the
+        // caller, and the browser retries with backoff instead.
+        if (DEBUG_MODE) console.log(`[Ballchasing API] Uploading ${fileName}...`);
+        const response = await axios.post(`${BASE_URL}/v2/upload`, formData, {
+            headers: {
+                Authorization: API_KEY,
+                ...formData.getHeaders()
+            },
+            timeout: 45_000,
+            maxBodyLength: Infinity
+        });
 
         console.log('Upload successful, Ballchasing ID:', response.data.id);
 

@@ -12,6 +12,9 @@ export async function GET(
         const gameDetails = await getGameDetails(id);
         return NextResponse.json(gameDetails);
     } catch (error) {
+        if (error instanceof Error && error.message === 'Game not found') {
+            return NextResponse.json({ error: 'Game not found' }, { status: 404 });
+        }
         console.error('Failed to fetch game details:', error);
         return NextResponse.json({ error: 'Failed to fetch game details' }, { status: 500 });
     }

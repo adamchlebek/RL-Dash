@@ -27,8 +27,9 @@ function Dashboard(): React.ReactElement {
         (t: Tab) => {
             const next = new URLSearchParams(params.toString());
             if (t === 'overview') next.delete('tab');
-            if (t !== 'leaders' && t !== 'chemistry') next.delete('minGames');
             else next.set('tab', t);
+            // minGames only applies to the Leaders and Chemistry tabs.
+            if (t !== 'leaders' && t !== 'chemistry') next.delete('minGames');
             const qs = next.toString();
             router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
         },

@@ -62,7 +62,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         console.error('Ballchasing upload failed:', error);
         if (axios.isAxiosError(error)) {
             const status = error.response?.status;
-            if (status === 429) return fail('Ballchasing rate limit hit, retry shortly', 429, 'rate_limited');
+            if (status === 429) {
+                const retryAfter = Number(error.response?.headers?.['retry-after']) || 10;
+                const res = fail('Ballchasing is rate limiting uploads', 429, 'rate_limited');
+                res.headers.set('Retry-After', String(Math.min(120, Math.max(2, retryAfter))));
+                return res;
+            }
+            if (status === 408 || error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+                return fail('Ballchasing took too long to respond', 504, 'timeout');
+            }
             if (status === 401 || status === 403) return fail('Ballchasing API key rejected', 502, 'auth');
             if (status === 400) {
                 const msg = (error.response?.data as { error?: string })?.error;

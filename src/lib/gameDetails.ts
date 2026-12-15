@@ -159,11 +159,8 @@ const calculatePossessionPercentage = (
 };
 
 const convertUnitsToMiles = (units: number): number => {
-    // Field is 512 units = 200 meters
-    const metersPerUnit = 200 / 512;
-    const meters = units * metersPerUnit;
-    const miles = meters / 1609.34;
-    return miles;
+    // Rocket League (Unreal) units are centimetres: 100 uu = 1 m.
+    return units / 100 / 1609.344;
 };
 
 export async function getGameDetails(gameId: string): Promise<GameDetailsResult> {

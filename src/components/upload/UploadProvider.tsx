@@ -27,6 +27,10 @@ export interface UploadItem {
     ballchasingId?: string;
     storageUrl?: string | null;
     addedAt: number;
+    /** Automatic retries so far (rate limits, timeouts, network blips) */
+    attempts?: number;
+    /** When queued for a retry: don't start before this time (ms epoch) */
+    retryAt?: number;
 }
 
 interface UploadContextValue {
@@ -46,6 +50,12 @@ interface UploadContextValue {
 const UploadContext = createContext<UploadContextValue | null>(null);
 
 const CONCURRENCY = 3;
+const MAX_ATTEMPTS = 6;
+/** Transient failures worth retrying automatically. */
+const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
+/** Backoff: honour Retry-After, else 5s, 10s, 20s, 40s… plus jitter, capped at 2 min. */
+const backoffMs = (attempt: number, retryAfter: number | null) =>
+    Math.min(120_000, (retryAfter ?? 5 * 2 ** (attempt - 1)) * 1000) + Math.random() * 1500;
 const MAX_BYTES = 50 * 1024 * 1024;
 const FINISHED: UploadStatus[] = ['success', 'duplicate', 'skipped', 'error'];
 
@@ -55,6 +65,8 @@ const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
 interface UploadResult {
     ok: boolean;
     status: number;
+    /** Seconds from the Retry-After header, if any */
+    retryAfter: number | null;
     body: {
         id?: string;
         ballchasingId?: string;
@@ -80,7 +92,13 @@ function sendFile(
         };
         xhr.onload = () => {
             const body = (xhr.response ?? {}) as UploadResult['body'];
-            resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, body });
+            const ra = Number(xhr.getResponseHeader('Retry-After'));
+            resolve({
+                ok: xhr.status >= 200 && xhr.status < 300,
+                status: xhr.status,
+                retryAfter: Number.isFinite(ra) && ra > 0 ? ra : null,
+                body
+            });
         };
         xhr.onerror = () => reject(new Error('Network error'));
         xhr.onabort = () => reject(new DOMException('Cancelled', 'AbortError'));
@@ -123,7 +141,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
         return privateCheck.current;
     }, []);
     // Forces the scheduler to re-run after a slot frees up.
-    const [, bump] = useReducer((x: number) => x + 1, 0);
+    const [tick, bump] = useReducer((x: number) => x + 1, 0);
 
     const patch = useCallback((id: string, p: Partial<UploadItem>) => {
         setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...p } : it)));
@@ -156,6 +174,15 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
                     });
                 } else if (res.body.code === 'not_private') {
                     patch(item.id, { status: 'skipped', error: res.body.error });
+                } else if (RETRYABLE.has(res.status) && (item.attempts ?? 0) + 1 < MAX_ATTEMPTS) {
+                    const attempts = (item.attempts ?? 0) + 1;
+                    patch(item.id, {
+                        status: 'queued',
+                        progress: 0,
+                        attempts,
+                        retryAt: Date.now() + backoffMs(attempts, res.retryAfter),
+                        error: res.status === 429 ? 'Rate limited by Ballchasing' : res.body.error || `Error ${res.status}`
+                    });
                 } else {
                     patch(item.id, {
                         status: 'error',
@@ -164,6 +191,17 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
                 }
             } catch (err) {
                 const cancelled = err instanceof DOMException && err.name === 'AbortError';
+                if (!cancelled && (item.attempts ?? 0) + 1 < MAX_ATTEMPTS) {
+                    const attempts = (item.attempts ?? 0) + 1;
+                    patch(item.id, {
+                        status: 'queued',
+                        progress: 0,
+                        attempts,
+                        retryAt: Date.now() + backoffMs(attempts, null),
+                        error: 'Connection problem'
+                    });
+                    return;
+                }
                 patch(item.id, {
                     status: 'error',
                     error: cancelled ? 'Cancelled' : err instanceof Error ? err.message : 'Upload failed'
@@ -179,16 +217,31 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
 
     // Scheduler: keep up to CONCURRENCY uploads in flight.
     useEffect(() => {
+        const now = Date.now();
         const slots = CONCURRENCY - started.current.size;
-        if (slots <= 0) return;
-        const next = items
-            .filter((i) => i.status === 'queued' && !started.current.has(i.id))
-            .slice(0, slots);
-        for (const item of next) {
-            started.current.add(item.id);
-            void run(item);
+        if (slots > 0) {
+            const next = items
+                .filter(
+                    (i) =>
+                        i.status === 'queued' &&
+                        !started.current.has(i.id) &&
+                        (!i.retryAt || i.retryAt <= now)
+                )
+                .slice(0, slots);
+            for (const item of next) {
+                started.current.add(item.id);
+                void run(item);
+            }
         }
-    }, [items, run]);
+        // Wake up when the next delayed retry is due.
+        const waits = items
+            .filter((i) => i.status === 'queued' && i.retryAt && i.retryAt > now)
+            .map((i) => i.retryAt! - now);
+        if (waits.length === 0) return;
+        const timer = setTimeout(bump, Math.min(...waits) + 50);
+        return () => clearTimeout(timer);
+        // `tick` re-runs the scheduler when a slot frees up or a retry comes due.
+    }, [items, run, tick]);
 
     const counts = useMemo(() => {
         const c = {
@@ -230,11 +283,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
             if (n('skipped')) parts.push(`${n('skipped')} skipped`);
             if (n('error')) parts.push(`${n('error')} failed`);
             const msg = parts.join(' · ') || 'Uploads finished';
+            const uploaded = n('success') > 0;
             if (n('error')) toast.error(msg);
-            else
-                toast.success(msg, {
-                    description: 'Stats update once Ballchasing finishes processing.'
-                });
+            else if (uploaded)
+                toast.success(msg, { description: 'Stats update once Ballchasing finishes processing.' });
+            else toast(msg, { description: n('skipped') ? 'Only private matches are uploaded.' : undefined });
         }
         wasBusy.current = isBusy;
     }, [isBusy, items]);
@@ -285,7 +338,9 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
             itemsRef.current = next;
             setItems((prev) => [...fresh, ...prev.filter((p) => !readded.has(fileKey(p.file)))]);
             setTrayOpen(true);
-            toast(`Uploading ${fresh.length} replay${fresh.length === 1 ? '' : 's'}`);
+            toast(`Checking ${fresh.length} replay${fresh.length === 1 ? '' : 's'}`, {
+                description: 'Private matches get uploaded; everything else is skipped.'
+            });
         } else if (ok.length > 0) {
             toast('Those replays are already in the queue');
         }
@@ -306,7 +361,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
     const retry = useCallback((id: string) => {
         setItems((prev) =>
             prev.map((it) =>
-                it.id === id ? { ...it, status: 'queued', progress: 0, error: undefined } : it
+                it.id === id ? { ...it, status: 'queued', progress: 0, error: undefined, attempts: 0, retryAt: undefined } : it
             )
         );
     }, []);
@@ -314,7 +369,9 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
     const retryFailed = useCallback(() => {
         setItems((prev) =>
             prev.map((it) =>
-                it.status === 'error' ? { ...it, status: 'queued', progress: 0, error: undefined } : it
+                it.status === 'error'
+                    ? { ...it, status: 'queued', progress: 0, error: undefined, attempts: 0, retryAt: undefined }
+                    : it
             )
         );
     }, []);

@@ -119,7 +119,7 @@ export function PlayerGrid({ players }: { players: PlayerCardData[] }): React.Re
                                 <Card interactive className="flex h-full flex-col gap-4 p-5">
                                     <div className="flex items-start justify-between gap-3">
                                         <div className="flex min-w-0 items-center gap-3">
-                                            <Avatar name={p.name} size={40} />
+                                            <Avatar name={p.name} playerId={p.id} size={40} />
                                             <div className="min-w-0">
                                                 <p className="text-foreground truncate font-semibold">
                                                     {p.name}

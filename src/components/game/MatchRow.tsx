@@ -54,47 +54,64 @@ export function MatchRow({
     const lo = Math.min(a, b);
     const won = perspective ? game.winningTeam.includes(perspective) : undefined;
 
+    const marker =
+        won !== undefined ? (
+            <span
+                className={cn(
+                    'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold',
+                    won ? 'bg-win-soft text-win' : 'bg-loss-soft text-loss'
+                )}
+            >
+                {won ? 'W' : 'L'}
+            </span>
+        ) : null;
+
+    const score = (
+        <div className="tabular flex items-center gap-1.5 font-mono text-base font-semibold">
+            <span className="text-win">{hi}</span>
+            <span className="text-subtle">–</span>
+            <span className="text-loss">{lo}</span>
+        </div>
+    );
+
+    const chips = (names: string[], tone: 'win' | 'loss', align: 'start' | 'end') => (
+        <div className={cn('flex min-w-0 flex-wrap gap-1', align === 'end' && 'justify-end')}>
+            {names.map((p) => (
+                <PlayerChip key={p} name={p} tone={tone} highlight={p === perspective} />
+            ))}
+        </div>
+    );
+
     return (
         <Link
             href={`/games/${game.id}`}
-            className={cn(
-                'group hover:bg-surface-2/60 grid grid-cols-[auto_1fr_auto] items-center gap-4 px-5 py-3.5 transition-colors',
-                className
-            )}
+            className={cn('group hover:bg-surface-2/60 block px-4 py-3 transition-colors sm:px-5 sm:py-3.5', className)}
         >
-            <div className="flex w-28 items-center gap-3 sm:w-40">
-                {won !== undefined && (
-                    <span
-                        className={cn(
-                            'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold',
-                            won ? 'bg-win-soft text-win' : 'bg-loss-soft text-loss'
-                        )}
-                    >
-                        {won ? 'W' : 'L'}
-                    </span>
-                )}
-                <span className="text-muted tabular text-xs">{fmtSmartDate(game.date)}</span>
+            {/* Phones: stacked so names have room */}
+            <div className="flex flex-col gap-2 sm:hidden">
+                <div className="flex items-center gap-2.5">
+                    {marker}
+                    <span className="text-muted tabular flex-1 text-xs">{fmtSmartDate(game.date)}</span>
+                    {score}
+                    <ChevronRight className="text-subtle h-4 w-4" />
+                </div>
+                {chips(game.winningTeam, 'win', 'start')}
+                {chips(game.losingTeam, 'loss', 'start')}
             </div>
 
-            <div className="grid min-w-0 grid-cols-[1fr_auto_1fr] items-center gap-3">
-                <div className="flex min-w-0 flex-wrap justify-end gap-1">
-                    {game.winningTeam.map((p) => (
-                        <PlayerChip key={p} name={p} tone="win" highlight={p === perspective} />
-                    ))}
+            {/* Tablet and up: winners · score · losers */}
+            <div className="hidden grid-cols-[auto_1fr_auto] items-center gap-4 sm:grid">
+                <div className="flex w-40 items-center gap-3">
+                    {marker}
+                    <span className="text-muted tabular text-xs">{fmtSmartDate(game.date)}</span>
                 </div>
-                <div className="tabular flex items-center gap-1.5 font-mono text-base font-semibold">
-                    <span className="text-win">{hi}</span>
-                    <span className="text-subtle">–</span>
-                    <span className="text-loss">{lo}</span>
+                <div className="grid min-w-0 grid-cols-[1fr_auto_1fr] items-center gap-3">
+                    {chips(game.winningTeam, 'win', 'end')}
+                    {score}
+                    {chips(game.losingTeam, 'loss', 'start')}
                 </div>
-                <div className="flex min-w-0 flex-wrap gap-1">
-                    {game.losingTeam.map((p) => (
-                        <PlayerChip key={p} name={p} tone="loss" highlight={p === perspective} />
-                    ))}
-                </div>
+                <ChevronRight className="text-subtle group-hover:text-foreground h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </div>
-
-            <ChevronRight className="text-subtle group-hover:text-foreground h-4 w-4 transition-transform group-hover:translate-x-0.5" />
         </Link>
     );
 }

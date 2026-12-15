@@ -79,7 +79,7 @@ export function PlayerInsightsSection({ playerId }: { playerId: string }): React
             <section>
                 <SectionTitle
                     title="Playstyle profile"
-                    description="Per-game averages against the group. Percentiles rank players with 3+ games."
+                    description="Per-game averages against the group. Ranks compare players with 3+ games."
                 />
                 <PlaystyleProfile insights={data} />
             </section>

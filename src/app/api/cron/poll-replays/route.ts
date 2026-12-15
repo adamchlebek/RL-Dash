@@ -6,6 +6,7 @@ import { TeamData, ProcessingResult } from '@/models/ballchaser';
 import { createOrUpdateGroup } from '@/lib/groups';
 import { createOrUpdateUploader } from '@/lib/uploaders';
 import { ReplayStatus } from '@/types';
+import { refreshSteamAvatars } from '@/lib/avatars';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -252,9 +253,20 @@ export async function GET(): Promise<NextResponse> {
             r.message?.includes('Rate limit')
         ).length;
 
+        // New players may have arrived with this batch; fetch their Steam pictures.
+        let avatars = null;
+        if (processed > 0) {
+            try {
+                avatars = await refreshSteamAvatars();
+            } catch (error) {
+                console.error('Failed to refresh Steam avatars:', error);
+            }
+        }
+
         return NextResponse.json({
             processed,
             rateLimited,
+            avatars,
             results
         });
     } catch (error) {

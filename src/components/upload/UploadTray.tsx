@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import {
     AlertTriangle,
     Check,
@@ -62,7 +63,7 @@ export function UploadStatusIcon({ status }: { status: UploadItem['status'] }): 
 function statusText(item: UploadItem): React.ReactNode {
     switch (item.status) {
         case 'queued':
-            return 'Waiting…';
+            return item.retryAt ? <RetryCountdown item={item} /> : 'Waiting…';
         case 'uploading':
             return item.progress >= 100 ? 'Sending to Ballchasing…' : `Uploading ${Math.round(item.progress)}%`;
         case 'success':
@@ -74,6 +75,20 @@ function statusText(item: UploadItem): React.ReactNode {
         case 'error':
             return <span className="text-loss">{item.error ?? 'Failed'}</span>;
     }
+}
+
+function RetryCountdown({ item }: { item: UploadItem }): React.ReactElement {
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => {
+        const t = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(t);
+    }, []);
+    const secs = Math.max(0, Math.ceil(((item.retryAt ?? 0) - now) / 1000));
+    return (
+        <span className="text-gold">
+            {item.error ?? 'Retrying'} · {secs > 0 ? `retrying in ${secs}s` : 'retrying…'}
+        </span>
+    );
 }
 
 export function UploadRow({ item, compact }: { item: UploadItem; compact?: boolean }): React.ReactElement {

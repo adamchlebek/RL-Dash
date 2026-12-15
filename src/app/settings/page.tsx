@@ -2,13 +2,15 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { ArrowRight, RadioTower, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowRight, Loader2, RadioTower, RefreshCw, ShieldCheck, Trash2, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Switch } from '@/components/ui/switch';
 import { Card, CardHeader } from '@/components/ui/card';
 import { PageHeader, Skeleton } from '@/components/ui/misc';
 import { getEdgeConfig, setEdgeConfig } from '@/lib/edgeConfig';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { refreshAll } from '@/lib/api';
 
 const MIN_INTERVAL = 5;
 const MAX_INTERVAL = 1000;
@@ -179,6 +181,18 @@ export default function SettingsPage(): React.ReactElement {
                 </div>
             </Card>
 
+            <Card className="overflow-hidden">
+                <CardHeader icon={<UserRound />} title="Players" description="Profile pictures come from Steam" />
+                <div className="divide-border mt-4 divide-y border-t border-border">
+                    <Row
+                        title="Steam profile pictures"
+                        description="New players get theirs automatically once their first game is processed. Refresh to pick up changed avatars."
+                    >
+                        <AvatarRefreshButton />
+                    </Row>
+                </div>
+            </Card>
+
             <Card className="border-loss/30 overflow-hidden">
                 <CardHeader icon={<Trash2 />} title="Danger zone" description="Irreversible actions" />
                 <div className="mt-4 border-t border-border">
@@ -194,5 +208,36 @@ export default function SettingsPage(): React.ReactElement {
                 </div>
             </Card>
         </div>
+    );
+}
+
+function AvatarRefreshButton(): React.ReactElement {
+    const [busy, setBusy] = useState(false);
+    const run = async () => {
+        setBusy(true);
+        try {
+            const res = await fetch('/api/players/avatars?all=1', { method: 'POST' });
+            const body = await res.json();
+            if (!res.ok) throw new Error(body.error || 'Refresh failed');
+            await refreshAll();
+            const missing = body.missing?.length
+                ? ` · no picture for ${body.missing.join(', ')} (private profile?)`
+                : '';
+            toast.success(
+                body.updated
+                    ? `Updated ${body.updated} of ${body.checked} pictures${missing}`
+                    : `All ${body.checked} pictures are current${missing}`
+            );
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Refresh failed');
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <Button size="sm" onClick={run} disabled={busy}>
+            {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+            {busy ? 'Refreshing…' : 'Refresh'}
+        </Button>
     );
 }

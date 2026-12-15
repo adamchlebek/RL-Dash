@@ -307,6 +307,8 @@ export interface PlayerInsights {
     groupAverages: PlayerAverages;
     /** Percentile rank among players with 3+ games, per metric (0..100, higher = more) */
     percentiles: Partial<Record<AvgKey, number>>;
+    /** How many players the percentiles rank against (players with 3+ games); 0 if unranked */
+    rankedOf: number;
     splits: {
         teamSize: Split[];
         color: Split[];
@@ -476,6 +478,7 @@ export async function getPlayerInsights(
         averages: mine.averages(),
         groupAverages: group.averages(),
         percentiles: percentileRanks(playerId, all),
+        rankedOf: [...all.values()].filter((x) => x.games >= MIN_GAMES_FOR_RANK).length,
         splits: {
             teamSize: splits(sizeSplit).sort((a, b) => a.label.localeCompare(b.label)),
             color: splits(colorSplit),

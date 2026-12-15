@@ -149,64 +149,7 @@ export function Segmented<T extends string | number>({
     );
 }
 
-const AVATAR_HUES = [210, 25, 265, 155, 340, 190, 45, 290];
-
-function hueFor(name: string): number {
-    let h = 0;
-    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-    return AVATAR_HUES[h % AVATAR_HUES.length];
-}
-
-export function Avatar({
-    name,
-    src,
-    size = 32,
-    className
-}: {
-    name: string;
-    src?: string | null;
-    size?: number;
-    className?: string;
-}): React.ReactElement {
-    const initials = name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((s) => s[0]?.toUpperCase())
-        .join('');
-    const hue = hueFor(name);
-    if (src) {
-        return (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-                src={src}
-                alt={name}
-                width={size}
-                height={size}
-                className={cn('shrink-0 rounded-full object-cover', className)}
-                style={{ width: size, height: size }}
-            />
-        );
-    }
-    return (
-        <div
-            aria-hidden
-            className={cn(
-                'flex shrink-0 items-center justify-center rounded-full font-semibold',
-                className
-            )}
-            style={{
-                width: size,
-                height: size,
-                fontSize: Math.max(10, size * 0.38),
-                background: `hsl(${hue} 80% 55% / 0.16)`,
-                color: `hsl(${hue} 85% 60%)`
-            }}
-        >
-            {initials || '?'}
-        </div>
-    );
-}
+export { Avatar } from './avatar';
 
 /** Thin horizontal meter. value in 0..100 */
 export function Meter({

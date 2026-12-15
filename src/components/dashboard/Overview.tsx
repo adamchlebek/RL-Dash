@@ -100,7 +100,7 @@ function StreakList({ players, loading }: { players?: PlayerRow[]; loading: bool
             href={`/players/${p.id}`}
             className="hover:bg-surface-2/60 flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors"
         >
-            <Avatar name={p.name} size={24} />
+            <Avatar name={p.name} playerId={p.id} size={24} />
             <span className="text-foreground flex-1 truncate text-sm font-medium">{p.name}</span>
             <span
                 className={cn(
@@ -117,7 +117,7 @@ function StreakList({ players, loading }: { players?: PlayerRow[]; loading: bool
     return (
         <Card className="h-full">
             <CardHeader icon={<Activity />} title="Form" description="Active streaks of 2+ games" />
-            <div className="grid grid-cols-2 gap-4 p-4 pt-3">
+            <div className="grid grid-cols-1 gap-4 p-4 pt-3 sm:grid-cols-2 lg:grid-cols-1">
                 {[
                     { title: 'On fire', icon: Flame, list: hot, win: true },
                     { title: 'Ice cold', icon: Snowflake, list: cold, win: false }

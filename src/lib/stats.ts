@@ -1564,10 +1564,11 @@ export async function getPlayerStats(): Promise<PlayerStatsResult[]> {
                 nukes: 0
             };
 
-            if (!playerFirstSeen.has(player.globalPlayer.id)) {
-                playerFirstSeen.set(player.globalPlayer.id, date);
-            }
-            playerLatestGame.set(player.globalPlayer.id, date);
+            // Order-independent: replays arrive newest first.
+            const seen = playerFirstSeen.get(player.globalPlayer.id);
+            if (!seen || date < seen) playerFirstSeen.set(player.globalPlayer.id, date);
+            const latest = playerLatestGame.get(player.globalPlayer.id);
+            if (!latest || date > latest) playerLatestGame.set(player.globalPlayer.id, date);
 
             stats.gamesPlayed++;
             stats.totalGoals += player.goals || 0;
@@ -1610,10 +1611,11 @@ export async function getPlayerStats(): Promise<PlayerStatsResult[]> {
                 nukes: 0
             };
 
-            if (!playerFirstSeen.has(player.globalPlayer.id)) {
-                playerFirstSeen.set(player.globalPlayer.id, date);
-            }
-            playerLatestGame.set(player.globalPlayer.id, date);
+            // Order-independent: replays arrive newest first.
+            const seen = playerFirstSeen.get(player.globalPlayer.id);
+            if (!seen || date < seen) playerFirstSeen.set(player.globalPlayer.id, date);
+            const latest = playerLatestGame.get(player.globalPlayer.id);
+            if (!latest || date > latest) playerLatestGame.set(player.globalPlayer.id, date);
 
             stats.gamesPlayed++;
             stats.totalGoals += player.goals || 0;
