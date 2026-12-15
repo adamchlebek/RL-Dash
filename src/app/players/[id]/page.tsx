@@ -6,7 +6,7 @@ import GameHistoryTable from '@/components/GameHistoryTable';
 import { Card } from '@/components/ui/card';
 import { Avatar, FormGuide, Ring, SectionTitle } from '@/components/ui/misc';
 import { StreakBadge } from '@/components/players/PlayerGrid';
-import { perGame, pct } from '@/lib/format';
+import { perGame, pct, plural } from '@/lib/format';
 import { PlayerInsightsSection } from '@/components/players/insights/PlayerInsightsSection';
 import { LocalTime } from '@/components/ui/local-time';
 
@@ -80,7 +80,7 @@ export default async function PlayerPage({ params }: Props): Promise<React.React
                                     <span className="text-subtle"> · </span>
                                     <span className="text-loss">{player.losses}L</span>
                                 </span>
-                                <span>{gp} games</span>
+                                <span>{plural(gp, 'game')}</span>
                                 <StreakBadge
                                     streak={player.currentStreak}
                                     winning={player.isWinningStreak}
@@ -125,7 +125,7 @@ export default async function PlayerPage({ params }: Props): Promise<React.React
             <PlayerInsightsSection playerId={id} />
 
             <div>
-                <SectionTitle title="Game history" description={`${games.length} games`} />
+                <SectionTitle title="Game history" description={plural(games.length, 'game')} />
                 <GameHistoryTable games={games} perspective={player.name} />
             </div>
         </div>

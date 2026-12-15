@@ -10,6 +10,7 @@ import { useApi } from '@/lib/api';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Avatar, EmptyState, Meter, Segmented, SectionTitle, Skeleton } from '@/components/ui/misc';
 import type { Chemistry, Duo, LeaderBoard } from '@/lib/insights';
+import { plural } from '@/lib/format';
 
 /* ------------------------------------------------------------------ */
 /* Shared: ?minGames= selector                                        */
@@ -98,7 +99,7 @@ function LeaderCard({ board }: { board: LeaderBoard }) {
                     <p className="text-foreground group-hover:text-accent truncate text-sm font-semibold transition-colors">
                         {top.name}
                     </p>
-                    <p className="text-subtle text-xs">{top.games} games</p>
+                    <p className="text-subtle text-xs">{plural(top.games, 'game')}</p>
                 </div>
                 <p className="text-foreground tabular ml-auto text-xl font-semibold tracking-tight">
                     {fmtLeaderValue(top.value, board.unit)}
@@ -484,7 +485,7 @@ export function GroupPulse(): React.ReactElement | null {
                     icon={Hourglass}
                     label="Overtime rate"
                     value={`${t.games ? ((t.overtimeGames / t.games) * 100).toFixed(0) : 0}%`}
-                    sub={`${t.overtimeGames} OT games`}
+                    sub={plural(t.overtimeGames, 'OT game')}
                 />
                 <Fact icon={Timer} label="Avg game length" value={mmss(t.avgDurationSec)} sub="including overtime" />
                 <Fact

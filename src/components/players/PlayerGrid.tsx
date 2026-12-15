@@ -6,7 +6,7 @@ import { Flame, Search, Snowflake, Users } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Avatar, EmptyState, Input, Ring, Segmented } from '@/components/ui/misc';
 import { cn } from '@/lib/utils';
-import { pct } from '@/lib/format';
+import { pct, plural } from '@/lib/format';
 import { LocalTime } from '@/components/ui/local-time';
 
 export interface PlayerCardData {
@@ -126,7 +126,7 @@ export function PlayerGrid({ players }: { players: PlayerCardData[] }): React.Re
                                                     {p.name}
                                                 </p>
                                                 <p className="text-muted tabular text-xs">
-                                                    {p.gamesPlayed} games
+                                                    {plural(p.gamesPlayed, 'game')}
                                                 </p>
                                             </div>
                                         </div>

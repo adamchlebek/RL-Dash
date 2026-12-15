@@ -11,6 +11,7 @@ import { MatchRow } from '@/components/game/MatchRow';
 import { MatchRowSkeleton } from '@/components/GameHistoryTable';
 import { cn } from '@/lib/utils';
 import type { GameHistoryResult } from '@/models/stats';
+import { plural } from '@/lib/format';
 
 const PAGE = 30;
 
@@ -73,7 +74,7 @@ export default function GamesPage(): React.ReactElement {
                 description={
                     isLoading
                         ? 'Loading games…'
-                        : `${games.length.toLocaleString()} games recorded${
+                        : `${plural(games.length, 'game')} recorded${
                               filtering ? ` · ${filtered.length.toLocaleString()} match your filters` : ''
                           }`
                 }

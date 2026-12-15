@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Activity } from 'lucide-react';
 import { useApi } from '@/lib/api';
-import { viewerTimeZone } from '@/lib/format';
+import { viewerTimeZone, plural } from '@/lib/format';
 import type { PlayerInsights } from '@/lib/insights';
 import { Card } from '@/components/ui/card';
 import { EmptyState, SectionTitle, Skeleton } from '@/components/ui/misc';
@@ -71,7 +71,7 @@ export function PlayerInsightsSection({ playerId }: { playerId: string }): React
             <section>
                 <SectionTitle
                     title="Performance trend"
-                    description={`Score and rolling win rate over the last ${data.trend.length} games`}
+                    description={`Score and rolling win rate over the last ${plural(data.trend.length, 'game')}`}
                 />
                 <TrendChart trend={data.trend} />
             </section>

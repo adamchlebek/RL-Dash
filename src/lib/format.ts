@@ -65,3 +65,8 @@ export function viewerTimeZone(): string {
         return 'UTC';
     }
 }
+
+/** "1 game", "3 games" */
+export function plural(n: number, word: string, pluralWord = `${word}s`): string {
+    return `${n.toLocaleString()} ${n === 1 ? word : pluralWord}`;
+}
