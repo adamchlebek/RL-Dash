@@ -30,6 +30,7 @@ import type { GameHistoryResult } from '@/models/stats';
 import { IndividualRecordCard, MatchupRecordCard } from './RecordCards';
 import { TeamRecordsGrid, useRecords } from './Records';
 import type { PlayerRow } from './types';
+import { GroupPulse } from './Insights';
 
 function Kpi({
     label,
@@ -238,6 +239,8 @@ export function Overview(): React.ReactElement {
                 </Card>
                 <StreakList players={players.data} loading={players.isLoading} />
             </div>
+
+            <GroupPulse />
 
             <section>
                 <SectionTitle icon={<Users />} title="Teams" description="Best and worst win rates" />

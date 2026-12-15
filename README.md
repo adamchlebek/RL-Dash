@@ -26,7 +26,7 @@ leaderboards, records, head-to-head matchups and per-game breakdowns.
 | -------------- | ---------------------------------------------------------------- |
 | `/`            | Dashboard: overview, leaderboard, records, playstyle             |
 | `/games`       | Searchable game history; `/games/[id]` has the full breakdown    |
-| `/players`     | Player cards; `/players/[id]` has form, per-game stats, history  |
+| `/players`     | Player cards; `/players/[id]` has trend, playstyle vs group, splits, teammates & rivals, career highs |
 | `/teams`       | Matchup builder: pick two 2v2/3v3 lineups and compare            |
 | `/replays`     | Upload zone and replay library with status filters and reprocess |
 | `/settings`    | Polling, private-match check                                     |
@@ -49,6 +49,23 @@ vercel env pull     # pulls Neon + other env vars into .env.local
 npx prisma migrate deploy
 npm run dev
 ```
+
+### Demo data
+
+To see the app populated without touching real data, seed an isolated `demo`
+schema (8 made-up players with distinct playstyles, 180 games over 6 months)
+and point local dev at it:
+
+```bash
+# .env.development.local (only read by `next dev`)
+DATABASE_URL="<neon pooled url>&schema=demo"
+DATABASE_URL_UNPOOLED="<neon direct url>&schema=demo"
+
+DATABASE_URL="<neon direct url>&schema=demo" npx prisma migrate deploy
+DATABASE_URL="<neon direct url>&schema=demo" npm run db:seed-demo
+```
+
+The seed script refuses to run against the `public` schema (production data).
 
 Required environment variables:
 

@@ -9,7 +9,8 @@
         "start": "next start",
         "lint": "next lint",
         "postinstall": "prisma generate",
-        "db:migrate": "prisma migrate dev"
+        "db:migrate": "prisma migrate dev",
+        "db:seed-demo": "node scripts/seed-demo.mjs"
     },
     "dependencies": {
         "@prisma/client": "^6.6.0",

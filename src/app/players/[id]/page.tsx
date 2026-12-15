@@ -7,8 +7,10 @@ import { Card } from '@/components/ui/card';
 import { Avatar, FormGuide, Ring, SectionTitle } from '@/components/ui/misc';
 import { StreakBadge } from '@/components/players/PlayerGrid';
 import { fmtDate, fmtRelative, perGame, pct } from '@/lib/format';
+import { PlayerInsightsSection } from '@/components/players/insights/PlayerInsightsSection';
 
-export const revalidate = 3600;
+// Always fresh: new replays should show up immediately (insights below also revalidate via SWR).
+export const dynamic = 'force-dynamic';
 
 interface Props {
     params: Promise<{ id: string }>;
@@ -118,6 +120,8 @@ export default async function PlayerPage({ params }: Props): Promise<React.React
                 <Tile icon={<Bomb />} label="Demos / game" value={perGame(player.totalDemos, gp)} sub={`${player.totalDemos} total`} />
                 <Tile icon={<Rocket />} label="Nukes" value={String(player.nukes)} />
             </div>
+
+            <PlayerInsightsSection playerId={id} />
 
             <div>
                 <SectionTitle title="Game history" description={`${games.length} games`} />

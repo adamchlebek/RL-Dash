@@ -2,16 +2,17 @@
 
 import { Suspense, useCallback } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Award, BarChart3, LayoutGrid, Map as MapIcon } from 'lucide-react';
+import { Award, BarChart3, HeartHandshake, LayoutGrid, Map as MapIcon, Medal } from 'lucide-react';
 import { PageHeader, Segmented } from '@/components/ui/misc';
 import { useApi } from '@/lib/api';
 import { Overview } from '@/components/dashboard/Overview';
 import { Leaderboard } from '@/components/dashboard/Leaderboard';
 import { Records } from '@/components/dashboard/Records';
 import { Playstyle } from '@/components/dashboard/Playstyle';
+import { ChemistryView, Leaders } from '@/components/dashboard/Insights';
 import type { PlayerRow } from '@/components/dashboard/types';
 
-const TABS = ['overview', 'leaderboard', 'records', 'playstyle'] as const;
+const TABS = ['overview', 'leaderboard', 'leaders', 'chemistry', 'records', 'playstyle'] as const;
 type Tab = (typeof TABS)[number];
 
 function Dashboard(): React.ReactElement {
@@ -25,6 +26,7 @@ function Dashboard(): React.ReactElement {
         (t: Tab) => {
             const next = new URLSearchParams(params.toString());
             if (t === 'overview') next.delete('tab');
+            if (t !== 'leaders' && t !== 'chemistry') next.delete('minGames');
             else next.set('tab', t);
             const qs = next.toString();
             router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
@@ -47,6 +49,8 @@ function Dashboard(): React.ReactElement {
                         options={[
                             { value: 'overview', label: <><LayoutGrid /> Overview</> },
                             { value: 'leaderboard', label: <><BarChart3 /> Leaderboard</> },
+                            { value: 'leaders', label: <><Medal /> Leaders</> },
+                            { value: 'chemistry', label: <><HeartHandshake /> Chemistry</> },
                             { value: 'records', label: <><Award /> Records</> },
                             { value: 'playstyle', label: <><MapIcon /> Playstyle</> }
                         ]}
@@ -58,6 +62,8 @@ function Dashboard(): React.ReactElement {
             <div key={tab} className="animate-slide-up">
                 {tab === 'overview' && <Overview />}
                 {tab === 'leaderboard' && <Leaderboard players={players.data} isLoading={players.isLoading} />}
+                {tab === 'leaders' && <Leaders />}
+                {tab === 'chemistry' && <ChemistryView />}
                 {tab === 'records' && <Records />}
                 {tab === 'playstyle' && <Playstyle />}
             </div>
