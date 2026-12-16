@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Play } from 'lucide-react';
+import { RankBadge } from './RankBadge';
 import type { CareerHigh, CompareStat, Mate, SplitRow } from '@/lib/playerQueries';
 import { LocalTime } from '@/components/ui/local-time';
 import { watchHref } from './watch';
@@ -116,9 +117,15 @@ export function CompareGrid({ stats }: { stats: CompareStat[] }): React.ReactEle
                         <div className="flex items-center gap-1 text-[12px] text-fg-3">
                             <span className="truncate">{s.label}</span>
                             {COMPARE_INFO[s.key] && <InfoTip text={COMPARE_INFO[s.key]} />}
-                            <span className={cn('num ml-auto shrink-0 text-[11px] font-medium', s.rank === 1 ? 'text-gold' : 'text-fg-4')}>
+                            <RankBadge
+                                label={s.label}
+                                board={s.board}
+                                info={COMPARE_INFO[s.key]}
+                                asc={s.lowerBetter}
+                                className={cn('num ml-auto shrink-0 text-[11px] font-medium', s.rank === 1 ? 'text-gold' : 'text-fg-4')}
+                            >
                                 #{s.rank} of {s.of}
-                            </span>
+                            </RankBadge>
                         </div>
                         <div className="num text-[22px] leading-none font-semibold tracking-tight">{s.display}</div>
                         <div className="relative mt-1 h-1.5 rounded-full bg-ink-3">

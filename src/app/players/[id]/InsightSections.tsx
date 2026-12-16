@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { GoalNet } from '@/components/player/GoalNet';
+import { RankBadge } from '@/components/player/RankBadge';
 import {
     Activity,
     Camera,
@@ -73,10 +74,12 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
                         <div className="text-fg-3 pb-1 text-[12.5px] leading-snug">
                             {r.stat.rank != null && r.stat.of > 1 && (
                                 <div>
-                                    <span className={cn('num font-medium', r.stat.rank === 1 ? 'text-gold' : 'text-fg-2')}>
-                                        #{r.stat.rank}
-                                    </span>{' '}
-                                    of {r.stat.of} players
+                                    <RankBadge label="Rating" board={r.stat.board} info={RATING_INFO}>
+                                        <span className={cn('num font-medium', r.stat.rank === 1 ? 'text-gold' : 'text-fg-2')}>
+                                            #{r.stat.rank}
+                                        </span>{' '}
+                                        of {r.stat.of} players
+                                    </RankBadge>
                                 </div>
                             )}
                             <div className="num">Group average {r.stat.avgDisplay}</div>

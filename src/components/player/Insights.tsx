@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Play } from 'lucide-react';
+import { RankBadge } from './RankBadge';
 import type { VsGroup } from '@/lib/playerQueries';
 import type { GoalProfile } from '@/lib/insights';
 import { CLUTCH, GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
@@ -49,14 +50,18 @@ export function VsGroupGrid({
                             <span className="truncate">{s.label}</span>
                             {info[s.key] && <InfoTip text={info[s.key]} />}
                             {s.rank != null && s.of > 1 && (
-                                <span
+                                <RankBadge
+                                    label={s.label}
+                                    board={s.board}
+                                    info={info[s.key]}
+                                    asc={s.lowerBetter === true}
                                     className={cn(
                                         'num ml-auto shrink-0 text-[11px] font-medium',
                                         s.rank === 1 && s.lowerBetter !== null ? 'text-gold' : 'text-fg-4'
                                     )}
                                 >
                                     #{s.rank}/{s.of}
-                                </span>
+                                </RankBadge>
                             )}
                         </div>
                         <div className="flex items-baseline gap-2">

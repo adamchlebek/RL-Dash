@@ -173,8 +173,28 @@ const g = (a: Agg, k: NumKey) => a.s[k] ?? 0;
 const perGame = (a: Agg, k: NumKey) => (a.games ? g(a, k) / a.games : 0);
 const share = (n: number, d: number) => (d > 0 ? (n / d) * 100 : 0);
 
+/** One player's line in a stat's full ranking (opened from the #n/m badge). */
+export interface BoardRow {
+    who: { id: string; name: string; img: string | null };
+    value: number;
+    display: string;
+    games: number;
+}
+
+const boardOf = (
+    sorted: { id: string; v: number }[],
+    byId: Map<string, Agg>,
+    fmt: (v: number) => string
+): BoardRow[] =>
+    sorted.map((x) => {
+        const a = byId.get(x.id)!;
+        return { who: { id: a.id, name: a.name, img: a.img }, value: x.v, display: fmt(x.v), games: a.games };
+    });
+
 export interface CompareStat {
     key: string;
+    board: BoardRow[];
+    lowerBetter?: boolean;
     label: string;
     value: number;
     avg: number;
@@ -264,6 +284,8 @@ export type CareerHigh = StatRecord & { gp: string };
 /** A per-game figure for this player next to the group average. */
 export interface VsGroup {
     key: string;
+    /** Everyone ranked, best first. */
+    board: BoardRow[];
     label: string;
     value: number | null;
     avg: number | null;
@@ -377,7 +399,19 @@ export const getPlayerProfile = cache(async (id: string) => {
         const sorted = [...vals].sort((x, y) => (c.lowerBetter ? x.v - y.v : y.v - x.v));
         const rank = sorted.findIndex((x) => x.v === value) + 1;
         const avg = vals.reduce((s, x) => s + x.v, 0) / vals.length;
-        return { key: c.key, label: c.label, value, avg, rank, of: vals.length, display: c.fmt(value), avgDisplay: c.fmt(avg), max: Math.max(...vals.map((x) => x.v), 0) };
+        return {
+            key: c.key,
+            label: c.label,
+            value,
+            avg,
+            rank,
+            of: vals.length,
+            display: c.fmt(value),
+            avgDisplay: c.fmt(avg),
+            max: Math.max(...vals.map((x) => x.v), 0),
+            board: boardOf(sorted, aggs, c.fmt),
+            lowerBetter: !!c.lowerBetter
+        };
     });
 
     // Streaks & form.
@@ -601,7 +635,8 @@ export const getPlayerProfile = cache(async (id: string) => {
             display: value == null ? '–' : fmt(value),
             avgDisplay: avg == null ? '–' : fmt(avg),
             sub,
-            lowerBetter
+            lowerBetter,
+            board: boardOf(sorted, aggs, fmt)
         };
     };
     const pg = (k: NumKey) => (a: Agg) => perGame(a, k);

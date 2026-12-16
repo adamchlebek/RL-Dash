@@ -117,7 +117,7 @@ export function LeaderCard({
     );
 }
 
-function LeaderSheet({
+export function LeaderSheet({
     label,
     icon,
     tone,
@@ -125,7 +125,8 @@ function LeaderSheet({
     others,
     minGames,
     info,
-    asc
+    asc,
+    highlight
 }: {
     label: string;
     icon: React.ReactNode;
@@ -135,6 +136,8 @@ function LeaderSheet({
     minGames?: number;
     info?: string;
     asc: boolean;
+    /** Player id to mark (e.g. whose page this was opened from). */
+    highlight?: string;
 }): React.ReactElement {
     const vals = rows.map((r) => r.value);
     const hi = Math.max(0, ...vals);
@@ -187,7 +190,7 @@ function LeaderSheet({
                     <ol className="flex flex-col">
                         {rows.map((r, i) => (
                             <li key={r.who.id}>
-                                <Row r={r} rank={i + 1} bar={width(r.value)} tone={tone} lead={i === 0} />
+                                <Row r={r} rank={i + 1} bar={width(r.value)} tone={tone} lead={i === 0} me={r.who.id === highlight} />
                             </li>
                         ))}
                     </ol>
@@ -216,18 +219,24 @@ function Row({
     rank,
     bar,
     tone,
-    lead = false
+    lead = false,
+    me = false
 }: {
     r: LeaderRow;
     rank?: number;
     bar?: number;
     tone: Tone;
     lead?: boolean;
+    me?: boolean;
 }): React.ReactElement {
     return (
         <Link
             href={`/players/${r.who.id}`}
-            className="group hover:bg-ink-2 focus-visible:bg-ink-2 flex items-center gap-3 rounded-lg px-3 py-2 transition-colors"
+            aria-current={me ? 'true' : undefined}
+            className={cn(
+                'group hover:bg-ink-2 focus-visible:bg-ink-2 flex items-center gap-3 rounded-lg px-3 py-2 transition-colors',
+                me && 'bg-ink-2 ring-signal/50 ring-1 ring-inset'
+            )}
         >
             <span className={cn('num w-5 shrink-0 text-right text-[12px]', lead ? TONE_CLASS[tone] : 'text-fg-4')}>
                 {rank ?? '–'}
