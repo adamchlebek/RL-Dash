@@ -10,6 +10,7 @@
 import { cache } from 'react';
 import { prisma } from './prisma';
 import { GOAL_STYLES, type GoalStyle } from './goalStyle';
+import { RATING_BASELINE, ratingParts, type RatingPart } from './rating';
 
 /** A gap longer than this between games starts a new session. */
 export const SESSION_GAP_MIN = 60;
@@ -594,4 +595,73 @@ export async function getSessionDetail(session: Session): Promise<SessionDetail>
                 };
             })
     };
+}
+
+// ───────────────────────── rating breakdown ─────────────────────────
+
+export interface RatingRow {
+    playerId: string;
+    name: string;
+    img: string | null;
+    games: number;
+    rating: number;
+    /** Average contribution of each part per game; sums to `rating`. */
+    parts: Record<RatingPart, number>;
+    /** Share of games rated above 1.00. */
+    aboveAvg: number;
+    best: { gameId: string; rating: number } | null;
+}
+
+/** Every player's average rating and what it's made of. `teamSize` filters by mode. */
+export async function getRatingBreakdown(teamSize?: number): Promise<RatingRow[]> {
+    const lines = await prisma.gamePlayer.findMany({
+        where: teamSize ? { game: { teamSize } } : {},
+        select: {
+            gameId: true,
+            playerId: true,
+            rating: true,
+            goals: true,
+            xg: true,
+            assists: true,
+            saves: true,
+            shots: true,
+            passes: true,
+            fiftyWins: true,
+            demos: true,
+            game: { select: { duration: true } },
+            player: { select: { name: true, imageUrl: true } }
+        }
+    });
+    const map = new Map<string, RatingRow & { n: number; above: number }>();
+    for (const l of lines) {
+        if (l.rating == null) continue;
+        let r = map.get(l.playerId);
+        if (!r) {
+            r = {
+                playerId: l.playerId,
+                name: l.player.name,
+                img: l.player.imageUrl,
+                games: 0,
+                rating: 0,
+                parts: Object.fromEntries(Object.keys(RATING_BASELINE).map((k) => [k, 0])) as Record<RatingPart, number>,
+                aboveAvg: 0,
+                best: null,
+                n: 0,
+                above: 0
+            };
+            map.set(l.playerId, r);
+        }
+        const parts = ratingParts(l, l.game.duration);
+        for (const k of Object.keys(parts) as RatingPart[]) r.parts[k] += parts[k];
+        r.rating += l.rating;
+        r.n++;
+        if (l.rating > 1) r.above++;
+        if (!r.best || l.rating > r.best.rating) r.best = { gameId: l.gameId, rating: l.rating };
+    }
+    return [...map.values()]
+        .map(({ n, above, ...r }) => {
+            for (const k of Object.keys(r.parts) as RatingPart[]) r.parts[k] /= n;
+            return { ...r, games: n, rating: r.rating / n, aboveAvg: above / n };
+        })
+        .sort((a, b) => b.rating - a.rating);
 }

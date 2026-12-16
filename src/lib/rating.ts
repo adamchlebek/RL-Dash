@@ -42,3 +42,31 @@ export function performanceRating(p: RatingInput, durationSeconds: number): numb
     }
     return Math.round(r * 100) / 100;
 }
+
+export type RatingPart = keyof typeof RATING_BASELINE;
+
+/** Display order and copy for each part of the rating. */
+export const RATING_PARTS: { key: RatingPart; label: string; color: string; info: string }[] = [
+    { key: 'goals', label: 'Goals', color: '#ff7a2e', info: 'Goals scored.' },
+    { key: 'saves', label: 'Saves', color: '#22d3ee', info: 'Shots on your goal you stopped.' },
+    { key: 'assists', label: 'Assists', color: '#34d399', info: 'Passes that led straight to a goal.' },
+    { key: 'xg', label: 'xG', color: '#ffcf4a', info: 'Expected goals: how good the chances you created were, scored or not.' },
+    { key: 'fiftyWins', label: '50/50s', color: '#a99dff', info: '50/50 challenges you won.' },
+    { key: 'passes', label: 'Passes', color: '#60a5fa', info: 'Completed passes to a teammate.' },
+    { key: 'shots', label: 'Shots', color: '#fb7185', info: 'Shots on target.' },
+    { key: 'demos', label: 'Demos', color: '#f472b6', info: 'Opponents demolished.' }
+];
+
+/**
+ * Each part's share of one game's rating: weight × (stat ÷ group average),
+ * scaled to five minutes. The parts add up to performanceRating().
+ */
+export function ratingParts(p: RatingInput, durationSeconds: number): Record<RatingPart, number> {
+    const scale = 300 / Math.max(300, durationSeconds || 300);
+    const out = {} as Record<RatingPart, number>;
+    for (const k of Object.keys(RATING_BASELINE) as RatingPart[]) {
+        const v = p[k] ?? (k === 'xg' ? p.goals : 0) ?? 0;
+        out[k] = RATING_WEIGHTS[k] * ((v * scale) / RATING_BASELINE[k]);
+    }
+    return out;
+}

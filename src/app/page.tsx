@@ -69,7 +69,8 @@ import {
 import { emptyInsightSums, getInsightSums, getOverview, type Mode, type PlayerAgg, type TeamAgg } from '@/lib/aggregate';
 import { getLeaderData, safeTimeZone } from '@/lib/leaderQueries';
 import { getRecentGames } from '@/lib/queries';
-import { getGoalProfiles, getSeriesCareers, getSessions } from '@/lib/insights';
+import { getGoalProfiles, getRatingBreakdown, getSeriesCareers, getSessions } from '@/lib/insights';
+import { RatingRanking } from '@/components/overview/RatingRanking';
 import { RATING_INFO } from '@/lib/rating';
 import { miles } from '@/lib/format';
 import { SeriesCareerTable } from '@/components/sessions/SeriesCareerTable';
@@ -233,14 +234,15 @@ export default async function Home({
     const mode: Mode = MODES.some((m) => m.id === sp.mode) ? (sp.mode as Mode) : 'all';
     const tzParam = typeof sp.tz === 'string' ? sp.tz : null;
     const tz = safeTimeZone(tzParam ?? undefined);
-    const [o, recent, profiles, careers, sessions, social, insight] = await Promise.all([
+    const [o, recent, profiles, careers, sessions, social, insight, ratings] = await Promise.all([
         getOverview(mode),
         getRecentGames(8),
         getGoalProfiles(),
         getSeriesCareers(),
         getSessions(),
         getLeaderData(mode, tz),
-        getInsightSums(mode)
+        getInsightSums(mode),
+        getRatingBreakdown(mode === 'all' ? undefined : Number(mode))
     ]);
     const latest = sessions[0];
     const P = o.players;
@@ -341,6 +343,7 @@ export default async function Home({
             <SectionNav
                 items={[
                     { id: 'leaderboard', label: 'Leaderboard' },
+                    { id: 'ranking', label: 'Ranking' },
                     { id: 'leaders', label: 'Leaders' },
                     { id: 'playstyle', label: 'Playstyle' },
                     { id: 'teams', label: 'Teams' },
@@ -371,6 +374,17 @@ export default async function Home({
                             sub="Per-game averages, sortable by anything (totals one click away)"
                         />
                         <PlayerTable players={P} />
+                    </section>
+
+                    <section id="ranking" className="scroll-mt-28">
+                        <SectionTitle
+                            icon={<Star />}
+                            tone="violet"
+                            title="Player ranking"
+                            sub="Everyone ranked by average rating, and what their number is made of"
+                            info={RATING_INFO}
+                        />
+                        <RatingRanking rows={ratings} minGames={rateMin} />
                     </section>
 
                     {/* Career leaders: per-game rates so playing more doesn't make you "better" */}
