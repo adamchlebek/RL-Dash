@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { Analytics } from '@vercel/analytics/react';
+import { NavTracker } from '@/components/ui/BackButton';
 import { Toaster } from 'sonner';
 import './globals.css';
 import { TopBar } from '@/components/shell/TopBar';
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
             <body className="min-h-screen font-sans text-[14px] leading-relaxed">
                 <UploadProvider>
                     <div className="backdrop" aria-hidden />
+                    <NavTracker />
                     <TopBar />
                     <main className="mx-auto w-full max-w-[96rem] px-4 pt-6 pb-28 sm:px-6 lg:px-10">{children}</main>
                     <GlobalDropZone />

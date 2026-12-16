@@ -19,7 +19,16 @@ const WIDTH = 256;
  *
  * Clicks never reach a parent link or card.
  */
-export function InfoTip({ text, className }: { text: string; className?: string }): React.ReactElement {
+export function InfoTip({
+    text,
+    className,
+    children
+}: {
+    text: string;
+    className?: string;
+    /** Custom trigger (e.g. a label) instead of the ⓘ icon: hovering or tapping it shows the tip. */
+    children?: React.ReactNode;
+}): React.ReactElement {
     const id = useId();
     const btn = useRef<HTMLButtonElement>(null);
     const tip = useRef<HTMLSpanElement>(null);
@@ -88,7 +97,7 @@ export function InfoTip({ text, className }: { text: string; className?: string 
             <button
                 ref={btn}
                 type="button"
-                aria-label={text}
+                aria-label={children ? undefined : text}
                 aria-expanded={open}
                 aria-describedby={open ? id : undefined}
                 onClick={(e) => {
@@ -100,14 +109,21 @@ export function InfoTip({ text, className }: { text: string; className?: string 
                 onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(false)}
                 onFocus={(e) => e.currentTarget.matches(':focus-visible') && setFocus(true)}
                 onBlur={() => setFocus(false)}
-                className={cn(
-                    'text-fg-4 hover:text-fg-2 focus-visible:text-fg-2 relative flex h-5 w-5 items-center justify-center rounded-full transition-colors',
-                    // Bigger hit area for thumbs without changing the layout.
-                    'after:absolute after:-inset-2.5',
-                    pinned && 'text-fg-2'
-                )}
+                className={
+                    children
+                        ? cn(
+                              'decoration-fg-4 hover:decoration-fg-2 min-w-0 cursor-help text-left underline decoration-dotted underline-offset-[3px] transition-colors',
+                              pinned && 'decoration-fg-2'
+                          )
+                        : cn(
+                              'text-fg-4 hover:text-fg-2 focus-visible:text-fg-2 relative flex h-5 w-5 items-center justify-center rounded-full transition-colors',
+                              // Bigger hit area for thumbs without changing the layout.
+                              'after:absolute after:-inset-2.5',
+                              pinned && 'text-fg-2'
+                          )
+                }
             >
-                <Info className="h-3.5 w-3.5" />
+                {children ?? <Info className="h-3.5 w-3.5" />}
             </button>
             {open &&
                 createPortal(

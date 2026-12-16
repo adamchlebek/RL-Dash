@@ -45,7 +45,9 @@ export const GOAL_STYLES = {
     flick: { label: 'Flick', info: 'Scored with a flick off a dribble.' },
     double_tap: { label: 'Double tap', info: 'Shot off the backboard, then finished it in the air.' },
     pinch: { label: 'Pinch', info: 'Pinched the ball against a wall or another car to launch it in.' },
-    one_timer: { label: 'One-timer', info: "First-touch finish off a teammate's pass." },
+    one_timer_air: { label: 'Aerial one-timer', info: "Met a teammate's pass in the air (350+ uu up) and finished it first time." },
+    one_timer_volley: { label: 'Volley one-timer', info: "Jumped to meet a teammate's pass before it landed and finished it first time." },
+    one_timer: { label: 'Ground one-timer', info: "Finished a teammate's pass first time with the car on the ground." },
     wall: { label: 'Off the wall', info: 'Struck from the wall or off a wall aerial.' },
     aerial: { label: 'Aerial', info: 'Struck with the ball well off the ground (350+ uu).' },
     submarine: {
@@ -91,7 +93,9 @@ export const STYLE_ALIASES: Partial<Record<GoalStyle, string[]>> = {
     half_volley: ['half volley', 'bounce strike'],
     rebound: ['rebound', 'second ball', 'putback', 'follow up'],
     tap_in: ['tap in', 'doorstep', 'open goal'],
-    one_timer: ['one timer', 'first time', 'redirect'],
+    one_timer_air: ['aerial one timer', 'air one timer', 'one timer', 'redirect'],
+    one_timer_volley: ['volley one timer', 'one timer', 'first time'],
+    one_timer: ['ground one timer', 'one timer', 'first time', 'redirect'],
     dribble: ['dribble', 'carry']
 };
 
@@ -492,7 +496,7 @@ export function annotateGoals(
         else if (has('flick', 1.5, 0.3)) style = 'flick';
         else if (has('double_tap', 2, 0.3) || kinds.has('double_tap')) style = 'double_tap';
         else if (kinds.has('pinch')) style = 'pinch';
-        else if (has('one_timer', 0.5, 0.5)) style = 'one_timer';
+        else if (has('one_timer', 0.5, 0.5)) style = strikeZ > T.aerialZ ? 'one_timer_air' : volley ? 'one_timer_volley' : 'one_timer';
         else if (has('wall_shot', 1, 0.5) || surface === 'wall') style = 'wall';
         else if (strikeZ > T.aerialZ) style = 'aerial';
         else if (sub) style = 'submarine';

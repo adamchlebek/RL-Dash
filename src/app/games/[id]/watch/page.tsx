@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { BackButton } from '@/components/ui/BackButton';
 import { notFound } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
 import { prisma } from '@/lib/prisma';
 import { mph } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -203,13 +202,7 @@ export default async function WatchPage({
     return (
         <div className="flex flex-col gap-5">
             <header className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                <Link
-                    href={`/games/${game.id}`}
-                    className="text-fg-3 hover:text-fg flex items-center gap-1.5 text-[13px] transition-colors"
-                >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    Game stats
-                </Link>
+                <BackButton fallback={`/games/${game.id}`} />
                 <span className="bg-line-2 h-4 w-px" />
                 <div className="flex min-w-0 items-center gap-3 text-[15px]">
                     <Names players={side(0)} className="text-right" />

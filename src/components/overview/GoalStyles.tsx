@@ -17,6 +17,8 @@ export const STYLE_COLOR: Record<GoalStyle, string> = {
     pinch: '#818cf8',
     aerial: '#60a5fa',
     wall: '#22d3ee',
+    one_timer_air: '#2dd4bf',
+    one_timer_volley: '#6ee7b7',
     one_timer: '#34d399',
     submarine: '#2dd4bf',
     bounce: '#fbbf24',
@@ -46,6 +48,8 @@ export const VICTIM_LABEL: Record<VictimStyle, { did: string; got: string }> = {
 };
 
 const ORDER = Object.keys(STYLE_COLOR) as GoalStyle[];
+/** Below this share of their goals, a player's top type isn't really "mostly". */
+const MAIN_SHARE = 0.25;
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const sum = (o: Partial<Record<string, number>>) => Object.values(o).reduce<number>((a, b) => a + (b ?? 0), 0);
 
@@ -216,31 +220,52 @@ function ProfileCard({ p }: { p: GoalProfile }): React.ReactElement {
                 </span>
             </Link>
 
-            {main && (
-                <div className="flex items-end justify-between gap-3">
+            {main &&
+                (p.styles[main] / p.goals >= MAIN_SHARE ? (
+                    <div className="flex items-end justify-between gap-3">
+                        <div className="min-w-0">
+                            <div className="text-fg-3 text-[12px]">Mostly scores</div>
+                            <div className="flex items-center gap-1.5">
+                                <span
+                                    className="truncate text-[20px] leading-tight font-semibold tracking-tight"
+                                    style={{ color: ['#52525b', '#71717a'].includes(STYLE_COLOR[main]) ? undefined : STYLE_COLOR[main] }}
+                                >
+                                    {GOAL_STYLES[main].label}
+                                </span>
+                                <InfoTip text={GOAL_STYLES[main].info} />
+                            </div>
+                        </div>
+                        <span className="num text-fg-2 shrink-0 text-[20px] font-semibold tracking-tight">{pct(p.styles[main], p.goals)}%</span>
+                    </div>
+                ) : (
                     <div className="min-w-0">
-                        <div className="text-fg-3 text-[12px]">Mostly scores</div>
-                        <div className="flex items-center gap-1.5">
-                            <span
-                                className="truncate text-[20px] leading-tight font-semibold tracking-tight"
-                                style={{ color: ['#52525b', '#71717a'].includes(STYLE_COLOR[main]) ? undefined : STYLE_COLOR[main] }}
-                            >
-                                {GOAL_STYLES[main].label}
-                            </span>
-                            <InfoTip text={GOAL_STYLES[main].info} />
+                        <div className="text-fg-3 flex items-center gap-1 text-[12px]">
+                            Spreads it around
+                            <InfoTip text={`No single goal type makes up a quarter of their goals, so here are their top three.`} />
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[15px] leading-snug font-semibold tracking-tight">
+                            {styles.slice(0, 3).map((st, i) => (
+                                <span key={st} className="inline-flex items-baseline gap-1">
+                                    {i > 0 && <span className="text-fg-4 font-normal">·</span>}
+                                    <span style={{ color: ['#52525b', '#71717a'].includes(STYLE_COLOR[st]) ? undefined : STYLE_COLOR[st] }}>
+                                        {GOAL_STYLES[st].label}
+                                    </span>
+                                    <span className="num text-fg-3 text-[13px] font-normal">{pct(p.styles[st], p.goals)}%</span>
+                                </span>
+                            ))}
                         </div>
                     </div>
-                    <span className="num text-fg-2 shrink-0 text-[20px] font-semibold tracking-tight">{pct(p.styles[main], p.goals)}%</span>
-                </div>
-            )}
+                ))}
 
             {/* Every goal type they've scored, most first. */}
             <ul className="flex flex-col gap-1.5">
                 {styles.map((s) => (
                     <li key={s} className="grid grid-cols-[minmax(0,7.5rem)_1fr_auto] items-center gap-3 text-[12.5px]">
-                        <span className="text-fg-2 inline-flex min-w-0 items-center gap-1.5" title={GOAL_STYLES[s].info}>
+                        <span className="text-fg-2 inline-flex min-w-0 items-center gap-1.5">
                             <Dot style={s} />
-                            <span className="truncate">{GOAL_STYLES[s].label}</span>
+                            <InfoTip text={GOAL_STYLES[s].info} className="min-w-0">
+                                <span className="block truncate">{GOAL_STYLES[s].label}</span>
+                            </InfoTip>
                         </span>
                         <span className="bg-ink-3 h-1.5 overflow-hidden rounded-full">
                             <span

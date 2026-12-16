@@ -114,12 +114,34 @@ export function HeadToHead({ h2h, players }: { h2h: Record<string, number>; play
         return <div className="panel px-6 py-10 text-center text-[13px] text-fg-4">Nobody has played against each other yet.</div>;
     }
 
+    const chip = (bg: string, label: string, mark?: string) => (
+        <span className="inline-flex items-center gap-1.5">
+            <span className="flex h-3.5 w-5 items-center justify-center rounded text-[10px] text-fg-3" style={{ background: bg }}>
+                {mark}
+            </span>
+            {label}
+        </span>
+    );
     return (
         <div className="panel overflow-x-auto p-4">
+            <div className="mb-3 flex flex-col gap-2">
+                <p className="text-[13px] text-fg-2">
+                    Read across a row: each box is <span className="text-fg font-medium">that row&apos;s player</span>, wins–losses, against the
+                    player at the top of the column.
+                </p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[12px] text-fg-3">
+                    {chip(winTint(80, 6), 'Row player wins more')}
+                    {chip(winTint(20, 6), 'Row player loses more')}
+                    {chip('var(--ink-2)', 'Never played', '·')}
+                    {chip('var(--ink-2)', 'Same player', '×')}
+                </div>
+            </div>
             <table className="border-separate border-spacing-1 text-[13px]">
                 <thead>
                     <tr>
-                        <th className="pr-2 text-left text-[12px] font-normal text-fg-3">Row vs column</th>
+                        <th className="pr-2 text-left text-[12px] font-normal text-fg-3">
+                            Player <span className="text-fg-4">↓</span> vs <span className="text-fg-4">→</span>
+                        </th>
                         {P.map((p) => (
                             <th key={p.id} className="w-[4.5rem] min-w-[4.5rem] pb-1 font-normal" title={p.name}>
                                 <div className="flex flex-col items-center gap-1">
@@ -128,6 +150,7 @@ export function HeadToHead({ h2h, players }: { h2h: Record<string, number>; play
                                 </div>
                             </th>
                         ))}
+                        <th className="pl-3 text-right align-bottom text-[11px] font-normal text-fg-3">Overall</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -140,10 +163,24 @@ export function HeadToHead({ h2h, players }: { h2h: Record<string, number>; play
                                     <Person p={row} />
                                 </th>
                                 {P.map((col) => {
-                                    if (row.id === col.id) return <td key={col.id} className="h-10 rounded-md bg-ink-2/40" />;
+                                    if (row.id === col.id)
+                                        return (
+                                            <td
+                                                key={col.id}
+                                                className="h-10 rounded-md bg-[repeating-linear-gradient(135deg,var(--ink-2)_0_6px,transparent_6px_12px)] text-center text-fg-4"
+                                                title={`${row.name} can't play against themselves`}
+                                                aria-label="Same player"
+                                            >
+                                                ×
+                                            </td>
+                                        );
                                     if (!met(row.id, col.id)) {
                                         return (
-                                            <td key={col.id} className="h-10 rounded-md bg-ink-2 text-center text-fg-4">
+                                            <td
+                                                key={col.id}
+                                                className="h-10 rounded-md bg-ink-2 text-center text-fg-4"
+                                                title={`${row.name} and ${col.name} haven't played against each other`}
+                                            >
                                                 ·
                                             </td>
                                         );
@@ -157,7 +194,7 @@ export function HeadToHead({ h2h, players }: { h2h: Record<string, number>; play
                                             key={col.id}
                                             className="h-10 rounded-md text-center"
                                             style={{ background: winTint(pct(w, w + l), w + l) }}
-                                            title={`${row.name} vs ${col.name}: ${w} won, ${l} lost`}
+                                            title={`${row.name} beat ${col.name} ${w} time${w === 1 ? '' : 's'}; ${col.name} beat ${row.name} ${l} time${l === 1 ? '' : 's'}`}
                                         >
                                             <span className="num font-medium text-fg">
                                                 {w}–{l}
