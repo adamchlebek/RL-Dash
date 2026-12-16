@@ -52,7 +52,12 @@ export type RosterPlayer = {
     accent: number | null;
     camera: ViewerCamera | null;
     goalExplosion: string | null;
+    /** Boost (rocket trail) item and its paint name, e.g. "Titanium White". */
     boost: string | null;
+    boostPaint: string | null;
+    /** Supersonic trail item and its paint name. */
+    trail: string | null;
+    trailPaint: string | null;
     title: string | null;
 };
 

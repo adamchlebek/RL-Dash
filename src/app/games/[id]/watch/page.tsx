@@ -120,6 +120,7 @@ function rosterPlayer(p: {
     const loadout = obj(p.loadout);
     const items = obj(loadout?.items);
     const item = (slot: string) => str(obj(items?.[slot])?.name);
+    const paintOf = (slot: string) => str(obj(obj(items?.[slot])?.paint)?.name);
     const paint = obj(loadout?.teamPaint) as TeamPaint | null;
     const cam = obj(p.camera);
     let camera: ViewerCamera | null = null;
@@ -145,6 +146,9 @@ function rosterPlayer(p: {
         camera,
         goalExplosion: item('goal_explosion'),
         boost: item('boost'),
+        boostPaint: paintOf('boost'),
+        trail: item('trail'),
+        trailPaint: paintOf('trail'),
         title: str(loadout?.title)
     };
 }

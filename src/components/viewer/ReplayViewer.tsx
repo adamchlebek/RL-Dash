@@ -7,7 +7,9 @@ import { cn } from '@/lib/utils';
 import { fmtClock } from '@/lib/format';
 import { VIEWER_ASSET_BASE } from './assets';
 import { CLIP_AFTER, CLIP_BEFORE, watchHref, type MomentType } from './links';
-import { createDemoExplosionPlugin, patchTrailShaders } from './patchReplay';
+import { patchTrailShaders } from './patchReplay';
+import { createEffectsPlugin, type CarColors, type Effects } from './effects';
+import { itemColor } from './cosmetics';
 import {
     loadGameReplay,
     ReplayMissingError,
@@ -15,6 +17,7 @@ import {
     type LoadStage
 } from './loadReplay';
 import { LiveStore, createLivePlugin } from './live';
+import { createPadsPlugin } from './pads';
 import { applyLook, createPaintPlugin, detectQuality, type Quality } from './look';
 import { createDirector, type Director } from './cameras';
 import { Hud, TEAM_HEX, type HudTrack } from './Hud';
@@ -134,6 +137,8 @@ export function ReplayViewer({
     const playerRef = useRef<ReplayPlayer | null>(null);
     const directorRef = useRef<Director | null>(null);
     const setQualityRef = useRef<((q: Quality) => void) | null>(null);
+    const effectsRef = useRef<Effects | null>(null);
+    const qualityRef = useRef<Quality>('high');
     /** Replay clock minus GameEvent clock (they normally agree; goals pin it down). */
     const offsetRef = useRef(0);
     const clipRef = useRef<[number, number] | null>(initial.clip);
@@ -317,6 +322,28 @@ export function ReplayViewer({
 
                 const director = createDirector(() => playerRef.current);
                 directorRef.current = director;
+                // Boost and supersonic trail colours from each player's loadout.
+                const colors = new Map<string, CarColors>();
+                for (const p of parsed.replay.players) {
+                    const r = rosterByName.get(norm(p.name));
+                    if (!r) continue;
+                    const boost = itemColor({ name: r.boost, paint: r.boostPaint });
+                    const trail = itemColor({ name: r.trail, paint: r.trailPaint });
+                    const team = p.isTeamZero ? 0 : 1;
+                    const fallback = team === 0 ? 0x48a4ff : 0xff8a2a;
+                    colors.set(p.name, { boost: boost ?? trail ?? fallback, trail: trail ?? boost ?? fallback });
+                }
+                const effects = createEffectsPlugin({
+                    demos,
+                    colors,
+                    quality: () => qualityRef.current,
+                    shakes: () => {
+                        const mode = director.get();
+                        if (mode) return mode === 'broadcast';
+                        return playerRef.current?.getState().attachedPlayerId != null;
+                    }
+                });
+                effectsRef.current = effects;
                 player = lib.createPlayerFromParsed(container, parsed, {
                     assetBase: VIEWER_ASSET_BASE,
                     autoplay: false,
@@ -324,8 +351,8 @@ export function ReplayViewer({
                     motionSmoothing: true,
                     initialSkipPostGoalTransitionsEnabled: true,
                     plugins: [
-                        lib.createBoostPadsPlugin(),
-                        createDemoExplosionPlugin(demos),
+                        createPadsPlugin(),
+                        effects,
                         createPaintPlugin(new Map(list.map((t) => [t.name, t.paint]))),
                         director,
                         createLivePlugin(store)
@@ -338,7 +365,8 @@ export function ReplayViewer({
                 const q = readPref<Quality | 'auto'>('rlv-quality', ['high', 'low', 'auto']);
                 const startQ = q && q !== 'auto' ? q : detectQuality();
                 setQuality(startQ);
-                const look = applyLook(player, startQ);
+                qualityRef.current = startQ;
+                const look = applyLook(player, startQ, lib);
                 setQualityRef.current = look.setQuality;
                 disposeLook = look.dispose;
                 setTracks(list);
@@ -398,6 +426,7 @@ export function ReplayViewer({
                             const at = m.time + offsetRef.current;
                             return at > prevT && at <= t && at - prevT < 0.6;
                         });
+                        if (g) effectsRef.current?.goal(g.team, explosionRef.current(g));
                         if (g)
                             setGoalBanner({
                                 moment: g,
@@ -440,6 +469,7 @@ export function ReplayViewer({
             player?.destroy();
             playerRef.current = null;
             directorRef.current = null;
+            effectsRef.current = null;
         };
         // Everything else is fixed for the life of the page.
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -659,6 +689,7 @@ export function ReplayViewer({
         writePref('rlv-quality', q);
         const next = q === 'auto' ? detectQuality() : q;
         setQuality(next);
+        qualityRef.current = next;
         setQualityRef.current?.(next);
     }, []);
 

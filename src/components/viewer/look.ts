@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GroundedSkybox } from 'three/examples/jsm/objects/GroundedSkybox.js';
 import type { PlayerPlugin, ReplayPlayer } from '@rlrml/player';
 import { DEFAULT_PRIMARY } from './palette';
+import { buildPitch, type ArenaLib, type Pitch } from './pitch';
 
 /**
  * Makes the stock @rlrml/player scene read like a Rocket League match:
@@ -24,15 +25,6 @@ const SKY_ROTATION = 90;
 const SKY_URL = (res: '1k' | '2k') =>
     `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${res}/stadium_01_${res}.hdr`;
 
-/** The arena's team colours, nudged to the game's goal-glow blue and orange. */
-export const ARENA_BLUE = 0x1f72ff;
-export const ARENA_ORANGE = 0xff7b14;
-
-const TEAM_MATERIALS: [RegExp, 0 | 1][] = [
-    [/_T0$/, 0],
-    [/_T1$/, 1]
-];
-
 export function detectQuality(): Quality {
     if (typeof window === 'undefined') return 'high';
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
@@ -41,48 +33,14 @@ export function detectQuality(): Quality {
     return coarse || small || lowMemory ? 'low' : 'high';
 }
 
-type Stadium = { stadium: THREE.Object3D | null };
+type Arena = {
+    stadium: THREE.Object3D | null;
+    arenaDecorMesh: THREE.Object3D | null;
+    arena: unknown;
+    syncArenaVisibility(): void;
+};
 
-function tuneStadium(root: THREE.Object3D): void {
-    const done = new Set<THREE.Material>();
-    root.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        // The arena never moves: let it receive the sun's shadow but not cast into the
-        // shadow map, which keeps the shadow pass down to the cars and the ball.
-        mesh.castShadow = false;
-        mesh.receiveShadow = true;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats as THREE.MeshStandardMaterial[]) {
-            if (!m || done.has(m)) continue;
-            done.add(m);
-            const name = m.name ?? '';
-            const team = TEAM_MATERIALS.find(([re]) => re.test(name))?.[1];
-            if (team != null && m.color) {
-                const c = new THREE.Color(team === 0 ? ARENA_BLUE : ARENA_ORANGE);
-                m.color.copy(c);
-                if (m.emissive && m.emissive.getHex() !== 0) {
-                    m.emissive.copy(c);
-                    // Goal frames ship at 5× and wash out to white under ACES.
-                    m.emissiveIntensity = Math.min(
-                        m.emissiveIntensity,
-                        /^Cage_/.test(name) ? 2.2 : 0.9
-                    );
-                }
-            }
-            if (name === 'Sol_Hexagone') {
-                // The library darkens the hex floor to 35%; the game's pitch is much brighter.
-                m.color.setScalar(0.62);
-            }
-            if (name === 'Herbe') {
-                m.color.setRGB(0.92, 1.05, 0.86);
-                m.roughness = 0.9;
-                m.metalness = 0.05;
-            }
-            m.needsUpdate = true;
-        }
-    });
-}
+type PitchLib = ArenaLib & { isStandardSoccarArena(arena: never): boolean };
 
 function makeSun(quality: Quality): THREE.DirectionalLight {
     const sun = new THREE.DirectionalLight(0xfff4e2, 1.6);
@@ -108,7 +66,8 @@ function makeSun(quality: Quality): THREE.DirectionalLight {
 /** Install the look. Returns a quality switch and a cleanup. */
 export function applyLook(
     player: ReplayPlayer,
-    quality: Quality
+    quality: Quality,
+    lib: PitchLib
 ): { setQuality: (q: Quality) => void; dispose: () => void } {
     const scene = player.scene;
     // Room for the ground-projected sky (below) without clipping its dome.
@@ -123,18 +82,37 @@ export function applyLook(
             l.intensity = 0.5;
     });
 
-    let tuned: THREE.Object3D | null = null;
-    const tuneWhenLoaded = () => {
-        const s = (player.arenaManager as Stadium).stadium;
-        if (s && s !== tuned) {
-            tuned = s;
-            tuneStadium(s);
-        }
+    // Our own stadium replaces the player's model for standard Soccar. Other arena
+    // shapes (Dropshot, Hoops, …) keep the player's drawn arena.
+    const arenaMgr = player.arenaManager as unknown as Arena;
+    let pitch: Pitch | null = null;
+    const ours = () => lib.isStandardSoccarArena(arenaMgr.arena as never);
+    const hideStock = () => {
+        if (!pitch) return;
+        if (arenaMgr.stadium) arenaMgr.stadium.visible = false;
+        if (arenaMgr.arenaDecorMesh) arenaMgr.arenaDecorMesh.visible = false;
     };
-    tuneWhenLoaded();
-    void player.ready.then(tuneWhenLoaded);
+    const sync = arenaMgr.syncArenaVisibility.bind(arenaMgr);
+    arenaMgr.syncArenaVisibility = () => {
+        sync();
+        hideStock();
+    };
+    const mountPitch = () => {
+        if (pitch || !ours()) return;
+        pitch = buildPitch(lib, player.renderer, current);
+        scene.add(pitch.group);
+        hideStock();
+    };
+    let current = quality;
+    mountPitch();
+    void player.ready.then(() => {
+        mountPitch();
+        hideStock();
+    });
 
     const set = (q: Quality) => {
+        current = q;
+        pitch?.setQuality(q);
         const dpr = window.devicePixelRatio || 1;
         player.renderer.setPixelRatio(q === 'high' ? Math.min(dpr, 2) : Math.min(dpr, 1.25));
         player.renderer.shadowMap.enabled = q === 'high';
@@ -181,7 +159,15 @@ export function applyLook(
         set(q);
     };
     set(quality);
-    return { setQuality: wrapped, dispose: () => window.clearInterval(skyTimer) };
+    return {
+        setQuality: wrapped,
+        dispose: () => {
+            window.clearInterval(skyTimer);
+            arenaMgr.syncArenaVisibility = sync;
+            pitch?.dispose();
+            pitch = null;
+        }
+    };
 }
 
 /**
