@@ -550,7 +550,7 @@ export default async function Home({
                             icon={<Flame />}
                             tone="orange"
                             title="Single-game records"
-                            sub="Best individual performances in one match"
+                            sub="Best and worst individual performances in one match · opposites side by side"
                         />
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             <RecordCard
@@ -558,6 +558,68 @@ export default async function Home({
                                 icon={<Sparkles />}
                                 tone="violet"
                                 record={o.lineRecords.score}
+                            />
+                            <RecordCard
+                                label="Lowest points in a game"
+                                icon={<ThumbsDown />}
+                                tone="red"
+                                record={o.lineRecords.lowScore}
+                            />
+                            <RecordCard
+                                label="Most touches in a game"
+                                info="Every ball contact in one game."
+                                icon={<Hand />}
+                                tone="cyan"
+                                record={o.lineRecords.touches}
+                            />
+                            <RecordCard
+                                label="Fewest touches in a game"
+                                icon={<Hand />}
+                                tone="red"
+                                record={o.lineRecords.lowTouches}
+                                info="The game where a player touched the ball the fewest times."
+                            />
+                            <RecordCard
+                                label="Highest xG in a game"
+                                info="Most expected goals created by one player in a single game: the summed scoring chance of all their touches."
+                                icon={<Target />}
+                                tone="green"
+                                record={o.lineRecords.xg}
+                            />
+                            <RecordCard
+                                label="Lowest xG in a game"
+                                icon={<Target />}
+                                tone="red"
+                                record={o.lineRecords.lowXg}
+                                info="The game where a player created the least scoring threat: their summed chance of scoring from every touch. Only computed for 2v2."
+                            />
+                            <RecordCard
+                                label="Fastest average speed"
+                                info="Highest average speed in one game, over live play only."
+                                icon={<Gauge />}
+                                tone="cyan"
+                                record={o.lineRecords.fastest}
+                            />
+                            <RecordCard
+                                label="Slowest average speed"
+                                icon={<Gauge />}
+                                tone="red"
+                                record={o.lineRecords.slowest}
+                                info="The lowest average car speed in one game, over live play only."
+                            />
+                            <RecordCard
+                                label="Most boost used in a game"
+                                icon={<Rocket />}
+                                tone="orange"
+                                record={o.lineRecords.boostUsed}
+                                info="Total boost burned in one game (100 = a full tank)."
+                            />
+                            <RecordCard
+                                label="Least boost used in a game"
+                                icon={<Rocket />}
+                                tone="cyan"
+                                record={o.lineRecords.lowBoostUsed}
+                                info="The fewest boost burned in one game (100 = a full tank)."
                             />
                             <RecordCard
                                 label="Most goals in a game"
@@ -590,13 +652,6 @@ export default async function Home({
                                 record={o.lineRecords.demos}
                             />
                             <RecordCard
-                                label="Most touches in a game"
-                                info="Every ball contact in one game."
-                                icon={<Hand />}
-                                tone="cyan"
-                                record={o.lineRecords.touches}
-                            />
-                            <RecordCard
                                 label="Most passes in a game"
                                 info="Completed passes to a teammate in one game."
                                 icon={<Users />}
@@ -611,13 +666,6 @@ export default async function Home({
                                 record={o.lineRecords.fifties}
                             />
                             <RecordCard
-                                label="Highest xG in a game"
-                                info="Most expected goals created by one player in a single game: the summed scoring chance of all their touches."
-                                icon={<Target />}
-                                tone="green"
-                                record={o.lineRecords.xg}
-                            />
-                            <RecordCard
                                 label="Hardest hit"
                                 info="Biggest change in ball speed from a single touch."
                                 icon={<Zap />}
@@ -625,59 +673,11 @@ export default async function Home({
                                 record={o.lineRecords.hardestHit}
                             />
                             <RecordCard
-                                label="Fastest average speed"
-                                info="Highest average speed in one game, over live play only."
-                                icon={<Gauge />}
-                                tone="cyan"
-                                record={o.lineRecords.fastest}
-                            />
-                            <RecordCard
                                 label="Most boost stolen in a game"
                                 info="Boost collected from pads in the opponent's half in one game."
                                 icon={<Rocket />}
                                 tone="orange"
                                 record={o.lineRecords.stolen}
-                            />
-                            <RecordCard
-                                label="Lowest points in a game"
-                                icon={<ThumbsDown />}
-                                tone="red"
-                                record={o.lineRecords.lowScore}
-                            />
-                            <RecordCard
-                                label="Fewest touches in a game"
-                                icon={<Hand />}
-                                tone="red"
-                                record={o.lineRecords.lowTouches}
-                                info="The game where a player touched the ball the fewest times."
-                            />
-                            <RecordCard
-                                label="Lowest xG in a game"
-                                icon={<Target />}
-                                tone="red"
-                                record={o.lineRecords.lowXg}
-                                info="The game where a player created the least scoring threat: their summed chance of scoring from every touch. Only computed for 2v2."
-                            />
-                            <RecordCard
-                                label="Slowest average speed"
-                                icon={<Gauge />}
-                                tone="red"
-                                record={o.lineRecords.slowest}
-                                info="The lowest average car speed in one game, over live play only."
-                            />
-                            <RecordCard
-                                label="Most boost used in a game"
-                                icon={<Rocket />}
-                                tone="orange"
-                                record={o.lineRecords.boostUsed}
-                                info="Total boost burned in one game (100 = a full tank)."
-                            />
-                            <RecordCard
-                                label="Least boost used in a game"
-                                icon={<Rocket />}
-                                tone="cyan"
-                                record={o.lineRecords.lowBoostUsed}
-                                info="The fewest boost burned in one game (100 = a full tank)."
                             />
                         </div>
                     </section>
