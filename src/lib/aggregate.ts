@@ -184,6 +184,8 @@ export interface PlayerAgg {
     equalizers: number;
     clutchGoals: number;
     otGoals: number;
+    /** Games they played that went to overtime. */
+    otGames: number;
     kickoffGoals: number;
     kickoffFakes: number;
     kickoffCheats: number;
@@ -275,6 +277,7 @@ const emptyPlayer = (id: string, name: string, img: string | null): PlayerAgg =>
     equalizers: 0,
     clutchGoals: 0,
     otGoals: 0,
+    otGames: 0,
     kickoffGoals: 0,
     kickoffFakes: 0,
     kickoffCheats: 0,
@@ -402,6 +405,7 @@ export async function getOverview(mode: Mode = 'all') {
         p.equalizers += l.equalizers;
         p.clutchGoals += l.clutchGoals;
         p.otGoals += l.otGoals;
+        if (l.game.overtime) p.otGames++;
         p.kickoffGoals += l.kickoffGoals;
         p.kickoffFakes += l.kickoffFakes;
         p.kickoffCheats += l.kickoffCheats;

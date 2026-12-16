@@ -22,6 +22,19 @@ export interface LeaderRow {
 const gamesLabel = (n: number) => `${n} game${n === 1 ? '' : 's'}`;
 
 /**
+ * Shared ("1, 1, 3") ranks for a ranked list. Players tie when their numbers
+ * look the same on screen, so two people showing 4.88 are both first.
+ */
+export function rankRows(rows: LeaderRow[]): { rank: number; tied: boolean }[] {
+    const ranks: number[] = [];
+    rows.forEach((r, i) => ranks.push(i > 0 && r.display === rows[i - 1].display ? ranks[i - 1] : i + 1));
+    return ranks.map((rank) => ({ rank, tied: ranks.filter((x) => x === rank).length > 1 }));
+}
+
+const names = (rs: LeaderRow[]) =>
+    rs.length <= 2 ? rs.map((r) => r.who.name).join(' & ') : `${rs[0].who.name}, ${rs[1].who.name} +${rs.length - 2}`;
+
+/**
  * Career leader: #1 big, #2–#3 underneath. The whole card opens the full
  * leaderboard (every player, ranked) in a modal / bottom sheet.
  */
@@ -51,8 +64,11 @@ export function LeaderCard({
 }): React.ReactElement {
     const [open, setOpen] = useState(false);
     // The card's podium only shows people who actually recorded something.
-    const podium = (asc ? rows : rows.filter((r) => r.value > 0)).slice(0, 3);
-    const [first, ...rest] = podium;
+    const shown = asc ? rows : rows.filter((r) => r.value > 0);
+    const ranks = rankRows(shown);
+    const leaders = shown.filter((_, i) => ranks[i].rank === 1);
+    const first = leaders[0];
+    const rest = shown.slice(leaders.length, leaders.length + 2).map((r, i) => ({ r, ...ranks[leaders.length + i] }));
     const total = rows.length + others.length;
 
     return (
@@ -75,18 +91,34 @@ export function LeaderCard({
                 {first ? (
                     <div className="pointer-events-none relative flex flex-col gap-3">
                         <div className="flex items-center gap-3">
-                            <Avatar name={first.who.name} src={first.who.img} size={36} className="!rounded-full" />
+                            {leaders.length === 1 ? (
+                                <Avatar name={first.who.name} src={first.who.img} size={36} className="!rounded-full" />
+                            ) : (
+                                <span className="flex shrink-0 -space-x-2.5">
+                                    {leaders.slice(0, 3).map((l) => (
+                                        <Avatar key={l.who.id} name={l.who.name} src={l.who.img} size={36} className="ring-ink-1 !rounded-full ring-2" />
+                                    ))}
+                                </span>
+                            )}
                             <div className="min-w-0">
-                                <div className="truncate font-medium">{first.who.name}</div>
-                                {first.sub && <div className="text-fg-3 text-[12px]">{first.sub}</div>}
+                                <div className="truncate font-medium" title={leaders.map((l) => l.who.name).join(', ')}>
+                                    {names(leaders)}
+                                </div>
+                                {leaders.length > 1 ? (
+                                    <div className={cn('text-[12px] font-medium', TONE_CLASS[tone])}>Tied for first</div>
+                                ) : (
+                                    first.sub && <div className="text-fg-3 text-[12px]">{first.sub}</div>
+                                )}
                             </div>
                             <span className="num ml-auto text-[24px] font-semibold tracking-tight">{first.display}</span>
                         </div>
                         {rest.length > 0 && (
                             <div className="border-line flex flex-col gap-1.5 border-t pt-2.5">
-                                {rest.map((r, i) => (
+                                {rest.map(({ r, rank, tied }) => (
                                     <div key={r.who.id} className="flex items-center gap-2 text-[13px]">
-                                        <span className="text-fg-4 w-4">{i + 2}</span>
+                                        <span className="text-fg-3 num w-5" title={tied ? 'Tied' : undefined}>
+                                            {tied ? `T${rank}` : rank}
+                                        </span>
                                         <Avatar name={r.who.name} src={r.who.img} size={18} className="!rounded-full" />
                                         <span className="text-fg-2 truncate">{r.who.name}</span>
                                         <span className="num text-fg-3 ml-auto">{r.display}</span>
@@ -139,6 +171,7 @@ export function LeaderSheet({
     /** Player id to mark (e.g. whose page this was opened from). */
     highlight?: string;
 }): React.ReactElement {
+    const ranks = rankRows(rows);
     const vals = rows.map((r) => r.value);
     const hi = Math.max(0, ...vals);
     const lo = Math.min(0, ...vals);
@@ -190,7 +223,15 @@ export function LeaderSheet({
                     <ol className="flex flex-col">
                         {rows.map((r, i) => (
                             <li key={r.who.id}>
-                                <Row r={r} rank={i + 1} bar={width(r.value)} tone={tone} lead={i === 0} me={r.who.id === highlight} />
+                                <Row
+                                    r={r}
+                                    rank={ranks[i].rank}
+                                    tied={ranks[i].tied}
+                                    bar={width(r.value)}
+                                    tone={tone}
+                                    lead={ranks[i].rank === 1}
+                                    me={r.who.id === highlight}
+                                />
                             </li>
                         ))}
                     </ol>
@@ -217,6 +258,7 @@ export function LeaderSheet({
 function Row({
     r,
     rank,
+    tied = false,
     bar,
     tone,
     lead = false,
@@ -224,6 +266,7 @@ function Row({
 }: {
     r: LeaderRow;
     rank?: number;
+    tied?: boolean;
     bar?: number;
     tone: Tone;
     lead?: boolean;
@@ -238,8 +281,11 @@ function Row({
                 me && 'bg-ink-2 ring-signal/50 ring-1 ring-inset'
             )}
         >
-            <span className={cn('num w-5 shrink-0 text-right text-[12px]', lead ? TONE_CLASS[tone] : 'text-fg-4')}>
-                {rank ?? '–'}
+            <span
+                className={cn('num w-6 shrink-0 text-right text-[12px]', lead ? TONE_CLASS[tone] : 'text-fg-3')}
+                title={tied ? 'Tied' : undefined}
+            >
+                {rank == null ? '–' : tied ? `T${rank}` : rank}
             </span>
             <Avatar name={r.who.name} src={r.who.img} size={28} className="!rounded-full" />
             <div className="min-w-0 flex-1">

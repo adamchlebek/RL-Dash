@@ -493,11 +493,19 @@ export default async function Home({
                                     info="Goals in the last minute of regulation with the game within a goal, or in overtime."
                                 />
                                 <LeaderCard
-                                    label="Overtime winners per game"
+                                    label="Overtime winner rate"
                                     icon={<AlarmClock />}
                                     tone="red"
-                                    {...rate((p) => p.otGoals / p.games, d2, (p) => `${p.otGoals} total`)}
-                                    info="Overtime goals: each one ended the game."
+                                    {...board(
+                                        P.filter((p) => p.otGames > 0),
+                                        (p) => p.otGoals / p.otGames,
+                                        (v) => `${Math.round(v * 100)}%`,
+                                        {
+                                            minGames: 1,
+                                            sub: (p) => `${p.otGoals} of ${p.otGames} OT game${p.otGames === 1 ? '' : 's'}`
+                                        }
+                                    )}
+                                    info="Share of their overtime games where they scored the golden goal. Only games that went to overtime count; players who've never been in one aren't ranked."
                                 />
                                 <LeaderCard
                                     label="Equalizers per game"
