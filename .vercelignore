@@ -1,0 +1,5 @@
+# Rust build cache (only parser/dist/rlparse.wasm is needed at runtime)
+parser/target
+# Local replay storage used in development
+.storage
+.next
