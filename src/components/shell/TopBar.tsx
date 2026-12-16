@@ -12,7 +12,8 @@ const NAV = [
     { href: '/', label: 'Overview' },
     { href: '/games', label: 'Games' },
     { href: '/sessions', label: 'Sessions' },
-    { href: '/players', label: 'Players' }
+    { href: '/players', label: 'Players' },
+    { href: '/analysis', label: 'Analysis' }
 ];
 
 function Logo(): React.ReactElement {
