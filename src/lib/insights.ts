@@ -301,7 +301,30 @@ export interface GoalProfile {
     /** Style this player scores far more often than the group (2+ goals). */
     signature: { style: GoalStyle; share: number; vsGroup: number } | null;
     /** Each goal, newest first, for linking into the 3D viewer. */
-    list: { gameId: string; time: number; style: GoalStyle; speed: number | null; tags: string[] }[];
+    list: {
+        gameId: string;
+        time: number;
+        style: GoalStyle;
+        speed: number | null;
+        tags: string[];
+        /** Where it crossed the line, from the shooter's view: x −1 (left post) … 1 (right post), z in uu. */
+        net: { x: number; z: number } | null;
+    }[];
+}
+
+/** Goal mouth half-width and crossbar height (uu). */
+export const GOAL_HALF_WIDTH = 892.755;
+export const GOAL_HEIGHT = 642.775;
+
+/**
+ * Where the ball crossed the goal line, seen from the shooter. Rocket League's
+ * +x is on blue's left when facing the orange goal (blue's "right corner"
+ * kickoff is at x = −2048), so blue shots flip x and orange shots keep it.
+ */
+function netSpot(x: number | null, z: number | null, team: number | null): GoalProfile['list'][number]['net'] {
+    if (x == null || z == null || team == null) return null;
+    const across = (team === 0 ? -x : x) / GOAL_HALF_WIDTH;
+    return { x: Math.max(-1, Math.min(1, across)), z: Math.max(0, Math.min(GOAL_HEIGHT, z)) };
 }
 
 export const getGoalProfiles = cache(async (): Promise<GoalProfile[]> => {
@@ -313,6 +336,9 @@ export const getGoalProfiles = cache(async (): Promise<GoalProfile[]> => {
             time: true,
             value: true,
             tags: true,
+            team: true,
+            ballX: true,
+            ballZ: true,
             player: { select: { playerId: true, player: { select: { name: true, imageUrl: true } } } }
         }
     });
@@ -354,7 +380,7 @@ export const getGoalProfiles = cache(async (): Promise<GoalProfile[]> => {
                 const c = t.slice(7) as keyof GoalProfile['clutch'];
                 if (c in p.clutch) p.clutch[c]++;
             }
-        p.list.push({ gameId: g.gameId, time: g.time, style, speed: g.value, tags: g.tags });
+        p.list.push({ gameId: g.gameId, time: g.time, style, speed: g.value, tags: g.tags, net: netSpot(g.ballX, g.ballZ, g.team) });
     }
     const total = Object.values(group).reduce((a, b) => a + b, 0) || 1;
     for (const p of map.values()) {

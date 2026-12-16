@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { GoalNet } from '@/components/player/GoalNet';
 import {
     Activity,
     Camera,
@@ -15,7 +16,8 @@ import {
     Swords,
     Timer,
     Trophy,
-    Wifi
+    Wifi,
+    Crosshair
 } from 'lucide-react';
 import type { PlayerProfile } from '@/lib/playerQueries';
 import type { GoalProfile, Pairing, SeriesCareer, Session } from '@/lib/insights';
@@ -274,6 +276,14 @@ export function ScoringSection({
                         </Card>
                         <ClutchCard p={p} profile={profile} clutchGoals={clutchGoals} />
                     </div>
+                    <Card
+                        title="Where their goals go"
+                        icon={<Crosshair />}
+                        tone="orange"
+                        info="Every goal at the spot it crossed the line, drawn from behind the shooter so left and right mean the same for both teams. The goal mouth is split into thirds across and up; the shading and percentages show which zones they finish into most. Dots are coloured by goal type; click one to watch it."
+                    >
+                        <GoalNet goals={profile.list} gpByGame={gpByGame} />
+                    </Card>
                     <Card
                         title="Every goal"
                         icon={<Play />}
