@@ -1,21 +1,18 @@
 import { Children } from 'react';
 import Link from 'next/link';
 import {
-    Activity,
     AlarmClock,
     ArrowDownToLine,
     ArrowLeftRight,
     Award,
     BatteryFull,
     BatteryLow,
-    BatteryMedium,
     BatteryWarning,
     Bomb,
     BrickWall,
     CalendarDays,
     Car,
     Circle,
-    CircleGauge,
     Clock,
     Cloud,
     CornerUpLeft,
@@ -45,7 +42,6 @@ import {
     Plane,
     Rabbit,
     Radar,
-    Repeat,
     Repeat2,
     Rocket,
     RotateCcw,
@@ -53,7 +49,6 @@ import {
     Send,
     Shield,
     ShieldAlert,
-    ShieldCheck,
     Siren,
     Skull,
     Snowflake,
@@ -76,7 +71,7 @@ import { getLeaderData, safeTimeZone } from '@/lib/leaderQueries';
 import { getRecentGames } from '@/lib/queries';
 import { getGoalProfiles, getSeriesCareers, getSessions } from '@/lib/insights';
 import { RATING_INFO } from '@/lib/rating';
-import { miles, mph } from '@/lib/format';
+import { miles } from '@/lib/format';
 import { SeriesCareerTable } from '@/components/sessions/SeriesCareerTable';
 import { GoalStyles } from '@/components/overview/GoalStyles';
 import { LatestNight } from '@/components/overview/LatestNight';
@@ -614,13 +609,6 @@ export default async function Home({
                                     {...rate((p) => p.saves / p.games, d2)}
                                 />
                                 <LeaderCard
-                                    label="Behind the ball"
-                                    icon={<ShieldCheck />}
-                                    tone="cyan"
-                                    {...lrate((p) => share(p.s.timeBehindBall, p.s.trackedTime), pct)}
-                                    info="Share of live play spent goal-side: between the ball and their own goal. Usually the safer place to be."
-                                />
-                                <LeaderCard
                                     label="Shadow defense"
                                     icon={<ScanEye />}
                                     tone="blue"
@@ -679,31 +667,6 @@ export default async function Home({
                                     info="Of the kickoffs they contested, the share their team came out of with the ball or the advantage."
                                 />
                                 <LeaderCard
-                                    label="Speed-flip quality"
-                                    icon={<CircleGauge />}
-                                    tone="green"
-                                    {...rate(
-                                        (p) => (p.sfGames ? (p.sfQualitySum / p.sfGames) * 100 : NaN),
-                                        pct,
-                                        (p) => `${p.speedFlipsClean} clean flips`
-                                    )}
-                                    info="How clean their speed flips are, 0–100%, averaged over games where they did one. 100% is a perfectly cancelled flip with no speed lost. Players who never speed flip aren't ranked."
-                                />
-                                <LeaderCard
-                                    label="Kickoff fakes per game"
-                                    icon={<Activity />}
-                                    tone="pink"
-                                    {...rate((p) => p.kickoffFakes / p.games, d2, (p) => `${p.kickoffFakes} total`)}
-                                    info="Kickoffs where they were the one meant to go and stayed put instead, baiting the opponent into hitting it first."
-                                />
-                                <LeaderCard
-                                    label="Kickoff cheats per game"
-                                    icon={<TrendingUp />}
-                                    tone="orange"
-                                    {...rate((p) => p.kickoffCheats / p.games, d2, (p) => `${p.kickoffCheats} total`)}
-                                    info="Kickoffs where a teammate went for the ball and this player cheated up towards midfield to pounce on it, instead of hanging back or grabbing boost."
-                                />
-                                <LeaderCard
                                     label="Boost grabs per game"
                                     icon={<CornerUpLeft />}
                                     tone="yellow"
@@ -760,13 +723,6 @@ export default async function Home({
                                     info="Boost collected per minute of live play."
                                 />
                                 <LeaderCard
-                                    label="Average boost"
-                                    icon={<BatteryMedium />}
-                                    tone="green"
-                                    {...lrate((p) => (p.s.trackedTime ? p.boostT / p.s.trackedTime : NaN), d0)}
-                                    info="Average amount of boost held, 0 to 100."
-                                />
-                                <LeaderCard
                                     label="Boost stolen per game"
                                     icon={<Rocket />}
                                     tone="orange"
@@ -795,13 +751,6 @@ export default async function Home({
                                     info="Share of live play with an empty tank. Least first."
                                 />
                                 <LeaderCard
-                                    label="Average speed"
-                                    icon={<Gauge />}
-                                    tone="cyan"
-                                    {...lrate((p) => (p.s.trackedTime ? mph(p.speedT / p.s.trackedTime) : NaN), (v) => `${v.toFixed(0)} mph`)}
-                                    info="Average driving speed over live play."
-                                />
-                                <LeaderCard
                                     label="Supersonic"
                                     icon={<FastForward />}
                                     tone="violet"
@@ -814,27 +763,6 @@ export default async function Home({
                                     tone="blue"
                                     {...lrate((p) => p.s.powerslides / p.games, d1)}
                                     info="Handbrake slides, used to turn sharply."
-                                />
-                                <LeaderCard
-                                    label="Miles per game"
-                                    icon={<Car />}
-                                    tone="blue"
-                                    {...rate(
-                                        (p) => miles(p.distance) / p.games,
-                                        (v) => `${v.toFixed(1)} mi`
-                                    )}
-                                    info="Average distance driven per game."
-                                />
-                                <LeaderCard
-                                    label="First-man stints per game"
-                                    icon={<Repeat />}
-                                    tone="pink"
-                                    {...lrate(
-                                        (p) => p.x.s.firstManStints / p.games,
-                                        d1,
-                                        (p) => (p.x.longestFirstMan ? `longest ${p.x.longestFirstMan.toFixed(1)}s` : games(p))
-                                    )}
-                                    info="Separate spells as first man, the teammate closest to the ball. More stints means rotating in and out more often. Their longest single spell is shown underneath."
                                 />
                             </LeaderGroup>
 

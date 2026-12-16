@@ -390,10 +390,7 @@ export function DefenseSection({ p }: { p: PlayerProfile }): React.ReactElement 
 
 const KICKOFF_INFO: Record<string, string> = {
     kickoffWin: 'Share of decided kickoffs where their team came away with the ball.',
-    boostAfter: 'Boost they held right after the kickoff was decided. Going for boost or cheating usually means more.',
-    flipQuality:
-        'How close their kickoff speed flips are to a perfect one (100%): a fast, clean diagonal flip cancelled straight into the ball.',
-    cleanFlips: 'Speed flips per game that were clean enough to count as a proper speed flip.'
+    boostAfter: 'Boost they held right after the kickoff was decided. Going for boost usually means more.'
 };
 
 const CONTROL_INFO: Record<string, string> = {
@@ -409,7 +406,6 @@ const CONTROL_INFO: Record<string, string> = {
 
 export function KickoffControlSection({ p }: { p: PlayerProfile }): React.ReactElement {
     const k = p.kickoffs;
-    const go = Math.max(0, k.total - k.cheats - k.goBoost - k.fakes);
     return (
         <section id="kickoffs-control" className={S}>
             <SectionTitle
@@ -429,20 +425,6 @@ export function KickoffControlSection({ p }: { p: PlayerProfile }): React.ReactE
                             parts={[
                                 { label: 'Won', value: k.wins, color: GREEN },
                                 { label: 'Lost', value: k.losses, color: 'var(--loss)' }
-                            ]}
-                        />
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                        <span className="text-fg-3 flex items-center gap-1 text-[12px]">
-                            Role
-                            <InfoTip text="What they did on each kickoff. Go: drove at the ball. Cheat: moved up behind the teammate going. Go for boost: grabbed a corner boost instead. Fake: stayed put and waited." />
-                        </span>
-                        <ShareBar
-                            parts={[
-                                { label: 'Go', value: go, color: 'var(--orange)' },
-                                { label: 'Cheat', value: k.cheats, color: '#a99dff' },
-                                { label: 'Boost', value: k.goBoost, color: 'var(--blue)' },
-                                { label: 'Fake', value: k.fakes, color: '#80808b' }
                             ]}
                         />
                     </div>

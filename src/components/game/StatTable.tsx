@@ -107,12 +107,8 @@ export const GROUPS: { id: string; label: string; about: string; cols: Col[] }[]
         cols: [
             { key: 'kickoffWins', label: 'Won', hint: 'Kickoffs where your team got the ball or the pressure', fmt: int },
             { key: 'kickoffLosses', label: 'Lost', hint: 'Kickoffs the other team won', fmt: int, low: true },
-            { key: 'kickoffFakes', neutral: true, label: 'Fakes', hint: 'Kickoffs you were closest to but sat back and faked instead of going', fmt: int },
-            { key: 'kickoffCheats', neutral: true, label: 'Cheats', hint: 'Kickoffs where you were not the taker and pushed up early to follow it', fmt: int },
             { key: 'kickoffGoBoost', neutral: true, label: 'Went for boost', hint: 'Kickoffs where you were not the taker and grabbed a corner boost instead', fmt: int },
             { key: 'kickoffBoostAfter', label: 'Boost after', hint: 'Average boost you had just after each kickoff', fmt: int },
-            { key: 'speedFlipsClean', label: 'Clean flips', hint: 'Speed flips cancelled cleanly', fmt: int },
-            { key: 'speedFlipQuality', label: 'Flip quality', hint: 'Average speed-flip quality, where 100% is a perfect one', fmt: (v) => `${(v * 100).toFixed(0)}%` }
         ]
     },
     {

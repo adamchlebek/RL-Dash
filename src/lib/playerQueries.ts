@@ -617,7 +617,6 @@ export const getPlayerProfile = cache(async (id: string) => {
     ];
 
     const boostAfter = meanOf((l) => l.kickoffBoostAfter);
-    const flipQ = meanOf((l) => l.speedFlipQuality);
     const kickoffs = {
         total: g(me, 'kickoffs'),
         wins: g(me, 'kickoffWins'),
@@ -629,9 +628,7 @@ export const getPlayerProfile = cache(async (id: string) => {
         clean: g(me, 'speedFlipsClean'),
         stats: [
             vs('kickoffWin', 'Kickoff win %', (a) => (g(a, 'kickoffWins') + g(a, 'kickoffLosses') ? share(g(a, 'kickoffWins'), g(a, 'kickoffWins') + g(a, 'kickoffLosses')) : null), (v) => `${v.toFixed(0)}%`),
-            vs('boostAfter', 'Boost after', (a) => boostAfter(a.id), (v) => v.toFixed(0)),
-            vs('flipQuality', 'Flip quality', (a) => flipQ(a.id), (v) => `${(v * 100).toFixed(0)}%`),
-            vs('cleanFlips', 'Clean flips', pg('speedFlipsClean'), n2)
+            vs('boostAfter', 'Boost after', (a) => boostAfter(a.id), (v) => v.toFixed(0))
         ]
     };
 

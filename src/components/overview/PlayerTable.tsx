@@ -84,22 +84,6 @@ const COLS: Col[] = [
         fmt: (v) => `${v.toFixed(0)}%`,
         fixed: true
     },
-    {
-        key: 'speed',
-        label: 'Speed',
-        hint: 'Average mph',
-        value: (p) => (p.tracked ? (p.speedTime / p.tracked) * 0.0223694 : 0),
-        fmt: (v) => v.toFixed(0),
-        fixed: true
-    },
-    {
-        key: 'boost',
-        label: 'Boost',
-        hint: 'Average boost held',
-        value: (p) => (p.tracked ? p.boostTime / p.tracked : 0),
-        fmt: (v) => v.toFixed(0),
-        fixed: true
-    },
     { key: 'streak', label: 'Streak', value: (p) => p.streak, fixed: true }
 ];
 
@@ -148,7 +132,7 @@ export function PlayerTable({ players }: { players: PlayerAgg[] }): React.ReactE
                 </div>
             </div>
             <div className="overflow-x-auto">
-                <table className="w-full min-w-[1160px] border-collapse text-[13px]">
+                <table className="w-full min-w-[1040px] border-collapse text-[13px]">
                     <thead>
                         <tr className="text-fg-3">
                             <th className="bg-ink-1 sticky left-0 z-10 py-2.5 pr-2 pl-4 text-left text-[12px] font-medium">
