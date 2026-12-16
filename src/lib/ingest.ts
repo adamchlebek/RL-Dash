@@ -4,9 +4,10 @@ import { prisma } from './prisma';
 import { mapName } from './maps';
 import { MIN_YEAR } from './replayHeader';
 import { nearestPad } from './field';
-import { annotateGoals } from './goalStyle';
+import { annotateGoals, goalShotFor } from './goalStyle';
 import { performanceRating } from './rating';
 import { getRatingCalibration } from './ratingCalibration';
+import { EMPTY_PLAY_COLUMNS, playsForIngest } from './rating/ingestPlays';
 import { namedLoadout, productName } from './parser/products';
 import type { Analysis, AnalysisModule, MetaPlayer, RemoteId, Stats } from './parser/types';
 
@@ -342,6 +343,7 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
             longestFirstMan: round(n(rot.longest_first_man_stint_time)),
 
             rating: null as number | null,
+            ...EMPTY_PLAY_COLUMNS,
 
             loadout: pm?.loadout
                 ? ({
@@ -384,7 +386,15 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
             l.concededLowBoost = t.lowBoost;
         }
         l.mustyFlicks = events.filter((e) => e.type === 'flick' && e.playerId === l.id && e.tags.includes('musty')).length;
-        l.rating = performanceRating(l, duration, ratingCal);
+    }
+    // Play-by-play (parser v3+): rating moments, turnovers, rotation errors, save
+    // difficulty, xG on shot/goal/save/whiff rows, missed open nets.
+    const plays = playsForIngest(analysis, winner, (k) => lineByKey.get(k) ?? null);
+    plays.enrich(events);
+    events.push(...(plays.missRows(gameId) as EventRow[]).map((r) => ({ ...r, tags: [...(r.tags as string[])] })));
+    for (const l of lines) {
+        Object.assign(l, plays.columns.get(l._key) ?? {});
+        l.rating = performanceRating(l, duration, ratingCal, n(h.TeamSize, roster.length / 2));
     }
 
     const teamStats = (team: 0 | 1) => {
@@ -507,6 +517,7 @@ function buildEvents(
                 row.data = {
                     airTime: round(n(ctx.ball_air_time_before_goal), 2),
                     defendingMostBack: pid(ctx.defending_team_most_back_player),
+                    shot: goalShotFor(analysis, contexts.indexOf(ctx), pid),
                     players: ((ctx.players ?? []) as Record<string, unknown>[]).map((p) => ({
                         id: pid(p.player),
                         team: team(p.is_team_0),

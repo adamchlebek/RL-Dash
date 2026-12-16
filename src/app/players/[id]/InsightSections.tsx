@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { GoalNet } from '@/components/player/GoalNet';
+import { FinishBreakdown, VictimBoard, type GroupFinish } from '@/components/player/GoalFinish';
 import { RankBadge } from '@/components/player/RankBadge';
 import { rankTone } from '@/components/player/rankTone';
 import {
@@ -22,7 +23,7 @@ import {
     Crosshair
 } from 'lucide-react';
 import type { PlayerProfile } from '@/lib/playerQueries';
-import type { GoalProfile, Pairing, SeriesCareer, Session } from '@/lib/insights';
+import type { GoalProfile, Pairing, SeriesCareer, Session, StyleVictim } from '@/lib/insights';
 import { CLUTCH, GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
 import { RATING_EVENTS, RATING_INFO, RATING_SCALE, RATING_TYPICAL, ratingBand } from '@/lib/rating';
 import { RatingPill } from '@/components/overview/RatingPill';
@@ -125,14 +126,15 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
     );
 }
 
-const RATING_EVENT = new Map(RATING_EVENTS.map((e) => [e.key, e]));
+const RATING_EVENT = new Map<string, (typeof RATING_EVENTS)[number]>(RATING_EVENTS.map((e) => [e.key, e]));
 const signedPts = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`;
 
 /** What adds to and takes away from their rating on average, per game, next to the group. */
 function RatingSwings({ r }: { r: PlayerProfile['rating'] }): React.ReactElement {
+    // Mixed categories (50/50s, boost, result) sit on whichever side they net out on for this player.
     const rows = (sign: 1 | -1) =>
-        RATING_EVENTS.filter((e) => Math.sign(e.points) === sign)
-            .map((e) => ({ key: e.key, label: e.label, v: r.events[e.key] ?? 0, g: r.groupEvents[e.key] ?? 0 }))
+        RATING_EVENTS.map((e) => ({ key: e.key as string, label: e.label, v: r.events[e.key] ?? 0, g: r.groupEvents[e.key] ?? 0, sign: e.sign }))
+            .filter((x) => (x.sign !== 0 ? x.sign === sign : Math.sign(x.v || x.g) === sign))
             .filter((x) => Math.abs(x.v) > 0.005 || Math.abs(x.g) > 0.005)
             .sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
     const ups = rows(1);
@@ -263,6 +265,8 @@ const CLUTCH_INFO: Record<keyof GoalProfile['clutch'], string> = {
     ot: 'Overtime winners.'
 };
 
+const VICTIM_INFO = `The goals that embarrass a defender, and who was on the wrong end. ${GOAL_STYLES.submarine.info} ${GOAL_STYLES.bounce.info} ${GOAL_STYLES.poop.info}`;
+
 const styleName = (s: GoalStyle) => GOAL_STYLES[s].label.toLowerCase();
 const pluralStyle = (s: GoalStyle) => {
     const l = styleName(s);
@@ -277,11 +281,15 @@ const pluralStyle = (s: GoalStyle) => {
 export function ScoringSection({
     p,
     profile,
-    groupShare
+    groupShare,
+    groupFinish,
+    received
 }: {
     p: PlayerProfile;
     profile: GoalProfile | undefined;
     groupShare: Record<GoalStyle, number>;
+    groupFinish: GroupFinish;
+    received: StyleVictim | undefined;
 }): React.ReactElement {
     const gpByGame = new Map(p.log.map((l) => [l.gameId, l.gp]));
     const playedAt = new Map(p.log.map((l) => [l.gameId, l.playedAt]));
@@ -315,10 +323,17 @@ export function ScoringSection({
                 tone="orange"
                 title="Goal profile"
                 sub={profile ? `How their ${plural(profile.goals, 'goal')} went in` : 'How they score'}
-                info="Every goal is classified by how it was scored (the style), how the attack started (buildup) and what it meant for the game (clutch). Signature is the style they score far more often than the rest of the group."
+                info="Every goal is classified from the replay's ball and car tracking: how it was scored (the style), how they finished it (height, side, power, range, strike, build-up, defence), how the attack started and what it meant for the game (clutch). Signature is the style they score far more often than the rest of the group."
             />
             {!profile ? (
-                <div className="panel text-fg-4 px-6 py-10 text-center text-[13px]">No goals yet</div>
+                <div className="flex flex-col gap-4">
+                    <div className="panel text-fg-4 px-6 py-10 text-center text-[13px]">No goals yet</div>
+                    {received && (
+                        <Card title="Subs, bounces & poops" icon={<Shield />} tone="pink" info={VICTIM_INFO}>
+                            <VictimBoard profile={undefined} received={received} gpByGame={gpByGame} />
+                        </Card>
+                    )}
+                </div>
             ) : (
                 <div className="flex flex-col gap-4">
                     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -378,6 +393,17 @@ export function ScoringSection({
                         </Card>
                         <ClutchCard p={p} profile={profile} clutchGoals={clutchGoals} />
                     </div>
+                    <Card
+                        title="How they finish"
+                        icon={<Crosshair />}
+                        tone="blue"
+                        info="Each goal measured from the replay's ball and car tracking: where it crossed the line, how hard it was struck, from where, how the ball reached them and what the defence looked like. Bars are their share; the tick is the group's share, and orange marks a habit they show clearly more than the group (2+ goals, 1.3×)."
+                    >
+                        <FinishBreakdown profile={profile} group={groupFinish} gpByGame={gpByGame} />
+                    </Card>
+                    <Card title="Subs, bounces & poops" icon={<Shield />} tone="pink" info={VICTIM_INFO}>
+                        <VictimBoard profile={profile} received={received} gpByGame={gpByGame} />
+                    </Card>
                     <Card
                         title="Where their goals go"
                         icon={<Crosshair />}

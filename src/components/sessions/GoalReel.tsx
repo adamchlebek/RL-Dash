@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 export type ReelGoal = NightGoal & { game: number; href: string };
 
 /** Styles that count as "style points"; the everyday ones are left out. */
-const PLAIN: GoalStyle[] = ['ground', 'tap_in', 'empty_net', 'kickoff', 'power', 'aerial', 'one_timer'];
+const PLAIN: GoalStyle[] = ['ground', 'tap_in', 'empty_net', 'kickoff', 'aerial', 'one_timer', 'placed', 'low_drive', 'roller', 'rebound'];
 const BIG_CLUTCH = ['gwg', 'ot', 'late'] as const;
 const EXTRA_LABEL: Record<string, string> = { musty: 'Musty', kickoff: 'Off a kickoff', empty_net: 'Empty net' };
 
@@ -25,7 +25,7 @@ function Row({ g, accent }: { g: ReelGoal; accent?: React.ReactNode }): React.Re
                     <span title={GOAL_STYLES[g.style].info}>{GOAL_STYLES[g.style].label}</span>
                     {g.extras.map((e) => (
                         <span key={e} className="text-fg-4">
-                            · {EXTRA_LABEL[e] ?? e}
+                            · {EXTRA_LABEL[e] ?? GOAL_STYLES[e as GoalStyle]?.label ?? e}
                         </span>
                     ))}
                     {clutch.map((c) => (

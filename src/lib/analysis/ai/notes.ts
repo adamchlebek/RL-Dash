@@ -100,7 +100,8 @@ export async function generateNote(kind: NoteKind, key: string, client: string):
             prompt: `${TASKS[kind]}\n\nData (JSON):\n${JSON.stringify(ctx)}`,
             maxOutputTokens: AI.noteMaxOutput,
             reasoning: 'low',
-            maxRetries: 1
+            maxRetries: 1,
+            providerOptions: { gateway: { caching: 'auto' } }
         });
         await record(usageId, res.totalUsage);
         const text = res.text.trim();

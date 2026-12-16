@@ -1,14 +1,14 @@
 import Link from 'next/link';
 import type { RatingRow } from '@/lib/insights';
-import { DEFAULT_CALIBRATION, RATING_EVENTS, RATING_SCALE, ratingBand, type RatingCalibration } from '@/lib/rating';
+import { DEFAULT_CALIBRATION, RATING_EVENT, RATING_EVENTS, RATING_SCALE, ratingBand, type RatingCalibration } from '@/lib/rating';
 import { Avatar } from '@/components/ui/primitives';
 import { InfoTip } from './InfoTip';
 import { RatingPill } from './RatingPill';
 import { cn } from '@/lib/utils';
 
-const EVENT = new Map(RATING_EVENTS.map((e) => [e.key, e]));
-const PLUS = RATING_EVENTS.filter((e) => e.points > 0);
-const MINUS = RATING_EVENTS.filter((e) => e.points < 0);
+const EVENT = RATING_EVENT;
+const PLUS = RATING_EVENTS.filter((e) => e.sign >= 0);
+const MINUS = RATING_EVENTS.filter((e) => e.sign < 0);
 
 const signed = (v: number, d = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(d)}`;
 
@@ -147,8 +147,11 @@ export function RatingRanking({
                 <div>
                     <h3 className="text-[15px] font-semibold">How the rating works</h3>
                     <p className="text-fg-2 mt-1.5 text-[13px] leading-relaxed">
-                        A match rating out of 10, like football apps. <span className="text-fg font-medium">Everyone starts every game on {start.toFixed(1)}</span>. Good
-                        moments add to it and mistakes take away. Your ranking is your average over all your games.
+                        A match rating out of 10, like football apps, built play by play from the replay.{' '}
+                        <span className="text-fg font-medium">Everyone starts every game on {start.toFixed(1)}</span>. Every touch is valued by how much it
+                        changed the chance of your team scoring next versus theirs; goals, assists and saves add their own credit; mistakes on and off the
+                        ball are charged at the moment they happen. Tap any rating in a game to see every moment. Your ranking is your average over all
+                        your games.
                     </p>
                 </div>
 
@@ -205,11 +208,13 @@ function EventList({
             <div className="text-fg-3 mb-2 text-[12px]">{title}</div>
             <ul className="flex flex-col gap-1.5">
                 {events.map((e) => (
-                    <li key={e.key} className="flex items-center gap-2 text-[13px]">
-                        <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', tone === 'plus' ? 'bg-[#34d399]' : 'bg-loss')} />
-                        <span className="text-fg-2 min-w-0 truncate">Each {e.one}</span>
-                        <InfoTip text={e.info} />
-                        <span className={cn('num ml-auto font-medium', tone === 'plus' ? 'text-[#6ee7b7]' : 'text-[#ff9aa4]')}>{signed(e.points * scale)}</span>
+                    <li key={e.key} className="grid grid-cols-[0.375rem_minmax(0,1fr)] items-center gap-x-2 text-[13px]">
+                        <span className={cn('h-1.5 w-1.5 rounded-full', tone === 'plus' ? 'bg-[#34d399]' : 'bg-loss')} />
+                        <span className="flex min-w-0 items-center gap-1.5">
+                            <span className="text-fg-2 truncate">{e.label}</span>
+                            <InfoTip text={e.info} />
+                        </span>
+                        <span className={cn('num col-start-2 text-[11.5px] leading-snug', tone === 'plus' ? 'text-[#6ee7b7]/80' : 'text-[#ff9aa4]/80')}>{e.rule(scale)}</span>
                     </li>
                 ))}
             </ul>

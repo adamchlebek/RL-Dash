@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { BatteryLow, Box, Shield } from 'lucide-react';
-import { CLUTCH, GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
+import { CLUTCH, FINISH, GOAL_STYLES, VICTIM_STYLES, tagValue, type FinishDim, type GoalShot, type GoalStyle, type VictimStyle } from '@/lib/goalStyle';
 import { BOOST_PADS, FIELD } from '@/lib/field';
 import { HeatLayer, Pitch, toScreen } from '@/components/field/Pitch';
 import type { GameDetail, GameEventRow } from '@/lib/queries';
@@ -70,6 +70,35 @@ export function readGoalTags(tags: string[]): GoalTags {
     };
 }
 
+/** Finish chips shown on a goal card, in order. */
+const CARD_DIMS: FinishDim[] = ['height', 'side', 'range', 'strike', 'build', 'def'];
+const PATH: Record<string, { label: string; info: string }> = {
+    bounced: { label: 'Bounced in', info: 'Hit the floor at least once between the strike and the line.' },
+    post: { label: 'Off the post', info: 'Clipped a post on the way in.' },
+    bar: { label: 'Off the bar', info: 'Came down off the crossbar and in.' },
+    wall: { label: 'Off the wall', info: 'Came off a side wall on the way in.' },
+    ceiling: { label: 'Off the ceiling', info: 'Came off the ceiling on the way in.' }
+};
+const VICTIM_VERB: Record<VictimStyle, string> = { submarine: 'Subbed', bounce: 'Bounced it over', poop: 'Poop-shotted' };
+
+/** The finish chips for a goal: placement, range, strike, build-up, defence and ball path. */
+export function finishChips(tags: string[]): { key: string; label: string; info: string }[] {
+    const out: { key: string; label: string; info: string }[] = [];
+    for (const d of CARD_DIMS) {
+        const v = tagValue(tags, d);
+        const meta = v ? (FINISH[d].values as Record<string, { label: string; info: string }>)[v] : undefined;
+        if (!v || !meta) continue;
+        // The headline style already says these; don't repeat it.
+        if (d === 'strike' && v === 'ground') continue;
+        if (d === 'def' && v === 'recovering') continue;
+        out.push({ key: `${d}:${v}`, label: d === 'height' ? `${meta.label} in the net` : meta.label, info: `${FINISH[d].label}: ${meta.info}` });
+    }
+    if (tags.includes('touch:first')) out.push({ key: 'touch:first', label: 'First-time', info: 'Scored with their first touch of the ball.' });
+    if (tags.includes('tech:flip')) out.push({ key: 'tech:flip', label: 'Flip shot', info: 'Dodged into the ball for the strike.' });
+    for (const t of tags) if (t.startsWith('path:') && PATH[t.slice(5)]) out.push({ key: t, ...PATH[t.slice(5)] });
+    return out;
+}
+
 const MUSTY = { label: 'Musty', info: 'The flick was a musty: a backwards flip that whips the ball off the back of the car.' };
 const styleInfo = (s: string): { label: string; info: string } => (s === 'musty' ? MUSTY : GOAL_STYLES[s as GoalStyle]);
 
@@ -92,7 +121,15 @@ export function GoalCard({
 }): React.ReactElement {
     // Start a few seconds before the goal so the build-up plays.
     const href = watchHref(gameId, { t: goal.time, player: goal.playerId });
-    const data = (goal.data ?? {}) as { airTime?: number; players?: GoalPlayer[]; defendingMostBack?: string | null };
+    const data = (goal.data ?? {}) as {
+        airTime?: number;
+        players?: GoalPlayer[];
+        defendingMostBack?: string | null;
+        shot?: GoalShot | null;
+        victim?: Partial<Record<VictimStyle, string | null>>;
+    };
+    const finish = finishChips(goal.tags);
+    const victims = VICTIM_STYLES.map((v) => ({ v, who: data.victim?.[v] ? names.get(data.victim[v]!) : undefined })).filter((x) => x.who);
     const tags = readGoalTags(goal.tags);
     const buildup = BUILDUP[tags.buildup] ?? { label: tags.buildup, info: '' };
     const scorer = goal.playerId ? names.get(goal.playerId) : undefined;
@@ -138,6 +175,11 @@ export function GoalCard({
                 <TipPill tone={team === 0 ? 'blue' : 'orange'} tip={buildup.info}>
                     {buildup.label}
                 </TipPill>
+                {finish.map((f) => (
+                    <TipPill key={f.key} tone="neutral" tip={f.info}>
+                        {f.label}
+                    </TipPill>
+                ))}
             </div>
             <Link
                 href={href}
@@ -239,9 +281,17 @@ export function GoalCard({
                         <Box className="h-3.5 w-3.5" /> Replay
                     </Link>
                 </div>
-                <div className="border-line grid grid-cols-2 gap-2 border-t pt-3">
+                {victims.map(({ v, who }) => (
+                    <div key={v} className="-mt-1 flex min-w-0 items-center gap-1.5 text-[12px]" title={GOAL_STYLES[v].info}>
+                        <span className="text-[#a99dff]">{VICTIM_VERB[v]}</span>
+                        <Face name={who!.name} src={who!.img} size={16} />
+                        <span className="text-fg-2 truncate font-medium">{who!.name}</span>
+                    </div>
+                ))}
+                <div className="border-line grid grid-cols-3 gap-2 border-t pt-3">
+                    {data.shot && <Mini label="Strike" value={mph(data.shot.speedOut).toFixed(0)} unit="mph" />}
                     <Mini
-                        label="Speed"
+                        label={data.shot ? 'At the line' : 'Speed'}
                         value={goal.value != null ? mph(goal.value).toFixed(0) : '–'}
                         unit="mph"
                     />

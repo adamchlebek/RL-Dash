@@ -294,6 +294,9 @@ export function StatTable({ rows, gameId, duration }: { rows: StatRow[]; gameId:
                                                         value={v}
                                                         breakdown={r.breakdown ?? null}
                                                         name={r.name}
+                                                        gameId={gameId}
+                                                        lineId={r.id}
+                                                        names={Object.fromEntries(rows.map((x) => [x.id, x.name]))}
                                                         duration={duration}
                                                         top={v != null && v === topRating}
                                                     />

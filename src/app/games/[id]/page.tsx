@@ -19,7 +19,7 @@ import { getGame, type GameDetail } from '@/lib/queries';
 import { ScoreBug } from '@/components/game/ScoreBug';
 import { GoalCard, HeatmapGrid, PadMap, ShotMap, type Names } from '@/components/game/FieldViews';
 import { StatTable, type StatRow } from '@/components/game/StatTable';
-import { rateGame } from '@/lib/rating';
+import { rateGame, type RatingResult } from '@/lib/rating';
 import { getRatingCalibration } from '@/lib/ratingCalibration';
 import { MatchFlow, type FlowEvent, type FlowType } from '@/components/game/MatchFlow';
 import { TouchMap, type TouchPoint } from '@/components/game/TouchMap';
@@ -202,6 +202,8 @@ export default async function GamePage({
         team: p.team
     }));
     const clock = makeClock(game.events);
+    const withClock = (r: RatingResult, at: (t: number) => number): RatingResult =>
+        r.moments ? { ...r, moments: r.moments.map((m) => ({ ...m, clock: Math.round(at(m.t)) })) } : r;
     const goals = game.events.filter((e) => e.type === 'goal');
     const running: [number, number] = [0, 0];
     const scoreAfter = goals.map((g): [number, number] => {
@@ -284,7 +286,7 @@ export default async function GamePage({
         team: p.team,
         img: p.player.imageUrl,
         s: Object.fromEntries(STAT_COLUMNS.map((k) => [k, (p[k] as number | null) ?? null])),
-        breakdown: p.rating != null ? rateGame(p, game.duration, cal) : null
+        breakdown: p.rating != null ? withClock(rateGame(p, game.duration, cal, game.teamSize), clock.at) : null
     }));
 
     const setups = readSetups(

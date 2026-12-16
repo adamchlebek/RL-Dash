@@ -7,7 +7,9 @@ use std::collections::HashMap;
 use serde_json::{json, Map, Value};
 use subtr_actor::{Collector, FrameRateDecorator, ProcessorView, ReplayProcessor, SubtrActorResult, TimeAdvance};
 
+mod goals;
 mod meta;
+mod plays;
 
 /// Bump when the output shape or stat definitions change; stored per game so
 /// old games can be re-analyzed.
@@ -16,7 +18,10 @@ mod meta;
 /// now keep events and get synthesized `player_stats`; more event lists kept;
 /// `core.goals_conceded_while_last_defender` fixed; heatmaps survive roster
 /// changes; new top-level `players_meta`.
-pub const ANALYSIS_VERSION: u32 = 2;
+///
+/// v3: new top-level `track` (15 Hz ball/car/boost/threat samples for the
+/// play-by-play rating, see plays.rs). Every v2 key is unchanged.
+pub const ANALYSIS_VERSION: u32 = 3;
 
 /// Heatmap grid: x across the field (±4096), y along it (±5120 + goals).
 pub const GRID_X: usize = 24;
@@ -105,14 +110,20 @@ pub fn analyze(data: &[u8]) -> Result<Value, String> {
     let (live_times, momentum) = summarize_timeline(&timeline);
     let xg = summarize_xg(&timeline);
     let activity = timeline.get("activity_summary").cloned().unwrap_or(Value::Null);
+    let threat = plays::threat_series(&timeline);
     drop(timeline);
 
     // 3. Positions at 10 fps → heatmaps (live play only).
     let roster = roster(stats.get("replay_meta"));
-    let heatmaps = heatmaps(&replay, &live_times, &roster)?;
+    let (heatmaps, tracker) = heatmaps(&replay, &live_times, &roster)?;
+    let track = plays::track_json(&tracker, &roster, &threat, &live_times);
+    drop(tracker);
 
     // 4. Loadouts, camera, ping, party, … from the raw network stream.
     let players_meta = meta::players_meta(&replay, &roster, &live_times);
+
+    // 5. Per-goal shot physics (goals.rs); never fails the whole analysis.
+    let goal_detail = goals::goal_detail(&replay, stats.get("modules")).unwrap_or(Value::Null);
 
     Ok(json!({
         "version": ANALYSIS_VERSION,
@@ -125,6 +136,8 @@ pub fn analyze(data: &[u8]) -> Result<Value, String> {
         "momentum": momentum,
         "heatmaps": heatmaps,
         "players_meta": players_meta,
+        "track": track,
+        "goal_detail": goal_detail,
     }))
 }
 
@@ -426,19 +439,22 @@ impl Collector for PositionSampler {
 
 /// Time-at-position grids (tenths of a second per cell) for each player and the ball.
 /// Grids are in world orientation (blue defends −y).
-fn heatmaps(replay: &boxcars::Replay, live: &[(f32, f32)], roster: &[(Value, bool, Value)]) -> Result<Value, String> {
+/// Runs in the same processor pass as the play-by-play tracker (plays.rs).
+fn heatmaps(replay: &boxcars::Replay, live: &[(f32, f32)], roster: &[(Value, bool, Value)]) -> Result<(Value, plays::Tracker), String> {
     let mut sampler = PositionSampler { live: live.to_vec(), ball: vec![0u32; GRID_X * GRID_Y], players: HashMap::new() };
+    let mut tracker = plays::Tracker::new();
     {
         let mut decorated = FrameRateDecorator::new_from_fps(10.0, &mut sampler);
+        let mut both = plays::Both::new(&mut decorated, &mut tracker);
         let mut processor = ReplayProcessor::new(replay).map_err(|e| format!("processor: {}", e.variant))?;
-        processor.process(&mut decorated).map_err(|e| format!("frames: {}", e.variant))?;
+        processor.process(&mut both).map_err(|e| format!("frames: {}", e.variant))?;
     }
     let mut players: Vec<Value> = vec![];
     for (pid, _, name) in roster {
         let grid = sampler.players.remove(&pid.to_string()).map(|(_, g)| g).unwrap_or_else(|| vec![0u32; GRID_X * GRID_Y]);
         players.push(json!({ "player_id": pid, "name": name, "grid": grid }));
     }
-    Ok(json!({ "fps": 10, "cols": GRID_X, "rows": GRID_Y, "extent": [FIELD_X, FIELD_Y], "ball": sampler.ball, "players": players }))
+    Ok((json!({ "fps": 10, "cols": GRID_X, "rows": GRID_Y, "extent": [FIELD_X, FIELD_Y], "ball": sampler.ball, "players": players }), tracker))
 }
 
 // ---- C ABI for WebAssembly ------------------------------------------------

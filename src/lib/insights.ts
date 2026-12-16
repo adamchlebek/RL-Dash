@@ -9,7 +9,7 @@
  */
 import { cache } from 'react';
 import { prisma } from './prisma';
-import { GOAL_STYLES, type GoalStyle } from './goalStyle';
+import { FINISH, GOAL_STYLES, VICTIM_STYLES, tagValue, type FinishDim, type GoalShot, type GoalStyle, type VictimStyle } from './goalStyle';
 import { rateGame } from './rating';
 import { getRatingCalibration } from './ratingCalibration';
 
@@ -287,6 +287,18 @@ export async function getSeriesCareers(): Promise<SeriesCareer[]> {
 
 // ───────────────────────── goal profiles ─────────────────────────
 
+export type FinishCounts = { [D in FinishDim]: Partial<Record<keyof (typeof FINISH)[D]['values'], number>> };
+
+/** A finish trait (e.g. height:high) this player shows far more than the group. */
+export interface FinishTrait {
+    dim: FinishDim;
+    value: string;
+    n: number;
+    /** Share of their goals with this dimension tracked. */
+    share: number;
+    vsGroup: number;
+}
+
 export interface GoalProfile {
     playerId: string;
     name: string;
@@ -301,15 +313,32 @@ export interface GoalProfile {
     main: GoalStyle | null;
     /** Style this player scores far more often than the group (2+ goals). */
     signature: { style: GoalStyle; share: number; vsGroup: number } | null;
+    /** Finish dimensions: how many goals had each value (height:low, side:far, …). */
+    finish: FinishCounts;
+    /** Goals with shot tracking (strike speed, flight, defenders). */
+    tracked: number;
+    /** Average / hardest ball speed off the strike (uu/s), first-time and flip-shot counts. */
+    strike: { avg: number | null; max: number | null; firstTime: number; touchKnown: number; flip: number };
+    /** Finish traits far above the group's rate (2+ goals, ≥1.3×), strongest first. */
+    traits: FinishTrait[];
+    /** Submarines, bounce shots and poop shots they scored, and whom on. */
+    victims: Record<VictimStyle, { n: number; on: { playerId: string; name: string; n: number }[] }>;
+    /** Times they were on the receiving end of each (as the defender). */
+    received: Record<VictimStyle, number>;
     /** Each goal, newest first, for linking into the 3D viewer. */
     list: {
         gameId: string;
         time: number;
         style: GoalStyle;
+        /** Ball speed at the goal line (uu/s). */
         speed: number | null;
+        /** Ball speed off the strike (uu/s). */
+        strikeSpeed: number | null;
         tags: string[];
         /** Where it crossed the line, from the shooter's view: x −1 (left post) … 1 (right post), z in uu. */
         net: { x: number; z: number } | null;
+        /** Defender on the receiving end of a submarine / bounce / poop. */
+        victims: { style: VictimStyle; name: string }[];
     }[];
 }
 
@@ -328,7 +357,13 @@ function netSpot(x: number | null, z: number | null, team: number | null): GoalP
     return { x: Math.max(-1, Math.min(1, across)), z: Math.max(0, Math.min(GOAL_HEIGHT, z)) };
 }
 
-export const getGoalProfiles = cache(async (): Promise<GoalProfile[]> => {
+const emptyFinish = (): FinishCounts =>
+    Object.fromEntries((Object.keys(FINISH) as FinishDim[]).map((d) => [d, {}])) as FinishCounts;
+const emptyVictims = (): GoalProfile['victims'] =>
+    Object.fromEntries(VICTIM_STYLES.map((v) => [v, { n: 0, on: [] }])) as unknown as GoalProfile['victims'];
+
+/** Shared goal load: every goal with its scorer, plus victim game-player → player names. */
+const loadGoals = cache(async () => {
     const goals = await prisma.gameEvent.findMany({
         where: { type: 'goal', playerId: { not: null } },
         orderBy: [{ game: { playedAt: 'desc' } }, { time: 'asc' }],
@@ -340,12 +375,34 @@ export const getGoalProfiles = cache(async (): Promise<GoalProfile[]> => {
             team: true,
             ballX: true,
             ballZ: true,
+            data: true,
             player: { select: { playerId: true, player: { select: { name: true, imageUrl: true } } } }
         }
     });
+    const victimIds = new Set<string>();
+    for (const g of goals) for (const id of Object.values(goalVictims(g.data))) if (id) victimIds.add(id);
+    const gps = victimIds.size
+        ? await prisma.gamePlayer.findMany({
+              where: { id: { in: [...victimIds] } },
+              select: { id: true, playerId: true, player: { select: { name: true, imageUrl: true } } }
+          })
+        : [];
+    const victimOf = new Map(gps.map((p) => [p.id, { playerId: p.playerId, name: p.player.name, img: p.player.imageUrl }]));
+    return { goals, victimOf };
+});
+
+function goalVictims(data: unknown): Partial<Record<VictimStyle, string | null>> {
+    return ((data as { victim?: Partial<Record<VictimStyle, string | null>> } | null)?.victim ?? {}) as Partial<Record<VictimStyle, string | null>>;
+}
+
+export const getGoalProfiles = cache(async (): Promise<GoalProfile[]> => {
+    const { goals, victimOf } = await loadGoals();
     const empty = () => Object.fromEntries(Object.keys(GOAL_STYLES).map((k) => [k, 0])) as Record<GoalStyle, number>;
     const group = empty();
+    const groupFinish = emptyFinish();
     const map = new Map<string, GoalProfile>();
+    const speeds = new Map<string, number[]>();
+    const receivedBy = new Map<string, number>();
     for (const g of goals) {
         if (!g.player) continue;
         const pid = g.player.playerId;
@@ -365,10 +422,17 @@ export const getGoalProfiles = cache(async (): Promise<GoalProfile[]> => {
                     clutch: { gwg: 0, equalizer: 0, go_ahead: 0, late: 0, ot: 0 },
                     main: null,
                     signature: null,
+                    finish: emptyFinish(),
+                    tracked: 0,
+                    strike: { avg: null, max: null, firstTime: 0, touchKnown: 0, flip: 0 },
+                    traits: [],
+                    victims: emptyVictims(),
+                    received: { submarine: 0, bounce: 0, poop: 0 },
                     list: []
                 })
             );
-        const style = (g.tags.find((t) => t.startsWith('style:'))?.slice(6) ?? 'ground') as GoalStyle;
+        const raw = g.tags.find((t) => t.startsWith('style:'))?.slice(6);
+        const style = (raw && raw in GOAL_STYLES ? raw : 'ground') as GoalStyle;
         p.goals++;
         p.styles[style]++;
         group[style]++;
@@ -381,22 +445,130 @@ export const getGoalProfiles = cache(async (): Promise<GoalProfile[]> => {
                 const c = t.slice(7) as keyof GoalProfile['clutch'];
                 if (c in p.clutch) p.clutch[c]++;
             }
-        p.list.push({ gameId: g.gameId, time: g.time, style, speed: g.value, tags: g.tags, net: netSpot(g.ballX, g.ballZ, g.team) });
+        for (const d of Object.keys(FINISH) as FinishDim[]) {
+            const v = tagValue(g.tags, d);
+            if (!v) continue;
+            const mine = p.finish[d] as Record<string, number>;
+            const all = groupFinish[d] as Record<string, number>;
+            mine[v] = (mine[v] ?? 0) + 1;
+            all[v] = (all[v] ?? 0) + 1;
+        }
+        const shot = (g.data as { shot?: GoalShot | null } | null)?.shot ?? null;
+        if (shot) {
+            p.tracked++;
+            const list = speeds.get(pid) ?? [];
+            list.push(shot.speedOut);
+            speeds.set(pid, list);
+        }
+        const touch = tagValue(g.tags, 'touch');
+        if (touch) p.strike.touchKnown++;
+        if (touch === 'first') p.strike.firstTime++;
+        if (g.tags.includes('tech:flip')) p.strike.flip++;
+        const victims: GoalProfile['list'][number]['victims'] = [];
+        for (const [v, id] of Object.entries(goalVictims(g.data)) as [VictimStyle, string | null][]) {
+            const who = id ? victimOf.get(id) : undefined;
+            if (who) receivedBy.set(`${who.playerId}:${v}`, (receivedBy.get(`${who.playerId}:${v}`) ?? 0) + 1);
+            const slot = p.victims[v];
+            if (!slot) continue;
+            slot.n++;
+            if (who) {
+                victims.push({ style: v, name: who.name });
+                const row = slot.on.find((o) => o.playerId === who.playerId);
+                if (row) row.n++;
+                else slot.on.push({ playerId: who.playerId, name: who.name, n: 1 });
+            }
+        }
+        p.list.push({
+            gameId: g.gameId,
+            time: g.time,
+            style,
+            speed: g.value,
+            strikeSpeed: shot?.speedOut ?? null,
+            tags: g.tags,
+            net: netSpot(g.ballX, g.ballZ, g.team),
+            victims
+        });
     }
     const total = Object.values(group).reduce((a, b) => a + b, 0) || 1;
+    const dimTotal = (c: Record<string, number>) => Object.values(c).reduce((a, b) => a + b, 0);
     for (const p of map.values()) {
         const ranked = (Object.entries(p.styles) as [GoalStyle, number][]).sort((a, b) => b[1] - a[1]);
         p.main = ranked[0]?.[1] ? ranked[0][0] : null;
         let best: GoalProfile['signature'] = null;
         for (const [style, count] of ranked) {
-            if (count < 2 || style === 'ground') continue;
+            if (count < 2 || style === 'ground' || style === 'placed') continue;
             const share = count / p.goals;
             const vsGroup = share / (group[style] / total);
             if (vsGroup > 1.2 && (!best || vsGroup > best.vsGroup)) best = { style, share, vsGroup };
         }
         p.signature = best;
+        const sp = speeds.get(p.playerId) ?? [];
+        if (sp.length) {
+            p.strike.avg = sp.reduce((a, b) => a + b, 0) / sp.length;
+            p.strike.max = Math.max(...sp);
+        }
+        const traits: FinishTrait[] = [];
+        for (const d of Object.keys(FINISH) as FinishDim[]) {
+            const mine = p.finish[d] as Record<string, number>;
+            const all = groupFinish[d] as Record<string, number>;
+            const n = dimTotal(mine);
+            const gn = dimTotal(all);
+            if (n < 3 || !gn) continue;
+            for (const [value, count] of Object.entries(mine)) {
+                if (count < 2) continue;
+                const share = count / n;
+                const vsGroup = share / ((all[value] ?? 0) / gn);
+                // A trait has to be both distinctive and a real habit (a third of their goals).
+                if (vsGroup >= 1.3 && share >= 0.33) traits.push({ dim: d, value, n: count, share, vsGroup });
+            }
+        }
+        p.traits = traits.sort((a, b) => b.vsGroup - a.vsGroup).slice(0, 3);
+        for (const v of VICTIM_STYLES) {
+            p.victims[v].on.sort((a, b) => b.n - a.n);
+            p.received[v] = receivedBy.get(`${p.playerId}:${v}`) ?? 0;
+        }
     }
     return [...map.values()].sort((a, b) => b.goals - a.goals);
+});
+
+/** "On the receiving end": everyone who has been subbed, bounced over or poop-shotted, and by whom. */
+export interface StyleVictim {
+    playerId: string;
+    name: string;
+    img: string | null;
+    total: number;
+    by: Record<VictimStyle, { n: number; scorers: { playerId: string; name: string; n: number }[] }>;
+}
+
+export const getStyleVictims = cache(async (): Promise<StyleVictim[]> => {
+    const { goals, victimOf } = await loadGoals();
+    const map = new Map<string, StyleVictim>();
+    for (const g of goals) {
+        if (!g.player) continue;
+        for (const [v, id] of Object.entries(goalVictims(g.data)) as [VictimStyle, string | null][]) {
+            const who = id ? victimOf.get(id) : undefined;
+            if (!who || !VICTIM_STYLES.includes(v)) continue;
+            let row = map.get(who.playerId);
+            if (!row)
+                map.set(
+                    who.playerId,
+                    (row = {
+                        playerId: who.playerId,
+                        name: who.name,
+                        img: who.img,
+                        total: 0,
+                        by: Object.fromEntries(VICTIM_STYLES.map((s) => [s, { n: 0, scorers: [] }])) as unknown as StyleVictim['by']
+                    })
+                );
+            row.total++;
+            const slot = row.by[v];
+            slot.n++;
+            const s = slot.scorers.find((x) => x.playerId === g.player!.playerId);
+            if (s) s.n++;
+            else slot.scorers.push({ playerId: g.player.playerId, name: g.player.player.name, n: 1 });
+        }
+    }
+    return [...map.values()].sort((a, b) => b.total - a.total);
 });
 
 // ───────────────────────── duos & rivals ─────────────────────────
@@ -670,7 +842,8 @@ export async function getRatingBreakdown(teamSize?: number): Promise<RatingRow[]
             caughtAhead: true,
             concededLowBoost: true,
             whiffs: true,
-            game: { select: { duration: true } },
+            ratingParts: true,
+            game: { select: { duration: true, teamSize: true } },
             player: { select: { name: true, imageUrl: true } }
         }
     });

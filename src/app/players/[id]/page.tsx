@@ -31,15 +31,18 @@ import {
 import { getPlayerProfile, type PlayerProfile } from '@/lib/playerQueries';
 import {
     getGoalProfiles,
+    getStyleVictims,
     getPairings,
     getSeriesCareers,
     getSessions,
     type GoalProfile,
+    type StyleVictim,
     type Pairing,
     type SeriesCareer,
     type Session
 } from '@/lib/insights';
 import { GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
+import { groupFinishShare, type GroupFinish } from '@/components/player/GoalFinish';
 import {
     DefenseSection,
     DuosSection,
@@ -112,11 +115,12 @@ export default async function PlayerPage({
             </div>
         );
     }
-    const [goalProfiles, pairings, careers, sessions] = await Promise.all([
+    const [goalProfiles, pairings, careers, sessions, styleVictims] = await Promise.all([
         getGoalProfiles(),
         getPairings(),
         getSeriesCareers(),
-        getSessions()
+        getSessions(),
+        getStyleVictims()
     ]);
     // The group's share of each goal type, for comparing against.
     const groupShare = Object.fromEntries(
@@ -130,6 +134,8 @@ export default async function PlayerPage({
             p={data}
             goals={goalProfiles.find((g) => g.playerId === data.player.id)}
             groupShare={groupShare}
+            groupFinish={groupFinishShare(goalProfiles)}
+            received={styleVictims.find((v) => v.playerId === data.player.id)}
             pairings={pairings}
             career={careers.find((c) => c.playerId === data.player.id)}
             sessions={sessions}
@@ -141,6 +147,8 @@ function Profile({
     p,
     goals,
     groupShare,
+    groupFinish,
+    received,
     pairings,
     career,
     sessions
@@ -148,6 +156,8 @@ function Profile({
     p: PlayerProfile;
     goals: GoalProfile | undefined;
     groupShare: Record<GoalStyle, number>;
+    groupFinish: GroupFinish;
+    received: StyleVictim | undefined;
     pairings: { together: Pairing[]; against: Pairing[] };
     career: SeriesCareer | undefined;
     sessions: Session[];
@@ -306,7 +316,7 @@ function Profile({
                 </div>
             </section>
 
-            <ScoringSection p={p} profile={goals} groupShare={groupShare} />
+            <ScoringSection p={p} profile={goals} groupShare={groupShare} groupFinish={groupFinish} received={received} />
             <DefenseSection p={p} />
             <KickoffControlSection p={p} />
             <DuosSection p={p} pairings={pairings} />

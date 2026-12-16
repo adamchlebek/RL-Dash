@@ -150,4 +150,97 @@ export interface Analysis {
     };
     /** v2+: one entry per replay_meta player, team zero first. */
     players_meta?: PlayerMeta[];
+    /** v3+: frame track for the play-by-play rating (parser/src/plays.rs). */
+    track?: Track;
+    /** v3+: per-goal shot physics (parser/src/goals.rs). */
+    goal_detail?: GoalDetail[] | null;
+}
+
+/**
+ * v3+: ball, cars and threat sampled at `hz` (see parser/src/plays.rs).
+ * Flat arrays: `ball` has 6 numbers per sample, each player's `cars` 8, `threat` 2.
+ */
+export interface Track {
+    hz: number;
+    car_columns: string[];
+    ball_columns: string[];
+    t: number[];
+    /** Live-play spans [start, end] in replay seconds. */
+    live: [number, number][];
+    /** x, y, z, vx/10, vy/10, vz/10 per sample. */
+    ball: number[];
+    /** P(team scores within 5 s) ×1000 for team 0, team 1 per sample; −1 = unavailable. */
+    threat: number[];
+    players: {
+        player_id: RemoteId;
+        is_team_0: boolean;
+        name: string | null;
+        /** x, y, z, vx/10, vy/10, vz/10, boost 0–100, flags (1 present, 2 boosting, 4 on a surface, 8 dodging). */
+        cars: number[];
+    }[];
+}
+
+/** v3+: per-goal shot physics from parser/src/goals.rs, one per `core.goal_context` goal. */
+export interface GoalDetail {
+    goal_index: number;
+    missing?: boolean;
+    strike?: {
+        time: number;
+        frame: number | null;
+        touch_id: number | null;
+        /** Ball position at the scoring touch. */
+        ball: [number, number, number];
+        /** Ball speed just before / just after the strike (uu/s). */
+        speed_in: number;
+        speed_out: number;
+        /** Ball vertical speed just before the strike (− = dropping). */
+        vz_in: number;
+        /** Degrees between incoming and outgoing ball direction. */
+        turn: number;
+        /** Launch elevation of the shot in degrees (+ = rising). */
+        launch: number;
+        /** Seconds since the ball last bounced off the floor, if it did in the 0.7 s before. */
+        bounce_before: number | null;
+        car: [number, number, number] | null;
+        car_speed: number | null;
+        /** Ground distance from the strike to the goal centre. */
+        dist: number;
+    };
+    flight?: {
+        secs: number;
+        apex: number;
+        path: number;
+        ground_bounces: number;
+        first_bounce: number | null;
+        wall_bounces: number;
+        backboard: number;
+        ceiling: number;
+        post: boolean;
+        bar: boolean;
+        /** Fraction of the flight spent rolling on the floor. */
+        rolling: number;
+        /** Touches by anyone between the strike and the line. */
+        touches_after: { player: RemoteId; is_team_0: boolean; dt: number }[];
+    };
+    line?: {
+        time: number;
+        /** Where the ball centre crossed the goal line. */
+        pos: [number, number, number];
+        speed: number;
+        vz: number;
+        /** Horizontal entry angle (0 = straight in). */
+        angle: number;
+        crossed: boolean;
+    };
+    defenders?: {
+        player: RemoteId;
+        at_strike: [number, number, number];
+        at_line: [number, number, number] | null;
+        speed: number;
+        goal_dist: number;
+        in_goal: boolean;
+        in_lane: boolean;
+        goal_side: boolean;
+        closest: number | null;
+    }[];
 }

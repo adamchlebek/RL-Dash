@@ -4,7 +4,7 @@
  */
 import { prisma } from '../prisma';
 import { STATS } from '../statCatalog';
-import { GOAL_STYLES } from '../goalStyle';
+import { GOAL_STYLES, STYLE_ALIASES, type GoalStyle } from '../goalStyle';
 import { getSessions } from '../insights';
 import type { SearchDoc } from './fuzzy';
 
@@ -100,7 +100,7 @@ export async function buildSearchIndex(): Promise<SearchDoc[]> {
             kind: 'style',
             title: `${s.label} goals`,
             subtitle: s.info,
-            keywords: [s.label, key.replace(/_/g, ' '), 'goal type'],
+            keywords: [s.label, key.replace(/_/g, ' '), 'goal type', ...(STYLE_ALIASES[key as GoalStyle] ?? [])],
             href: '/#goal-styles'
         });
 

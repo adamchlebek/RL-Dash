@@ -23,7 +23,6 @@ import {
     FastForward,
     Flame,
     FlipVertical2,
-    Footprints,
     Fuel,
     Gauge,
     Ghost,
@@ -40,7 +39,6 @@ import {
     Orbit,
     Percent,
     Plane,
-    Rabbit,
     Radar,
     Repeat2,
     Rocket,
@@ -49,11 +47,11 @@ import {
     Send,
     Shield,
     ShieldAlert,
+    ShieldPlus,
     Siren,
     Skull,
     Snowflake,
     Sparkles,
-    Spline,
     Star,
     Swords,
     Target,
@@ -71,6 +69,8 @@ import { getLeaderData, safeTimeZone } from '@/lib/leaderQueries';
 import { getRecentGames } from '@/lib/queries';
 import { getGoalProfiles, getRatingBreakdown, getSeriesCareers, getSessions } from '@/lib/insights';
 import { RatingRanking } from '@/components/overview/RatingRanking';
+import { HallOfShame } from '@/components/overview/HallOfShame';
+import { getHallOfShame } from '@/lib/roast';
 import { getRatingCalibration } from '@/lib/ratingCalibration';
 import { RATING_INFO } from '@/lib/rating';
 import { miles } from '@/lib/format';
@@ -235,7 +235,7 @@ export default async function Home({
     const mode: Mode = MODES.some((m) => m.id === sp.mode) ? (sp.mode as Mode) : 'all';
     const tzParam = typeof sp.tz === 'string' ? sp.tz : null;
     const tz = safeTimeZone(tzParam ?? undefined);
-    const [o, recent, profiles, careers, sessions, social, insight, ratings, ratingCal] = await Promise.all([
+    const [o, recent, profiles, careers, sessions, social, insight, ratings, ratingCal, shame] = await Promise.all([
         getOverview(mode),
         getRecentGames(8),
         getGoalProfiles(),
@@ -244,7 +244,8 @@ export default async function Home({
         getLeaderData(mode, tz),
         getInsightSums(mode),
         getRatingBreakdown(mode === 'all' ? undefined : Number(mode)),
-        getRatingCalibration()
+        getRatingCalibration(),
+        getHallOfShame()
     ]);
     const latest = sessions[0];
     const P = o.players;
@@ -351,6 +352,7 @@ export default async function Home({
                     { id: 'teams', label: 'Teams' },
                     { id: 'goal-styles', label: 'Goal styles' },
                     { id: 'rivalries', label: 'Rivalries' },
+                    { id: 'hall-of-shame', label: 'Hall of shame' },
                     { id: 'weekdays', label: 'Days' },
                     { id: 'series', label: 'Series' },
                     { id: 'game-records', label: 'Game records' },
@@ -633,6 +635,24 @@ export default async function Home({
                                     {...rate((p) => p.saves / p.games, d2)}
                                 />
                                 <LeaderCard
+                                    label="Goals saved above expected"
+                                    icon={<ShieldPlus />}
+                                    tone="cyan"
+                                    {...lrate(
+                                        (p) => (p.x.s.xgFaced - p.x.s.goalsFaced) / p.games,
+                                        (v) => (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2)),
+                                        (p) => `${p.x.s.goalsFaced} let in from ${p.x.s.xgFaced.toFixed(1)} expected`
+                                    )}
+                                    info="How many goals a player stops beyond what an average defender would, per game. Every shot on their goal while they were defending has a chance of going in (xG); add those up and subtract the goals they actually let in. Above zero means they save more than the chances say they should."
+                                />
+                                <LeaderCard
+                                    label="Clutch saves per game"
+                                    icon={<ShieldAlert />}
+                                    tone="cyan"
+                                    {...lrate((p) => p.x.s.clutchSaves / p.games, d2, (p) => `${p.x.s.clutchSaves} total`)}
+                                    info="Saves on a shot that was at least 50% likely to go in, or any save in the last minute or overtime of a one-goal game."
+                                />
+                                <LeaderCard
                                     label="Shadow defense"
                                     icon={<ScanEye />}
                                     tone="blue"
@@ -781,13 +801,6 @@ export default async function Home({
                                     {...lrate((p) => share(p.s.timeSupersonic, p.s.trackedTime), pct1)}
                                     info="Share of live play at max (supersonic) speed."
                                 />
-                                <LeaderCard
-                                    label="Powerslides per game"
-                                    icon={<Spline />}
-                                    tone="blue"
-                                    {...lrate((p) => p.s.powerslides / p.games, d1)}
-                                    info="Handbrake slides, used to turn sharply."
-                                />
                             </LeaderGroup>
 
                             <LeaderGroup id="leaders-mechanics" title="Mechanics" sub="The fancy stuff">
@@ -846,20 +859,6 @@ export default async function Home({
                                     tone="yellow"
                                     {...lrate((p) => p.s.hardHits / p.games, d1)}
                                     info="Powerful touches that send the ball off at high speed."
-                                />
-                                <LeaderCard
-                                    label="Wavedashes per game"
-                                    icon={<Footprints />}
-                                    tone="blue"
-                                    {...rate((p) => p.wavedashes / p.games, d2)}
-                                    info="Landing with a dodge to gain speed: a dodge started within a few frames of the wheels touching down."
-                                />
-                                <LeaderCard
-                                    label="Speed flips per game"
-                                    icon={<Rabbit />}
-                                    tone="green"
-                                    {...lrate((p) => p.s.speedFlips / p.games, d2)}
-                                    info="Cancelled diagonal flips for the fastest possible acceleration, mostly on kickoffs."
                                 />
                             </LeaderGroup>
                         </div>
@@ -1071,6 +1070,17 @@ export default async function Home({
                                 </div>
                             )}
                         </div>
+                    </section>
+
+                    <section id="hall-of-shame" className="scroll-mt-28">
+                        <SectionTitle
+                            icon={<Skull />}
+                            tone="red"
+                            title="Hall of shame"
+                            sub="The moments everyone would rather forget · click any to relive it in 3D"
+                            info="Pulled from the replays frame by frame: open-net misses, whiffs that led straight to a goal against, own goals, and getting revenge on whoever demoed you."
+                        />
+                        <HallOfShame data={shame} />
                     </section>
 
                     <section id="weekdays" className="scroll-mt-28">

@@ -63,6 +63,8 @@ const LINE = {
     timeThirdMan: true,
     // insights (parser v1.1+)
     rating: true,
+    // play-by-play rating categories (parser v3+)
+    ratingParts: true,
     concededLastBack: true,
     caughtAhead: true,
     concededLowBoost: true,
@@ -822,7 +824,11 @@ const INSIGHT_SUMS = [
     'halfVolleys',
     'backboards',
     'mustyFlicks',
-    'firstManStints'
+    'firstManStints',
+    'clutchSaves',
+    'xgFaced',
+    'goalsFaced',
+    'savesXg'
 ] as const;
 export type InsightSumKey = (typeof INSIGHT_SUMS)[number];
 

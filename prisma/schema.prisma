@@ -233,8 +233,44 @@ model GamePlayer {
   firstManStints  Int   @default(0) @map("first_man_stints")
   longestFirstMan Float @default(0) @map("longest_first_man")
 
-  /// One-number performance rating; 1.00 = an average game in this group.
+  /// Match rating out of 10 (see src/lib/rating.ts).
   rating Float?
+  /// Play-by-play rating (v2): raw points per category, e.g. { "goal": 0.83, "turnover": -0.21 }.
+  ratingParts   Json?  @map("rating_parts")
+  /// Every moment that moved the rating: [{ t, k, d, why?, w?, v?, dur?, x?, y?, bx?, by? }] (raw points; w = GamePlayer id).
+  ratingMoments Json?  @map("rating_moments")
+  /// Total action value added by this player's touches (ΔP(score) − ΔP(concede)).
+  valueAdded    Float? @map("value_added")
+
+  // play-by-play (parser v3+)
+  /// Gave the ball away: the opponents secured the next possession off your touch.
+  turnovers         Int   @default(0)
+  turnoversOwnThird Int   @default(0) @map("turnovers_own_third")
+  possessionsWon    Int   @default(0) @map("possessions_won")
+  /// Seconds upfield and not getting back while the ball was in your defensive area.
+  outOfPlayTime     Float @default(0) @map("out_of_play_time")
+  doubleCommits     Int   @default(0) @map("double_commits")
+  /// Last defender stepped up, lost it, and the opponents got a chance.
+  overcommits       Int   @default(0)
+  errorsToShot      Int   @default(0) @map("errors_to_shot")
+  errorsToGoal      Int   @default(0) @map("errors_to_goal")
+  /// Seconds on (near) empty boost as last defender with the ball in your half.
+  emptyTankTime     Float @default(0) @map("empty_tank_time")
+
+  // saves & chances (parser v3+; xG from the threat model, see src/lib/rating/plays.ts)
+  /// Saves weighted by the post-shot xG they stopped.
+  savesXg       Float @default(0) @map("saves_xg")
+  /// Saves of shots with post-shot xG ≥ 0.5, or in the last minute / overtime of a one-goal game.
+  clutchSaves   Int   @default(0) @map("clutch_saves")
+  /// Opponent shots (incl. goals) taken while you were the defender nearest your goal.
+  shotsFaced    Int   @default(0) @map("shots_faced")
+  /// Their total post-shot xG; goals saved above expected = xgFaced − goalsFaced.
+  xgFaced       Float @default(0) @map("xg_faced")
+  goalsFaced    Int   @default(0) @map("goals_faced")
+  /// Clear chances (open net or ≥ 60% post-strike) that didn't go in and nobody touched again.
+  openNetMisses Int   @default(0) @map("open_net_misses")
+  /// Goals you put into your own net (your touch was last and the ball wasn't already going in).
+  ownGoals      Int   @default(0) @map("own_goals")
 
   /// Car & cosmetics, camera settings and ping from the replay (parser v2+).
   loadout Json?

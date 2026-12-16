@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { GoalProfile } from '@/lib/insights';
 import { GOAL_HALF_WIDTH, GOAL_HEIGHT } from '@/lib/insights';
-import { GOAL_STYLES } from '@/lib/goalStyle';
+import { FINISH, GOAL_STYLES, tagValue } from '@/lib/goalStyle';
 import { STYLE_COLOR } from '@/components/overview/GoalStyles';
 import { watchHref } from '@/components/viewer/links';
 import { mph } from '@/lib/format';
@@ -14,6 +14,21 @@ const COLS = ['Left', 'Middle', 'Right'] as const;
 const ROWS = ['Top', 'Middle', 'Low'] as const;
 
 type Goal = GoalProfile['list'][number];
+
+/** Hover text: style, strike and line speed, placement, and any defender it embarrassed. */
+function dotTitle(g: Goal): string {
+    const side = tagValue(g.tags, 'side');
+    const height = tagValue(g.tags, 'height');
+    const bits = [
+        GOAL_STYLES[g.style].label,
+        g.strikeSpeed != null ? `${mph(g.strikeSpeed).toFixed(0)} mph off the strike` : null,
+        g.speed != null ? `${mph(g.speed).toFixed(0)} mph at the line` : null,
+        height ? `${FINISH.height.values[height as keyof typeof FINISH.height.values]?.label ?? height}` : null,
+        side ? FINISH.side.values[side as keyof typeof FINISH.side.values]?.label ?? side : null,
+        ...g.victims.map((v) => `${GOAL_STYLES[v.style].label} on ${v.name}`)
+    ].filter(Boolean);
+    return `${bits.join(' · ')} · click to watch`;
+}
 
 const cellOf = (g: Goal) => {
     const n = g.net!;
@@ -43,6 +58,9 @@ export function GoalNet({ goals, gpByGame }: { goals: Goal[]; gpByGame: Map<stri
     const side = { left: grid.reduce((s, r) => s + r[0], 0), right: grid.reduce((s, r) => s + r[2], 0) };
     const high = grid[0].reduce((a, b) => a + b, 0);
     const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
+    // Near / far post is relative to the side they struck from, so it can't be read off the drawing.
+    const sides = placed.map((g) => tagValue(g.tags, 'side')).filter(Boolean);
+    const sidePct = (v: string) => (sides.length ? Math.round((sides.filter((x) => x === v).length / sides.length) * 100) : 0);
 
     return (
         <div className="flex flex-col gap-4">
@@ -52,6 +70,7 @@ export function GoalNet({ goals, gpByGame }: { goals: Goal[]; gpByGame: Map<stri
                     <span className="num text-fg-3"> ({pct(fav.n)}%)</span> ·{' '}
                     <span className="num text-fg-3">
                         {pct(side.left)}% left · {pct(side.right)}% right · {pct(high)}% top third
+                        {sides.length > 0 && ` · ${sidePct('near')}% near post · ${sidePct('far')}% far post`}
                     </span>
                 </p>
             )}
@@ -101,7 +120,7 @@ export function GoalNet({ goals, gpByGame }: { goals: Goal[]; gpByGame: Map<stri
                     const cy = H - g.net!.z;
                     return (
                         <Link key={i} href={watchHref(g.gameId, { t: g.time, player: gpByGame.get(g.gameId) })}>
-                            <title>{`${GOAL_STYLES[g.style].label}${g.speed ? ` · ${mph(g.speed).toFixed(0)} mph` : ''} · click to watch`}</title>
+                            <title>{dotTitle(g)}</title>
                             <circle
                                 cx={cx}
                                 cy={cy}
