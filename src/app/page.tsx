@@ -198,6 +198,7 @@ export default async function Home({
                     { id: 'teams', label: 'Teams' },
                     { id: 'game-records', label: 'Game records' },
                     { id: 'single-game-records', label: 'Single game' },
+                    { id: 'goal-records', label: 'Goals' },
                     { id: 'streaks-achievements', label: 'Streaks' },
                     { id: 'playstyle', label: 'Playstyle' },
                     { id: 'demo-rivalries', label: 'Rivalries' },
@@ -642,6 +643,80 @@ export default async function Home({
                                 icon={<ThumbsDown />}
                                 tone="red"
                                 record={o.lineRecords.lowScore}
+                            />
+                            <RecordCard
+                                label="Fewest touches in a game"
+                                icon={<Hand />}
+                                tone="red"
+                                record={o.lineRecords.lowTouches}
+                                info="The game where a player touched the ball the fewest times."
+                            />
+                            <RecordCard
+                                label="Lowest xG in a game"
+                                icon={<Target />}
+                                tone="red"
+                                record={o.lineRecords.lowXg}
+                                info="The game where a player created the least scoring threat: their summed chance of scoring from every touch. Only computed for 2v2."
+                            />
+                            <RecordCard
+                                label="Slowest average speed"
+                                icon={<Gauge />}
+                                tone="red"
+                                record={o.lineRecords.slowest}
+                                info="The lowest average car speed in one game, over live play only."
+                            />
+                            <RecordCard
+                                label="Most boost used in a game"
+                                icon={<Rocket />}
+                                tone="orange"
+                                record={o.lineRecords.boostUsed}
+                                info="Total boost burned in one game (100 = a full tank)."
+                            />
+                            <RecordCard
+                                label="Least boost used in a game"
+                                icon={<Rocket />}
+                                tone="cyan"
+                                record={o.lineRecords.lowBoostUsed}
+                                info="The fewest boost burned in one game (100 = a full tank)."
+                            />
+                        </div>
+                    </section>
+
+                    <section id="goal-records" className="scroll-mt-28">
+                        <SectionTitle
+                            icon={<Goal />}
+                            tone="orange"
+                            title="Goal records"
+                            sub="The fastest, softest and quickest goals"
+                        />
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                            <RecordCard
+                                label="Fastest goal"
+                                icon={<Zap />}
+                                tone="yellow"
+                                record={o.goalRecords.fastestShot}
+                                info="Highest ball speed as it crossed the goal line."
+                            />
+                            <RecordCard
+                                label="Slowest goal"
+                                icon={<Snowflake />}
+                                tone="cyan"
+                                record={o.goalRecords.slowestShot}
+                                info="Lowest ball speed as it crossed the goal line: the dribble-ins and trickles."
+                            />
+                            <RecordCard
+                                label="Quickest goal after kickoff"
+                                icon={<Timer />}
+                                tone="green"
+                                record={o.goalRecords.quickest}
+                                info="Shortest time from the first touch of a kickoff to the ball going in."
+                            />
+                            <RecordCard
+                                label="Longest wait for a goal"
+                                icon={<Clock />}
+                                tone="violet"
+                                record={o.goalRecords.longest}
+                                info="Longest stretch of play from a kickoff's first touch to the next goal."
                             />
                         </div>
                     </section>

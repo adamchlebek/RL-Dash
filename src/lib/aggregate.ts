@@ -42,6 +42,7 @@ const LINE = {
     avgBoost: true,
     bpm: true,
     boostStolen: true,
+    boostUsed: true,
     distance: true,
     trackedTime: true,
     timeSupersonic: true,
@@ -101,8 +102,15 @@ export interface StatRecord {
 }
 
 /** /games/:id/watch link — same helper the rest of the site uses. */
-export function watchLink(gameId: string, opts: { t?: number; player?: string; moments?: string } = {}): string {
-    return sharedWatchHref(gameId, { t: opts.t, player: opts.player, moments: opts.moments as MomentType | undefined });
+export function watchLink(
+    gameId: string,
+    opts: { t?: number; player?: string; moments?: string } = {}
+): string {
+    return sharedWatchHref(gameId, {
+        t: opts.t,
+        player: opts.player,
+        moments: opts.moments as MomentType | undefined
+    });
 }
 
 export interface PlayerAgg {
@@ -206,7 +214,24 @@ const emptyPlayer = (id: string, name: string, img: string | null): PlayerAgg =>
     boostTime: 0,
     bpmTime: 0,
     stolen: 0,
-    t: { supersonic: 0, ground: 0, lowAir: 0, highAir: 0, b0: 0, b25: 0, b50: 0, b75: 0, def: 0, mid: 0, off: 0, behind: 0, ahead: 0, first: 0, second: 0, third: 0 },
+    t: {
+        supersonic: 0,
+        ground: 0,
+        lowAir: 0,
+        highAir: 0,
+        b0: 0,
+        b25: 0,
+        b50: 0,
+        b75: 0,
+        def: 0,
+        mid: 0,
+        off: 0,
+        behind: 0,
+        ahead: 0,
+        first: 0,
+        second: 0,
+        third: 0
+    },
     streak: 0,
     bestWinStreak: 0,
     worstLossStreak: 0,
@@ -319,10 +344,17 @@ export async function getOverview(mode: Mode = 'all') {
     const teams = new Map<string, TeamAgg & { size: number }>();
     for (const ls of games.values()) {
         for (const side of [0, 1]) {
-            const members = ls.filter((l) => l.team === side).sort((a, b) => a.playerId.localeCompare(b.playerId));
+            const members = ls
+                .filter((l) => l.team === side)
+                .sort((a, b) => a.playerId.localeCompare(b.playerId));
             if (members.length < 2) continue;
             const key = members.map((m) => m.playerId).join('|');
-            const t = teams.get(key) ?? { players: members.map(who), games: 0, wins: 0, size: members.length };
+            const t = teams.get(key) ?? {
+                players: members.map(who),
+                games: 0,
+                wins: 0,
+                size: members.length
+            };
             t.games++;
             if (members[0].won) t.wins++;
             teams.set(key, t);
@@ -334,7 +366,12 @@ export async function getOverview(mode: Mode = 'all') {
         const eligible = list.filter((t) => t.games >= minGames);
         const rate = (t: TeamAgg) => t.wins / t.games;
         const sorted = [...eligible].sort((a, b) => rate(b) - rate(a) || b.games - a.games);
-        return { best: sorted[0] ?? null, worst: sorted.length > 1 ? sorted.at(-1)! : null, minGames, all: sorted };
+        return {
+            best: sorted[0] ?? null,
+            worst: sorted.length > 1 ? sorted.at(-1)! : null,
+            minGames,
+            all: sorted
+        };
     };
 
     // Single-line records.
@@ -366,7 +403,10 @@ export async function getOverview(mode: Mode = 'all') {
     };
 
     // Whole-game records.
-    const gameRecord = (pick: (ls: Line[]) => number, fmt: (v: number) => string): StatRecord | null => {
+    const gameRecord = (
+        pick: (ls: Line[]) => number,
+        fmt: (v: number) => string
+    ): StatRecord | null => {
         let bestId: string | null = null;
         let bestV = -Infinity;
         for (const [id, ls] of games) {
@@ -378,19 +418,31 @@ export async function getOverview(mode: Mode = 'all') {
         }
         if (!bestId || bestV <= 0) return null;
         const r = ref(bestId);
-        return { value: bestV, display: fmt(bestV), who: [...r.blue, ...r.orange], game: r, watch: watchLink(bestId) };
+        return {
+            value: bestV,
+            display: fmt(bestV),
+            who: [...r.blue, ...r.orange],
+            game: r,
+            watch: watchLink(bestId)
+        };
     };
     const sum = (ls: Line[], k: keyof Line) => ls.reduce((s, l) => s + (Number(l[k]) || 0), 0);
     const int = (v: number) => Math.round(v).toLocaleString();
-    const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    const clock = (s: number) =>
+        `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
     const playerList = [...players.values()];
-    const best = <T,>(list: T[], v: (x: T) => number) => [...list].sort((a, b) => v(b) - v(a))[0];
+    const best = <T>(list: T[], v: (x: T) => number) => [...list].sort((a, b) => v(b) - v(a))[0];
     const streakRecord = (key: 'bestWinStreak' | 'worstLossStreak'): StatRecord | null => {
-        const p = key === 'bestWinStreak' ? best(playerList, (x) => x.bestWinStreak) : best(playerList, (x) => -x.worstLossStreak);
+        const p =
+            key === 'bestWinStreak'
+                ? best(playerList, (x) => x.bestWinStreak)
+                : best(playerList, (x) => -x.worstLossStreak);
         if (!p) return null;
         const v = Math.abs(p[key]);
-        return v ? { value: v, display: `${v} games`, who: [{ id: p.id, name: p.name, img: p.img }] } : null;
+        return v
+            ? { value: v, display: `${v} games`, who: [{ id: p.id, name: p.name, img: p.img }] }
+            : null;
     };
 
     // Who demos whom.
@@ -425,12 +477,119 @@ export async function getOverview(mode: Mode = 'all') {
         demos: lineRecord((l) => l.demos, int, false, 'demo'),
         touches: lineRecord((l) => l.touches, int, false, 'touch-hard'),
         passes: lineRecord((l) => l.passes, int),
-        xg: lineRecord((l) => l.xg, (v) => v.toFixed(2), false, 'shot'),
-        hardestHit: lineRecord((l) => l.maxHitSpeed, (v) => `${kph(v).toFixed(0)} km/h`),
-        fastest: lineRecord((l) => l.avgSpeed, (v) => `${kph(v).toFixed(0)} km/h`),
+        xg: lineRecord(
+            (l) => l.xg,
+            (v) => v.toFixed(2),
+            false,
+            'shot'
+        ),
+        hardestHit: lineRecord(
+            (l) => l.maxHitSpeed,
+            (v) => `${kph(v).toFixed(0)} km/h`
+        ),
+        fastest: lineRecord(
+            (l) => l.avgSpeed,
+            (v) => `${kph(v).toFixed(0)} km/h`
+        ),
         stolen: lineRecord((l) => l.boostStolen, int),
-        fifties: lineRecord((l) => l.fiftyWins, int)
+        fifties: lineRecord((l) => l.fiftyWins, int),
+        lowTouches: lineRecord((l) => l.touches, int, true, 'touch-hard'),
+        lowXg: lineRecord(
+            (l) => l.xg,
+            (v) => v.toFixed(2),
+            true,
+            'shot'
+        ),
+        slowest: lineRecord(
+            (l) => (l.avgSpeed > 0 ? l.avgSpeed : null),
+            (v) => `${kph(v).toFixed(0)} km/h`,
+            true
+        ),
+        boostUsed: lineRecord((l) => l.boostUsed, int),
+        lowBoostUsed: lineRecord((l) => (l.trackedTime > 0 ? l.boostUsed : null), int, true)
     };
+
+    // Goals: hardest/softest by ball speed, and quickest after a kickoff
+    // (from the first touch of that kickoff to the ball crossing the line).
+    const goalRecords = await (async () => {
+        const evs = await prisma.gameEvent.findMany({
+            where: {
+                type: { in: ['goal', 'kickoff', 'touch'] },
+                gameId: { in: [...games.keys()] }
+            },
+            select: { type: true, time: true, value: true, gameId: true, playerId: true },
+            orderBy: [{ gameId: 'asc' }, { time: 'asc' }]
+        });
+        const lineById = new Map(lines.map((l) => [l.id, l]));
+        type Goal = { line: Line; time: number; speed: number | null; sinceKickoff: number | null };
+        const goals: Goal[] = [];
+        let gameId = '';
+        let kickoffTouch: number | null = null;
+        let awaitingTouch = false;
+        for (const e of evs) {
+            if (e.gameId !== gameId) {
+                gameId = e.gameId;
+                kickoffTouch = null;
+                awaitingTouch = true;
+            }
+            if (e.type === 'kickoff') awaitingTouch = true;
+            else if (e.type === 'touch' && awaitingTouch) {
+                kickoffTouch = e.time;
+                awaitingTouch = false;
+            } else if (e.type === 'goal') {
+                const line = e.playerId ? lineById.get(e.playerId) : undefined;
+                if (line)
+                    goals.push({
+                        line,
+                        time: e.time,
+                        speed: e.value,
+                        sinceKickoff: kickoffTouch != null ? e.time - kickoffTouch : null
+                    });
+                awaitingTouch = true;
+            }
+        }
+        const pick = (
+            v: (g: Goal) => number | null,
+            fmt: (x: number) => string,
+            lowest = false
+        ): StatRecord | null => {
+            let best: Goal | null = null;
+            let bv = lowest ? Infinity : -Infinity;
+            for (const g of goals) {
+                const x = v(g);
+                if (x == null || !Number.isFinite(x)) continue;
+                if (lowest ? x < bv : x > bv) {
+                    best = g;
+                    bv = x;
+                }
+            }
+            if (!best) return null;
+            return {
+                value: bv,
+                display: fmt(bv),
+                who: [who(best.line)],
+                game: ref(best.line.gameId),
+                watch: watchLink(best.line.gameId, { t: best.time, player: best.line.id })
+            };
+        };
+        const secs = (x: number) => `${x.toFixed(1)}s`;
+        return {
+            fastestShot: pick(
+                (g) => g.speed,
+                (x) => `${kph(x).toFixed(0)} km/h`
+            ),
+            slowestShot: pick(
+                (g) => g.speed,
+                (x) => `${kph(x).toFixed(0)} km/h`,
+                true
+            ),
+            quickest: pick((g) => g.sinceKickoff, secs, true),
+            longest: pick(
+                (g) => g.sinceKickoff,
+                (x) => clock(x)
+            )
+        };
+    })();
 
     // Hardest hit: jump straight to that touch.
     const hardest = lineRecords.hardestHit;
@@ -440,7 +599,11 @@ export async function getOverview(mode: Mode = 'all') {
             orderBy: { value: 'desc' },
             select: { time: true }
         });
-        if (touch) hardest.watch = watchLink(hardest.game.gameId, { t: touch.time, player: hardest.lineId });
+        if (touch)
+            hardest.watch = watchLink(hardest.game.gameId, {
+                t: touch.time,
+                player: hardest.lineId
+            });
     }
 
     return {
@@ -449,9 +612,15 @@ export async function getOverview(mode: Mode = 'all') {
         players: playerList,
         teams: { duo: rankTeams(2), trio: rankTeams(3) },
         gameRecords: {
-            biggestWin: gameRecord((ls) => Math.abs(ls[0].game.blueScore - ls[0].game.orangeScore), (v) => `+${v}`),
+            biggestWin: gameRecord(
+                (ls) => Math.abs(ls[0].game.blueScore - ls[0].game.orangeScore),
+                (v) => `+${v}`
+            ),
             longest: gameRecord((ls) => ls[0].game.duration, clock),
-            highestScoring: gameRecord((ls) => ls[0].game.blueScore + ls[0].game.orangeScore, (v) => `${v} goals`),
+            highestScoring: gameRecord(
+                (ls) => ls[0].game.blueScore + ls[0].game.orangeScore,
+                (v) => `${v} goals`
+            ),
             mostShots: gameRecord((ls) => sum(ls, 'shots'), int),
             mostSaves: gameRecord((ls) => sum(ls, 'saves'), int),
             mostDemos: gameRecord((ls) => sum(ls, 'demos'), int),
@@ -459,17 +628,28 @@ export async function getOverview(mode: Mode = 'all') {
             mostPasses: gameRecord((ls) => sum(ls, 'passes'), int)
         },
         lineRecords,
+        goalRecords,
         achievements: {
             winStreak: streakRecord('bestWinStreak'),
             lossStreak: streakRecord('worstLossStreak'),
             mostMvps: (() => {
                 const p = best(playerList, (x) => x.mvps);
-                return p?.mvps ? { value: p.mvps, display: `${p.mvps} MVPs`, who: [{ id: p.id, name: p.name, img: p.img }] } : null;
+                return p?.mvps
+                    ? {
+                          value: p.mvps,
+                          display: `${p.mvps} MVPs`,
+                          who: [{ id: p.id, name: p.name, img: p.img }]
+                      }
+                    : null;
             })(),
             mostDemoed: (() => {
                 const p = best(playerList, (x) => x.demosTaken);
                 return p?.demosTaken
-                    ? { value: p.demosTaken, display: `${p.demosTaken} times`, who: [{ id: p.id, name: p.name, img: p.img }] }
+                    ? {
+                          value: p.demosTaken,
+                          display: `${p.demosTaken} times`,
+                          who: [{ id: p.id, name: p.name, img: p.img }]
+                      }
                     : null;
             })()
         } as { [k: string]: StatRecord | null },
