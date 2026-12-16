@@ -8,31 +8,18 @@ import {
     Minimize2,
     Pause,
     Play,
+    RotateCcw,
     SkipBack,
     SkipForward
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fmtClock } from '@/lib/format';
-import type { MomentType } from './links';
+import { TYPE_LABEL } from './labels';
 import type { Moment } from './types';
 
 export const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4];
 
-export const TYPE_LABEL: Record<MomentType, { one: string; many: string }> = {
-    goal: { one: 'Goal', many: 'Goals' },
-    save: { one: 'Save', many: 'Saves' },
-    demo: { one: 'Demo', many: 'Demos' },
-    'touch-hard': { one: 'Hard hit', many: 'Hardest hits' },
-    flick: { one: 'Flick', many: 'Flicks' },
-    flip_reset: { one: 'Flip reset', many: 'Flip resets' },
-    air_dribble: { one: 'Air dribble', many: 'Air dribbles' },
-    one_timer: { one: 'One-timer', many: 'One-timers' },
-    wall_shot: { one: 'Wall shot', many: 'Wall shots' },
-    shot: { one: 'Shot', many: 'Shots' },
-    pass: { one: 'Pass', many: 'Passes' },
-    fifty: { one: '50/50', many: '50/50s' },
-    assist: { one: 'Assist', many: 'Assists' }
-};
+export { TYPE_LABEL };
 
 export type Marker = { m: Moment; at: number };
 
@@ -54,7 +41,9 @@ export function Controls({
     onFullscreen,
     onPrevGoal,
     onNextGoal,
-    onShare
+    onShare,
+    range = null,
+    onRestart
 }: {
     disabled: boolean;
     playing: boolean;
@@ -74,17 +63,27 @@ export function Controls({
     onPrevGoal: () => void;
     onNextGoal: () => void;
     onShare: () => void;
+    /**
+     * Trim the timeline to [start, end] (replay seconds): the modal's clip. The
+     * scrubber, markers and clock then cover just that window.
+     */
+    range?: [number, number] | null;
+    /** Back to the start of the trimmed window (shown with `range`). */
+    onRestart?: () => void;
 }): React.ReactElement {
     const barRef = useRef<HTMLDivElement>(null);
     const [hover, setHover] = useState<number | null>(null);
     const [tip, setTip] = useState<Marker | null>(null);
+    const lo = range ? range[0] : 0;
+    const span = range ? range[1] - range[0] : duration;
     const pct = (t: number) =>
-        `${duration > 0 ? Math.max(0, Math.min(100, (t / duration) * 100)) : 0}%`;
+        `${span > 0 ? Math.max(0, Math.min(100, ((t - lo) / span) * 100)) : 0}%`;
 
     const timeAt = (clientX: number) => {
         const r = barRef.current!.getBoundingClientRect();
-        return Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * duration;
+        return lo + Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * span;
     };
+    const shown = range ? markers.filter((mk) => mk.at >= lo && mk.at <= lo + span) : markers;
 
     return (
         <div
@@ -122,7 +121,7 @@ export function Controls({
                         style={{ width: pct(time) }}
                     />
                 </div>
-                {clip && (
+                {clip && !range && (
                     <div
                         className="border-signal/60 bg-signal/20 pointer-events-none absolute top-1/2 h-[12px] -translate-y-1/2 rounded-[2px] border"
                         style={{
@@ -131,7 +130,7 @@ export function Controls({
                         }}
                     />
                 )}
-                {markers.map((mk) => {
+                {shown.map((mk) => {
                     const { m, at } = mk;
                     const color = m.team === 1 ? 'bg-orange' : 'bg-blue';
                     return (
@@ -197,9 +196,11 @@ export function Controls({
             </div>
 
             <div className="flex items-center gap-1 px-2 pb-2">
-                <IconBtn label="Previous goal (p)" onClick={onPrevGoal}>
-                    <SkipBack className="h-3.5 w-3.5" fill="currentColor" />
-                </IconBtn>
+                {!range && (
+                    <IconBtn label="Previous goal (p)" onClick={onPrevGoal}>
+                        <SkipBack className="h-3.5 w-3.5" fill="currentColor" />
+                    </IconBtn>
+                )}
                 <button
                     onClick={onToggle}
                     aria-label={playing ? 'Pause (space)' : 'Play (space)'}
@@ -212,12 +213,21 @@ export function Controls({
                         <Play className="h-4 w-4" fill="currentColor" />
                     )}
                 </button>
-                <IconBtn label="Next goal (n)" onClick={onNextGoal}>
-                    <SkipForward className="h-3.5 w-3.5" fill="currentColor" />
-                </IconBtn>
+                {range ? (
+                    onRestart && (
+                        <IconBtn label="Replay the clip (r)" onClick={onRestart}>
+                            <RotateCcw className="h-3.5 w-3.5" />
+                        </IconBtn>
+                    )
+                ) : (
+                    <IconBtn label="Next goal (n)" onClick={onNextGoal}>
+                        <SkipForward className="h-3.5 w-3.5" fill="currentColor" />
+                    </IconBtn>
+                )}
 
                 <span className="num text-fg-2 ml-1 shrink-0 font-mono text-[12px]">
-                    {fmtClock(time)} <span className="text-fg-4">/ {fmtClock(duration)}</span>
+                    {fmtClock(Math.max(0, time - lo))}{' '}
+                    <span className="text-fg-4">/ {fmtClock(span)}</span>
                 </span>
 
                 <div className="ml-auto flex shrink-0 items-center gap-0.5">

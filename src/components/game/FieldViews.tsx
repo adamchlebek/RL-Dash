@@ -376,7 +376,8 @@ export function ShotMap({
                 {shots.map((e) => {
                     if (e.x == null || e.y == null) return null;
                     return (
-                        <a
+                        <Link
+                            prefetch={false}
                             key={e.id}
                             href={watchHref(gameId, {
                                 t: e.time,
@@ -386,7 +387,7 @@ export function ShotMap({
                         >
                             <title>{`${e.type === 'goal' ? 'Goal' : e.type === 'save' ? 'Save' : 'Shot'} · click to watch in 3D`}</title>
                             <ShotMark e={e} />
-                        </a>
+                        </Link>
                     );
                 })}
             </Pitch>

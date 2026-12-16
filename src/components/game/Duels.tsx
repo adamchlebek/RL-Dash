@@ -132,10 +132,10 @@ export function Fifties({ game, names }: { game: GameDetail; names: Names }): Re
                     if (f.x == null || f.y == null) return null;
                     const s = toScreen(f.x, f.y);
                     return (
-                        <a key={f.id} href={watchHref(game.id, { t: f.time })} className="cursor-pointer hover:opacity-70">
+                        <Link prefetch={false} key={f.id} href={watchHref(game.id, { t: f.time })} className="cursor-pointer hover:opacity-70">
                             <title>{`${f.team === 0 ? 'Blue' : f.team === 1 ? 'Orange' : 'Nobody'} won · ${names.get(f.playerId ?? '')?.name ?? '?'} vs ${names.get(f.targetId ?? '')?.name ?? '?'} · click to watch`}</title>
                             <circle cx={s.sx} cy={s.sy} r={170} fill={teamColor(f.team)} opacity={f.team == null ? 0.5 : 0.9} stroke="var(--ink-0)" strokeWidth={30} />
-                        </a>
+                        </Link>
                     );
                 })}
             </Pitch>
@@ -199,12 +199,12 @@ export function Demos({ game, clock, names }: { game: GameDetail; clock: MatchCl
                     if (d.x == null || d.y == null) return null;
                     const s = toScreen(d.x, d.y);
                     return (
-                        <a key={d.id} href={watchHref(game.id, { t: d.time, player: d.playerId })} className="cursor-pointer hover:opacity-70">
+                        <Link prefetch={false} key={d.id} href={watchHref(game.id, { t: d.time, player: d.playerId })} className="cursor-pointer hover:opacity-70">
                             <circle cx={s.sx} cy={s.sy} r={230} fill={teamColor(d.team)} stroke="var(--ink-0)" strokeWidth={36} />
                             <text x={s.sx} y={s.sy + 95} textAnchor="middle" fontSize={270} fontWeight={700} fill="#fff">
                                 {i + 1}
                             </text>
-                        </a>
+                        </Link>
                     );
                 })}
             </Pitch>

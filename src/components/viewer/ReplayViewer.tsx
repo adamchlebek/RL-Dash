@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
+import { linkedMoment, momentLabel as label } from './labels';
 import type { PlaybackFrame, ReplayPlayer } from '@rlrml/player';
 import { cn } from '@/lib/utils';
 import { fmtClock } from '@/lib/format';
@@ -80,8 +81,6 @@ function subline(m: Moment): string | null {
     return null;
 }
 
-const label = (m: Moment) =>
-    `${m.type === 'assist' ? (m.other ?? m.actor) : m.actor} · ${TYPE_LABEL[m.type].one.toLowerCase()}`;
 const norm = (s: string) => s.trim().toLowerCase();
 
 function readPref<T extends string>(key: string, ok: readonly T[]): T | null {
@@ -120,7 +119,8 @@ export function ReplayViewer({
     moments,
     touches,
     info,
-    initial
+    initial,
+    variant = 'page'
 }: {
     gameId: string;
     hasReplay: boolean;
@@ -130,7 +130,13 @@ export function ReplayViewer({
     touches: [number, number][];
     info: GameInfo;
     initial: WatchInitial;
+    /**
+     * page: the full viewer with its sidebar. modal: just the picture, a
+     * timeline trimmed to the clip, and a light camera bar (the in-app modal).
+     */
+    variant?: 'page' | 'modal';
 }): React.ReactElement {
+    const modal = variant === 'modal';
     const frameRef = useRef<HTMLDivElement>(null);
     const stageRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLDivElement>(null);
@@ -169,13 +175,7 @@ export function ReplayViewer({
     const [clip, setClipState] = useState<[number, number] | null>(initial.clip);
     const [focus, setFocus] = useState<Focus | null>(() => {
         if (initial.t == null) return null;
-        const near = moments
-            .filter(
-                (m) =>
-                    Math.abs(m.time - initial.t!) < 0.75 &&
-                    (!initial.player || m.player === initial.player || m.target === initial.player)
-            )
-            .sort((x, y) => Math.abs(x.time - initial.t!) - Math.abs(y.time - initial.t!))[0];
+        const near = linkedMoment(moments, initial.t, initial.player);
         return { time: initial.t, label: near ? label(near) : 'Linked moment' };
     });
     const [chapter, setChapter] = useState(-1);
@@ -331,7 +331,10 @@ export function ReplayViewer({
                     const trail = itemColor({ name: r.trail, paint: r.trailPaint });
                     const team = p.isTeamZero ? 0 : 1;
                     const fallback = team === 0 ? 0x48a4ff : 0xff8a2a;
-                    colors.set(p.name, { boost: boost ?? trail ?? fallback, trail: trail ?? boost ?? fallback });
+                    colors.set(p.name, {
+                        boost: boost ?? trail ?? fallback,
+                        trail: trail ?? boost ?? fallback
+                    });
                 }
                 const effects = createEffectsPlugin({
                     demos,
@@ -466,7 +469,24 @@ export function ReplayViewer({
             cancelAnimationFrame(raf);
             unsubscribe?.();
             disposeLook?.();
+            const canvas = player ? container.querySelector('canvas') : null;
+            const scene = (player as unknown as { sceneManager?: { renderer: unknown } } | null)
+                ?.sceneManager;
             player?.destroy();
+            // A skybox still downloading when the viewer closes lands on the disposed (nulled)
+            // renderer and throws (library bug); give it something harmless to write to.
+            if (scene && scene.renderer == null) scene.renderer = {};
+            // renderer.dispose() frees buffers but leaves the WebGL context for GC; browsers cap
+            // live contexts (~16), so release it now. Opening many moments in a row stays clean.
+            const gl = canvas?.getContext('webgl2') ?? canvas?.getContext('webgl');
+            gl?.getExtension('WEBGL_lose_context')?.loseContext();
+            if (process.env.NODE_ENV !== 'production') {
+                const w = window as unknown as { __rlv?: unknown; __rlvReady?: boolean };
+                if ((w.__rlv as { player?: unknown } | undefined)?.player === player) {
+                    delete w.__rlv;
+                    w.__rlvReady = false;
+                }
+            }
             playerRef.current = null;
             directorRef.current = null;
             effectsRef.current = null;
@@ -540,14 +560,33 @@ export function ReplayViewer({
         };
     }, [touches, players, tracks]);
 
-    const seek = useCallback((t: number) => {
-        const p = playerRef.current;
-        if (!p) return;
-        const clamped = Math.max(0, Math.min(p.duration, t));
-        p.seek(clamped);
-        setTime(clamped);
-        setGoalBanner(null);
-    }, []);
+    const seek = useCallback(
+        (t: number) => {
+            const p = playerRef.current;
+            if (!p) return;
+            let lo = 0;
+            let hi = p.duration;
+            // The modal's timeline is the clip, so keys and the scrubber stay inside it.
+            const c = clipRef.current;
+            if (modal && c) {
+                lo = Math.max(lo, c[0] + offsetRef.current);
+                hi = Math.min(hi, c[1] + offsetRef.current);
+            }
+            const clamped = Math.max(lo, Math.min(hi, t));
+            p.seek(clamped);
+            setTime(clamped);
+            setGoalBanner(null);
+        },
+        [modal]
+    );
+
+    /** Back to the start of the clip and play. */
+    const restart = useCallback(() => {
+        const c = clipRef.current;
+        if (!c) return;
+        seek(toReplay(c[0]));
+        playerRef.current?.play();
+    }, [seek, toReplay]);
 
     /** Jump to a moment: a few seconds of build-up, mark it, and keep looping if a clip is on. */
     const jump = useCallback(
@@ -755,8 +794,14 @@ export function ReplayViewer({
                 case 'b':
                     if (target) applyCam(cam === 'ball' ? 'car' : 'ball', target);
                     break;
+                case 'r':
+                    if (!clipRef.current) return;
+                    restart();
+                    break;
                 case 'n':
                 case 'p': {
+                    // A trimmed clip has nowhere to step to.
+                    if (modal && clipRef.current) return;
                     const dir = key === 'n' ? 1 : -1;
                     if (chapters.length)
                         goChapter(
@@ -766,6 +811,7 @@ export function ReplayViewer({
                     break;
                 }
                 case 'l':
+                    if (modal) return;
                     toggleLoop();
                     break;
                 case 'f':
@@ -805,6 +851,8 @@ export function ReplayViewer({
         toggleLoop,
         goChapter,
         stepGoal,
+        restart,
+        modal,
         tracks,
         target,
         chapters,
@@ -825,6 +873,214 @@ export function ReplayViewer({
     const followedTrack = tracks.find((t) => t.id === target) ?? null;
     const followedRoster = followedTrack ? rosterByName.get(norm(followedTrack.name)) : undefined;
 
+    // In the modal the timeline is just the clip.
+    const range: [number, number] | null =
+        modal && clip && duration > 0
+            ? [Math.max(0, toReplay(clip[0])), Math.min(duration, toReplay(clip[1]))]
+            : null;
+    const onMarker = range
+        ? (m: Moment) => {
+              seek(toReplay(m.time) - 2);
+              playerRef.current?.play();
+          }
+        : jump;
+
+    const stageEl = (
+        <div
+            ref={stageRef}
+            className={cn(
+                'bg-ink-0 relative',
+                fullscreen || modal
+                    ? 'min-h-0 flex-1'
+                    : 'aspect-video max-h-[calc(100vh-15rem)] w-full'
+            )}
+            onPointerDown={(e) =>
+                (press.current = { x: e.clientX, y: e.clientY, t: performance.now() })
+            }
+            onPointerUp={(e) => {
+                const s = press.current;
+                press.current = null;
+                if (!s || !ready) return;
+                if (
+                    Math.hypot(e.clientX - s.x, e.clientY - s.y) < 6 &&
+                    performance.now() - s.t < 300
+                )
+                    playerRef.current?.togglePlayback();
+            }}
+        >
+            <div
+                ref={canvasRef}
+                className="absolute inset-0 [&_canvas]:block [&_canvas]:outline-none"
+            />
+
+            {ready && hudOn && (
+                <Hud
+                    store={store}
+                    tracks={tracks}
+                    score={score}
+                    clock={clock}
+                    followed={followed}
+                    showNameplates={plates}
+                    lastTouch={lastTouch}
+                    goal={goalBanner}
+                    compact={compact}
+                />
+            )}
+
+            {ready && !playing && (
+                <div className="pointer-events-none absolute bottom-3 left-3 rounded-[3px] bg-black/55 px-2 py-0.5 text-[11px] font-semibold tracking-[0.18em] text-white/80">
+                    PAUSED
+                </div>
+            )}
+
+            {!ready && !error && (
+                <div className="bg-ink-0 absolute inset-0 flex items-center justify-center">
+                    <div className="flex w-64 flex-col gap-2.5">
+                        {modal && focus && (
+                            <span className="text-fg mb-1 truncate text-center text-[15px] font-medium">
+                                {focus.label}
+                            </span>
+                        )}
+                        <div className="flex items-baseline justify-between">
+                            <span className="text-fg-2 text-[13px]">{stage.label}</span>
+                            <span className="num text-fg-3 font-mono text-[11px]">
+                                {Math.round(overall * 100)}%
+                            </span>
+                        </div>
+                        <div className="bg-ink-3 h-[3px] overflow-hidden rounded-full">
+                            <div
+                                className="bg-signal h-full transition-[width] duration-200"
+                                style={{ width: `${overall * 100}%` }}
+                            />
+                        </div>
+                        <span className="label h-4">{progress.detail ?? ''}</span>
+                    </div>
+                </div>
+            )}
+
+            {error && (
+                <div className="bg-ink-0 absolute inset-0 flex items-center justify-center px-6">
+                    <p className="text-fg-2 max-w-sm text-center">{error}</p>
+                </div>
+            )}
+        </div>
+    );
+
+    const controls = (
+        <Controls
+            disabled={!ready}
+            playing={playing}
+            time={time}
+            duration={duration}
+            speed={speed}
+            markers={markers}
+            onMarker={onMarker}
+            focus={focus ? toReplay(focus.time) : null}
+            clip={clip ? [toReplay(clip[0]), toReplay(clip[1])] : null}
+            fullscreen={fullscreen}
+            copied={copied}
+            onToggle={() => playerRef.current?.togglePlayback()}
+            onSeek={seek}
+            onSpeed={(s) => playerRef.current?.setPlaybackRate(s)}
+            onFullscreen={toggleFullscreen}
+            onPrevGoal={() => stepGoal(-1)}
+            onNextGoal={() => stepGoal(1)}
+            onShare={share}
+            range={range}
+            onRestart={restart}
+        />
+    );
+
+    if (modal)
+        return (
+            <div className="flex h-full min-h-0 flex-col">
+                <div
+                    ref={frameRef}
+                    className="bg-ink-0 flex min-h-0 flex-1 flex-col overflow-hidden"
+                >
+                    {stageEl}
+                    {controls}
+                </div>
+                <div className="border-line bg-ink-1 flex items-center gap-3 overflow-x-auto border-t px-3 py-2 [scrollbar-width:none]">
+                    <div className="bg-ink-0 flex shrink-0 gap-0.5 rounded-[5px] p-0.5">
+                        {CAM_MODES.map((m) => (
+                            <button
+                                key={m.id}
+                                disabled={!ready}
+                                title={`${m.hint} (C cycles)`}
+                                onClick={() => applyCam(m.id, target ?? tracks[0]?.id ?? null)}
+                                className={cn(
+                                    'rounded-[3px] px-2 py-1 text-[12px] font-medium whitespace-nowrap transition-colors disabled:opacity-40',
+                                    cam === m.id ? 'bg-ink-3 text-fg' : 'text-fg-3 hover:text-fg-2'
+                                )}
+                            >
+                                {m.label}
+                            </button>
+                        ))}
+                    </div>
+                    {tracks.length > 0 && <span className="bg-line-2 h-4 w-px shrink-0" />}
+                    <div className="flex shrink-0 gap-1">
+                        {tracks.map((t, i) => {
+                            const active = FOLLOW_MODES.includes(cam) && t.id === target;
+                            return (
+                                <button
+                                    key={t.id}
+                                    onClick={() => follow(t.id)}
+                                    title={`Follow ${t.name} (${i + 1})`}
+                                    className={cn(
+                                        'flex items-center gap-1.5 rounded-[3px] px-2 py-1 text-[12px] whitespace-nowrap transition-colors',
+                                        active
+                                            ? 'bg-ink-3 text-fg'
+                                            : 'text-fg-2 hover:bg-ink-2 hover:text-fg'
+                                    )}
+                                >
+                                    <span
+                                        className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                                        style={{
+                                            background:
+                                                t.paint != null
+                                                    ? cssHex(t.paint)
+                                                    : TEAM_HEX[t.team === 1 ? 1 : 0]
+                                        }}
+                                    />
+                                    {t.name}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    {chapters.length > 0 && !clip && (
+                        <>
+                            <span className="bg-line-2 h-4 w-px shrink-0" />
+                            <div className="flex shrink-0 items-center gap-1">
+                                <IconButton
+                                    label="Previous (p)"
+                                    disabled={!ready}
+                                    onClick={() => goChapter(chapter - 1)}
+                                >
+                                    <ChevronLeft className="h-4 w-4" />
+                                </IconButton>
+                                <span className="num text-fg-2 font-mono text-[12px] whitespace-nowrap">
+                                    {TYPE_LABEL[initial.moments!].one}{' '}
+                                    {chapter >= 0 ? chapter + 1 : '–'}/{chapters.length}
+                                </span>
+                                <IconButton
+                                    label="Next (n)"
+                                    disabled={!ready}
+                                    onClick={() => goChapter(chapter + 1)}
+                                >
+                                    <ChevronRight className="h-4 w-4" />
+                                </IconButton>
+                            </div>
+                        </>
+                    )}
+                    <span className="text-fg-4 ml-auto hidden shrink-0 text-[11px] whitespace-nowrap lg:block">
+                        Space play{clip ? ' · R replay' : ' · ← → seek'} · C camera
+                        {tracks.length > 0 ? ` · 1–${tracks.length} player` : ''} · Esc close
+                    </span>
+                </div>
+            </div>
+        );
+
     return (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="flex min-w-0 flex-col gap-3">
@@ -835,79 +1091,7 @@ export function ReplayViewer({
                         fullscreen && '!rounded-none !border-0'
                     )}
                 >
-                    <div
-                        ref={stageRef}
-                        className={cn(
-                            'bg-ink-0 relative',
-                            fullscreen
-                                ? 'min-h-0 flex-1'
-                                : 'aspect-video max-h-[calc(100vh-15rem)] w-full'
-                        )}
-                        onPointerDown={(e) =>
-                            (press.current = { x: e.clientX, y: e.clientY, t: performance.now() })
-                        }
-                        onPointerUp={(e) => {
-                            const s = press.current;
-                            press.current = null;
-                            if (!s || !ready) return;
-                            if (
-                                Math.hypot(e.clientX - s.x, e.clientY - s.y) < 6 &&
-                                performance.now() - s.t < 300
-                            )
-                                playerRef.current?.togglePlayback();
-                        }}
-                    >
-                        <div
-                            ref={canvasRef}
-                            className="absolute inset-0 [&_canvas]:block [&_canvas]:outline-none"
-                        />
-
-                        {ready && hudOn && (
-                            <Hud
-                                store={store}
-                                tracks={tracks}
-                                score={score}
-                                clock={clock}
-                                followed={followed}
-                                showNameplates={plates}
-                                lastTouch={lastTouch}
-                                goal={goalBanner}
-                                compact={compact}
-                            />
-                        )}
-
-                        {ready && !playing && (
-                            <div className="pointer-events-none absolute bottom-3 left-3 rounded-[3px] bg-black/55 px-2 py-0.5 text-[11px] font-semibold tracking-[0.18em] text-white/80">
-                                PAUSED
-                            </div>
-                        )}
-
-                        {!ready && !error && (
-                            <div className="bg-ink-0 absolute inset-0 flex items-center justify-center">
-                                <div className="flex w-64 flex-col gap-2.5">
-                                    <div className="flex items-baseline justify-between">
-                                        <span className="text-fg-2 text-[13px]">{stage.label}</span>
-                                        <span className="num text-fg-3 font-mono text-[11px]">
-                                            {Math.round(overall * 100)}%
-                                        </span>
-                                    </div>
-                                    <div className="bg-ink-3 h-[3px] overflow-hidden rounded-full">
-                                        <div
-                                            className="bg-signal h-full transition-[width] duration-200"
-                                            style={{ width: `${overall * 100}%` }}
-                                        />
-                                    </div>
-                                    <span className="label h-4">{progress.detail ?? ''}</span>
-                                </div>
-                            </div>
-                        )}
-
-                        {error && (
-                            <div className="bg-ink-0 absolute inset-0 flex items-center justify-center px-6">
-                                <p className="text-fg-2 max-w-sm text-center">{error}</p>
-                            </div>
-                        )}
-                    </div>
+                    {stageEl}
 
                     {focus && ready && (
                         <div className="border-line bg-ink-1 flex items-center gap-3 border-t px-4 py-1.5 text-[12px]">
@@ -941,26 +1125,7 @@ export function ReplayViewer({
                         </div>
                     )}
 
-                    <Controls
-                        disabled={!ready}
-                        playing={playing}
-                        time={time}
-                        duration={duration}
-                        speed={speed}
-                        markers={markers}
-                        onMarker={jump}
-                        focus={focus ? toReplay(focus.time) : null}
-                        clip={clip ? [toReplay(clip[0]), toReplay(clip[1])] : null}
-                        fullscreen={fullscreen}
-                        copied={copied}
-                        onToggle={() => playerRef.current?.togglePlayback()}
-                        onSeek={seek}
-                        onSpeed={(s) => playerRef.current?.setPlaybackRate(s)}
-                        onFullscreen={toggleFullscreen}
-                        onPrevGoal={() => stepGoal(-1)}
-                        onNextGoal={() => stepGoal(1)}
-                        onShare={share}
-                    />
+                    {controls}
                 </div>
 
                 <Keys hasChapters={chapters.length > 0} players={tracks.length || players.length} />

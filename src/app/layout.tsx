@@ -17,7 +17,14 @@ export const metadata: Metadata = {
     description: 'Every private match we play, taken apart frame by frame.'
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }): React.ReactElement {
+export default function RootLayout({
+    children,
+    modal
+}: {
+    children: React.ReactNode;
+    /** @modal slot: the 3D viewer when a watch link is opened from inside the app. */
+    modal: React.ReactNode;
+}): React.ReactElement {
     return (
         <html lang="en" className={`${geist.variable} ${geistMono.variable}`}>
             <body className="min-h-screen font-sans text-[14px] leading-relaxed">
@@ -26,6 +33,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
                     <NavTracker />
                     <TopBar />
                     <main className="mx-auto w-full max-w-[96rem] px-4 pt-6 pb-28 sm:px-6 lg:px-10">{children}</main>
+                    {/* Own wrapper: with no siblings, Next's scroll-on-navigate skips the fixed
+                        modal and leaves the page underneath where it was. */}
+                    <div>{modal}</div>
                     <GlobalDropZone />
                     <UploadTray />
                     <Analytics />
