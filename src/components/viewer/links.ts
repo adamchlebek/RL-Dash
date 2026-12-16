@@ -5,8 +5,9 @@
  *   t        the exact event time; the viewer opens 8s before it and marks it on the timeline
  *   clip     loop [start, end]; defaults to t-8 → t+4 when t is given
  *   player   GamePlayer id to follow
- *   moments  with player: that player's events of this type as chapters (n / p);
- *            fifty matches either side, assist = goals they set up
+ *   moments  that player's events of this type (every one in the game without player),
+ *            played back to back as a montage; fifty matches either side, assist =
+ *            goals they set up. With clip=off: the whole game, the moments as chapters (n / p)
  *   cam      camera to open with: player, ball, car, broadcast, topdown or free
  */
 import type { CamMode } from './types';

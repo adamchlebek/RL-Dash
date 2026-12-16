@@ -81,7 +81,15 @@ export function Hud(props: HudProps): React.ReactElement {
         <div className="[container-type:size] pointer-events-none absolute inset-0 overflow-hidden font-sans text-white select-none">
             <div className="absolute inset-0" style={{ fontSize: 'clamp(9px, 1.35cqw, 17px)' }}>
                 <HudStyles />
-                {showNameplates && <Nameplates store={store} tracks={tracks} hide={followed} />}
+                {showNameplates && (
+                    // Small stages (phones) get bigger plates so names stay readable.
+                    <div
+                        className="absolute inset-0"
+                        style={compact ? { fontSize: '1.2em' } : undefined}
+                    >
+                        <Nameplates store={store} tracks={tracks} hide={followed} />
+                    </div>
+                )}
                 <Scorebug
                     blue={blue}
                     orange={orange}
@@ -100,6 +108,7 @@ export function Hud(props: HudProps): React.ReactElement {
                     <BoostDial
                         store={store}
                         track={tracks.find((t) => t.id === followed) ?? null}
+                        compact={compact}
                     />
                 )}
                 <Countdown store={store} />
@@ -411,10 +420,12 @@ function TeamBoard({
 /** Rocket League's bottom-right boost dial, for the followed player. */
 function BoostDial({
     store,
-    track
+    track,
+    compact
 }: {
     store: LiveStore;
     track: HudTrack | null;
+    compact: boolean;
 }): React.ReactElement | null {
     const arcRef = useRef<SVGCircleElement>(null);
     const numRef = useRef<SVGTextElement>(null);
@@ -455,10 +466,17 @@ function BoostDial({
     if (!track) return null;
     const color = TEAM_HEX[track.team === 1 ? 1 : 0];
     return (
-        <div className="absolute right-[1em] bottom-[0.9em] flex flex-col items-center">
+        // --hud-lift: room for controls laid over the picture (the phone landscape layout).
+        <div
+            className="absolute right-[1em] flex flex-col items-center transition-[bottom] duration-300"
+            style={{ bottom: 'calc(0.9em + var(--hud-lift, 0px))' }}
+        >
             <svg
                 viewBox="0 0 100 100"
-                className="h-[7.2em] w-[7.2em] drop-shadow-[0_0.2em_0.6em_rgba(0,0,0,0.5)]"
+                className={cn(
+                    'drop-shadow-[0_0.2em_0.6em_rgba(0,0,0,0.5)]',
+                    compact ? 'h-[5.4em] w-[5.4em]' : 'h-[7.2em] w-[7.2em]'
+                )}
             >
                 <circle cx="50" cy="50" r="47" fill="rgba(8,10,16,0.72)" />
                 <g transform="rotate(135 50 50)">

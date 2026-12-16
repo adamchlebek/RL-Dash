@@ -410,6 +410,20 @@ export default async function Home({
                                     info={RATING_INFO}
                                 />
                                 <LeaderCard
+                                    label="Best game rating"
+                                    icon={<Star />}
+                                    tone="green"
+                                    {...rate((p) => p.ratingMax, d1, (p) => `best of ${p.ratingGames} games`)}
+                                    info={`Each player's highest rating in a single game. ${RATING_INFO}`}
+                                />
+                                <LeaderCard
+                                    label="Worst game rating"
+                                    icon={<ThumbsDown />}
+                                    tone="red"
+                                    {...rate((p) => p.ratingMin, d1, (p) => `worst of ${p.ratingGames} games`, true)}
+                                    info={`Each player's lowest rating in a single game, lowest first. ${RATING_INFO}`}
+                                />
+                                <LeaderCard
                                     label="Win rate"
                                     icon={<Trophy />}
                                     tone="green"

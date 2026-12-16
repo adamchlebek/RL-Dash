@@ -43,7 +43,7 @@ export function TopBar(): React.ReactElement {
             <div className="mx-auto flex h-14 max-w-[96rem] items-center gap-3 px-4 sm:px-6 lg:gap-6 lg:px-10">
                 <Logo />
 
-                <nav className="hidden items-center gap-1 md:flex">
+                <nav className="hidden items-center gap-1 lg:flex">
                     {NAV.map((item) => (
                         <Link
                             key={item.href}
@@ -79,7 +79,7 @@ export function TopBar(): React.ReactElement {
                         href="/settings"
                         aria-label="Settings"
                         className={cn(
-                            'hidden h-8 w-8 items-center justify-center rounded-lg transition-colors md:flex',
+                            'hidden h-8 w-8 items-center justify-center rounded-lg transition-colors lg:flex',
                             active('/settings') ? 'bg-ink-3 text-fg' : 'text-fg-3 hover:bg-ink-2 hover:text-fg-2'
                         )}
                     >
@@ -94,7 +94,7 @@ export function TopBar(): React.ReactElement {
                     </Link>
                     <button
                         onClick={() => setMenuOpen((o) => !o)}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-2 hover:bg-ink-2 md:hidden"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-2 hover:bg-ink-2 lg:hidden"
                         aria-label={menuOpen ? 'Close menu' : 'Open menu'}
                         aria-expanded={menuOpen}
                     >
@@ -110,7 +110,7 @@ export function TopBar(): React.ReactElement {
                         animate={{ opacity: 1, height: 'auto' }}
                         exit={{ opacity: 0, height: 0 }}
                         transition={{ duration: 0.18 }}
-                        className="overflow-hidden border-t border-line md:hidden"
+                        className="overflow-hidden border-t border-line lg:hidden"
                     >
                         <div className="flex flex-col gap-0.5 px-3 py-2">
                             {[...NAV, { href: '/settings', label: 'Settings' }].map((item) => (

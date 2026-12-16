@@ -178,6 +178,9 @@ export interface PlayerAgg {
     /** Sum of per-game ratings and how many games had one. */
     ratingSum: number;
     ratingGames: number;
+    /** Their best and worst single-game rating (NaN until rated). */
+    ratingMax: number;
+    ratingMin: number;
     concededLastBack: number;
     caughtAhead: number;
     concededLowBoost: number;
@@ -271,6 +274,8 @@ const emptyPlayer = (id: string, name: string, img: string | null): PlayerAgg =>
     stolen: 0,
     ratingSum: 0,
     ratingGames: 0,
+    ratingMax: NaN,
+    ratingMin: NaN,
     concededLastBack: 0,
     caughtAhead: 0,
     concededLowBoost: 0,
@@ -398,6 +403,8 @@ export async function getOverview(mode: Mode = 'all') {
         if (l.rating != null) {
             p.ratingSum += l.rating;
             p.ratingGames++;
+            p.ratingMax = Number.isNaN(p.ratingMax) ? l.rating : Math.max(p.ratingMax, l.rating);
+            p.ratingMin = Number.isNaN(p.ratingMin) ? l.rating : Math.min(p.ratingMin, l.rating);
         }
         p.concededLastBack += l.concededLastBack;
         p.caughtAhead += l.caughtAhead;
@@ -515,7 +522,9 @@ export async function getOverview(mode: Mode = 'all') {
     const gameRecord = (
         pick: (ls: Line[]) => number | null,
         fmt: (v: number) => string,
-        lowest = false
+        lowest = false,
+        /** Link every one of these in the game, as a montage. */
+        moments?: string
     ): StatRecord | null => {
         let bestId: string | null = null;
         let bestV = lowest ? Infinity : -Infinity;
@@ -534,7 +543,7 @@ export async function getOverview(mode: Mode = 'all') {
             display: fmt(bestV),
             who: [...r.blue, ...r.orange],
             game: r,
-            watch: watchLink(bestId)
+            watch: watchLink(bestId, { moments })
         };
     };
     const sum = (ls: Line[], k: keyof Line) => ls.reduce((s, l) => s + (Number(l[k]) || 0), 0);
@@ -742,13 +751,15 @@ export async function getOverview(mode: Mode = 'all') {
             longest: gameRecord((ls) => ls[0].game.duration, clock),
             highestScoring: gameRecord(
                 (ls) => ls[0].game.blueScore + ls[0].game.orangeScore,
-                (v) => `${v} goals`
+                (v) => `${v} goals`,
+                false,
+                'goal'
             ),
-            mostShots: gameRecord((ls) => sum(ls, 'shots'), int),
-            mostSaves: gameRecord((ls) => sum(ls, 'saves'), int),
-            mostDemos: gameRecord((ls) => sum(ls, 'demos'), int),
+            mostShots: gameRecord((ls) => sum(ls, 'shots'), int, false, 'shot'),
+            mostSaves: gameRecord((ls) => sum(ls, 'saves'), int, false, 'save'),
+            mostDemos: gameRecord((ls) => sum(ls, 'demos'), int, false, 'demo'),
             mostTouches: gameRecord((ls) => sum(ls, 'touches'), int),
-            mostPasses: gameRecord((ls) => sum(ls, 'passes'), int),
+            mostPasses: gameRecord((ls) => sum(ls, 'passes'), int, false, 'pass'),
             bestPlayed: gameRecord(avgRating, (v) => v.toFixed(1)),
             worstPlayed: gameRecord(avgRating, (v) => v.toFixed(1), true),
             mostEqualizers: gameRecord((ls) => sum(ls, 'equalizers'), (v) => `${v} equalizer${v === 1 ? '' : 's'}`),

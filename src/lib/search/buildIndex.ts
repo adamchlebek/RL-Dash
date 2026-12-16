@@ -44,6 +44,28 @@ const SECTIONS: [string, string, string[]][] = [
     ['recent-games', 'Recent games', ['latest', 'last games']]
 ];
 
+/** Individual record cards, so "highest rating" or "biggest win" lands on the right card. */
+const RECORDS: [string, string, string, string[]][] = [
+    ['leaders-overall', 'Best game rating (each player)', 'Everyone\'s highest single-game rating', ['best game', 'highest rating', 'best rating', 'career high', 'peak rating', 'top rating']],
+    ['leaders-overall', 'Worst game rating (each player)', 'Everyone\'s lowest single-game rating', ['worst game', 'lowest rating', 'worst rating', 'career low', 'low rating']],
+    ['single-game-records', 'Highest rating in a game', 'The best single-game rating anyone has had', ['highest rating', 'best rating', 'best game', 'top rating', 'record rating', 'rating record']],
+    ['single-game-records', 'Lowest rating in a game', 'The roughest single-game rating anyone has had', ['lowest rating', 'worst rating', 'worst game', 'low rating', 'rating record']],
+    ['game-records', 'Highest-rated game', 'Highest average rating of everyone in a game', ['best played game', 'highest rated game', 'best game', 'highest rating']],
+    ['game-records', 'Lowest-rated game', 'Lowest average rating of everyone in a game', ['worst played game', 'lowest rated game', 'worst game', 'lowest rating']],
+    ['game-records', 'Biggest win', 'Largest goal difference in a game', ['blowout', 'biggest margin', 'record win']],
+    ['game-records', 'Biggest comeback', 'Largest deficit a team came back from', ['comeback', 'came back']],
+    ['game-records', 'Most back-and-forth game', 'Most equalizers in one game', ['equalizers', 'back and forth', 'tied up']],
+    ['game-records', 'Longest game', 'The longest match, overtime included', ['longest', 'long game', 'overtime']],
+    ['game-records', 'Highest-scoring game', 'Most goals in one game', ['most goals', 'highest scoring', 'shootout']],
+    ['single-game-records', 'Most points in a game', 'Highest in-game score', ['highest score', 'most points', 'top score']],
+    ['single-game-records', 'Fewest points in a game', 'Lowest in-game score', ['lowest score', 'fewest points']],
+    ['single-game-records', 'Most goals in a game', 'Most goals by one player in a match', ['hat trick', 'most goals']],
+    ['single-game-records', 'Most saves in a game', 'Most saves by one player in a match', ['most saves']],
+    ['single-game-records', 'Hardest hit', 'Fastest the ball has been hit', ['hardest shot', 'hardest hit', 'fastest hit']],
+    ['goal-records', 'Fastest goal', 'Hardest-hit goal by ball speed', ['fastest goal', 'hardest goal']],
+    ['goal-records', 'Quickest goal off a kickoff', 'Shortest time from kickoff to goal', ['quickest goal', 'kickoff goal']]
+];
+
 export async function buildSearchIndex(): Promise<SearchDoc[]> {
     const [players, names, games, sessions] = await Promise.all([
         prisma.player.findMany({
@@ -77,6 +99,9 @@ export async function buildSearchIndex(): Promise<SearchDoc[]> {
 
     for (const [id, title, keywords] of SECTIONS)
         docs.push({ id: `section:${id}`, kind: 'section', title, subtitle: 'Overview section', href: `/#${id}`, keywords });
+
+    for (const [id, title, subtitle, keywords] of RECORDS)
+        docs.push({ id: `record:${title}`, kind: 'section', title, subtitle, href: `/#${id}`, keywords: [...keywords, 'record'] });
 
     for (const p of players)
         docs.push({

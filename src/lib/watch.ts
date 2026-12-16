@@ -95,6 +95,11 @@ function gameClock(elapsed: number): string {
     return elapsed < 300 ? `${fmtClock(300 - elapsed)} left` : `OT +${fmtClock(elapsed - 300)}`;
 }
 
+/** The same, as the scorebug shows it: "3:12" or "OT +0:32". */
+function scoreClock(elapsed: number): string {
+    return elapsed < 300 ? fmtClock(300 - elapsed) : `OT +${fmtClock(elapsed - 300)}`;
+}
+
 function num(v: string | string[] | undefined): number | undefined {
     const n = Number(Array.isArray(v) ? v[0] : v);
     return v != null && Number.isFinite(n) ? n : undefined;
@@ -110,7 +115,8 @@ function parseInitial(q: Query, playerIds: Set<string>): WatchInitial {
     const player = typeof q.player === 'string' && playerIds.has(q.player) ? q.player : undefined;
     const moments = isMomentType(q.moments) ? q.moments : undefined;
     const cam = isCamMode(q.cam) ? q.cam : undefined;
-    return { t, clip, player, moments, cam };
+    const montage = moments != null && t == null && clipRaw !== 'off';
+    return { t, clip, player, moments, cam, montage };
 }
 
 type Json = Record<string, unknown> | null;
@@ -207,6 +213,7 @@ export async function loadWatch(id: string, q: Query): Promise<WatchData | null>
     const touches: [number, number][] = game.events
         .filter((e) => e.type === 'touch' && e.playerId && index.has(e.playerId))
         .map((e) => [Math.round(e.time * 100) / 100, index.get(e.playerId!)!]);
+    const matchClock = makeClock(game.events);
     const moments: Moment[] = game.events
         .filter((e) => e.type !== 'kickoff' && (e.type !== 'touch' || e.tags.includes('hard_hit')))
         .map((e) => {
@@ -224,14 +231,15 @@ export async function loadWatch(id: string, q: Query): Promise<WatchData | null>
                 other: other?.name ?? null,
                 detail: hard && e.value != null ? `${Math.round(mph(e.value))} mph` : null,
                 value: e.value,
-                tags: e.type === 'goal' ? e.tags : undefined
+                tags: e.type === 'goal' ? e.tags : undefined,
+                clock: scoreClock(matchClock.at(e.time))
             };
         });
 
     const initial = parseInitial(q, new Set(byId.keys()));
     const near = initial.t != null ? linkedMoment(moments, initial.t, initial.player) : undefined;
     const focusLabel = near ? momentLabel(near) : initial.t != null ? 'Linked moment' : null;
-    const focusClock = initial.t != null ? gameClock(makeClock(game.events).at(initial.t)) : null;
+    const focusClock = initial.t != null ? gameClock(matchClock.at(initial.t)) : null;
     const who = initial.player ? byId.get(initial.player)?.name : undefined;
 
     return {
@@ -264,12 +272,15 @@ export async function loadWatch(id: string, q: Query): Promise<WatchData | null>
             ? [focusLabel, focusClock].filter(Boolean).join(' · ')
             : who && initial.moments
               ? `${who} · ${TYPE_LABEL[initial.moments].many.toLowerCase()}`
-              : who
-                ? `${who} · full game`
-                : 'Full game',
+              : initial.moments
+                ? `Every ${TYPE_LABEL[initial.moments].one.toLowerCase()} in the game`
+                : who
+                  ? `${who} · full game`
+                  : 'Full game',
+        // The whole game: a montage link's full replay is the game with its moments as chapters.
         fullHref: watchHref(game.id, {
             t: initial.t,
-            clip: initial.t != null ? false : undefined,
+            clip: initial.t != null || initial.moments ? false : undefined,
             player: initial.player,
             moments: initial.moments,
             cam: initial.cam

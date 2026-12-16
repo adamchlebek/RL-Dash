@@ -16,6 +16,8 @@ export type Moment = {
     value: number | null;
     /** Event tags, e.g. style:one_timer, clutch:gwg (goals only). */
     tags?: string[];
+    /** The scoreboard clock at the moment: "3:12" in regulation, "OT +0:32" after. */
+    clock?: string;
 };
 
 export type CamMode = 'player' | 'ball' | 'car' | 'broadcast' | 'topdown' | 'free';
@@ -26,6 +28,11 @@ export type WatchInitial = {
     player?: string;
     moments?: MomentType;
     cam?: CamMode;
+    /**
+     * Play the `moments` back to back as a montage. On for chapter links unless
+     * they pin a time or turn the clip off (the full page's "whole game" view).
+     */
+    montage?: boolean;
 };
 
 /** A player's in-game camera, as recorded in the replay. */

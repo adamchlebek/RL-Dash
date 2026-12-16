@@ -36,6 +36,12 @@ const POOL = { big: 440, small: 190 } as const;
 const POOL_GAIN = { big: 0.42, small: 0.32 } as const;
 const RESPAWN = { big: 10, small: 4 } as const;
 const POP = 0.35;
+/**
+ * A pad the camera is skimming low over (car cam on a kickoff, say) fills the
+ * bottom of the frame as a big dark disc, so pads within this horizontal reach
+ * of a low camera sink out of the way and come back as it moves on.
+ */
+const NEAR = { fade: 140, clear: 300, height: 420 } as const;
 
 function glowTexture(): THREE.CanvasTexture {
     const c = document.createElement('canvas');
@@ -127,6 +133,8 @@ export function createPadsPlugin(): PlayerPlugin {
     let big: number[] = [];
     const state: { up: boolean; since: number }[] = [];
     const disposables: { dispose(): void }[] = [];
+    let smallBase: THREE.InstancedMesh | null = null;
+    let bigBase: THREE.InstancedMesh | null = null;
     let smallCore: THREE.InstancedMesh | null = null;
     let bigRim: THREE.InstancedMesh | null = null;
     let orbs: THREE.InstancedMesh | null = null;
@@ -165,17 +173,17 @@ export function createPadsPlugin(): PlayerPlugin {
         const lit = () => new THREE.MeshBasicMaterial({ toneMapped: false });
 
         // Small pads: a low bevelled disc with a glowing core set into it.
-        const smallBase = inst(new THREE.CylinderGeometry(SMALL_BASE - 6, SMALL_BASE, 8, 32), metal, small.length);
+        smallBase = inst(new THREE.CylinderGeometry(SMALL_BASE - 6, SMALL_BASE, 8, 32), metal, small.length);
         smallBase.receiveShadow = true;
         smallCore = inst(new THREE.CylinderGeometry(SMALL_CORE, SMALL_CORE, 3, 32), lit(), small.length);
         small.forEach((i, k) => {
-            smallBase.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 4)));
+            smallBase!.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 4)));
             smallCore!.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 8.5)));
             smallCore!.setColorAt(k, ON);
         });
 
         // Big pads: a pedestal, a lit rim, a faint light column and the orb.
-        const bigBase = inst(new THREE.CylinderGeometry(BIG_BASE - 12, BIG_BASE, 14, 48), metal, big.length);
+        bigBase = inst(new THREE.CylinderGeometry(BIG_BASE - 12, BIG_BASE, 14, 48), metal, big.length);
         bigBase.receiveShadow = true;
         bigRim = inst(
             new THREE.TorusGeometry(BIG_BASE - 16, 5, 8, 64).rotateX(Math.PI / 2),
@@ -203,7 +211,7 @@ gl_FragColor = vec4(uColor * 0.1 * k * k, 1.0);
         );
         orbs = inst(new THREE.SphereGeometry(ORB_R, 32, 20), orbMaterial(), big.length);
         big.forEach((i, k) => {
-            bigBase.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 7)));
+            bigBase!.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 7)));
             bigRim!.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 14.5)));
             bigRim!.setColorAt(k, ON);
         });
@@ -251,7 +259,7 @@ gl_FragColor = vec4(uColor * 0.1 * k * k, 1.0);
             build(ctx);
         },
         beforeRender(ctx: PlayerRenderContext) {
-            if (!pads.length || !smallCore || !bigRim || !orbs || !columns || !pools || !halos) return;
+            if (!pads.length || !smallBase || !bigBase || !smallCore || !bigRim || !orbs || !columns || !pools || !halos) return;
             const now = ctx.currentTime;
             const forward = lastTime != null && now >= lastTime && now - lastTime < 0.5;
             lastTime = now;
@@ -262,6 +270,31 @@ gl_FragColor = vec4(uColor * 0.1 * k * k, 1.0);
                 // Pop back in only when we watched it respawn, not when seeking past it.
                 st.since = st.up && forward ? now : -1;
             });
+
+            // Pads right under a low camera sink away (1 = normal, 0 = gone).
+            const cam = ctx.camera.position;
+            const near = (p: Pad) => {
+                if (cam.y > NEAR.height) return 1;
+                const d = Math.hypot(p.position.x - cam.x, p.position.y - cam.z);
+                return THREE.MathUtils.smoothstep(d, NEAR.fade, NEAR.clear);
+            };
+            const sink = pads.map(near);
+            const place = (mesh: THREE.InstancedMesh, k: number, p: Pad, y: number, f: number, sy = f) =>
+                mesh.setMatrixAt(k, m.compose(at(p, y * f), q.identity(), s.set(Math.max(1e-4, f), Math.max(1e-4, sy), Math.max(1e-4, f))));
+            small.forEach((i, k) => {
+                place(smallBase!, k, pads[i]!, 4, sink[i]!);
+                place(smallCore!, k, pads[i]!, 8.5, sink[i]!);
+            });
+            big.forEach((i, k) => {
+                place(bigBase!, k, pads[i]!, 7, sink[i]!);
+                place(bigRim!, k, pads[i]!, 14.5, sink[i]!);
+            });
+            pads.forEach((p, i) => {
+                const size = POOL[kind(p)] * sink[i]!;
+                pools!.setMatrixAt(i, m.compose(at(p, 1), q.identity(), s.set(Math.max(1e-4, size), 1, Math.max(1e-4, size))));
+            });
+            smallBase.instanceMatrix.needsUpdate = smallCore.instanceMatrix.needsUpdate = true;
+            bigBase.instanceMatrix.needsUpdate = bigRim.instanceMatrix.needsUpdate = pools.instanceMatrix.needsUpdate = true;
 
             // Small cores flash back in on respawn; empty ones stay dark.
             small.forEach((i, k) => {
@@ -306,12 +339,12 @@ gl_FragColor = vec4(uColor * 0.1 * k * k, 1.0);
                     scale = 1 + 2.2 * Math.pow(a - 1, 3) + 1.2 * Math.pow(a - 1, 2);
                     if (a >= 1) st.since = -1;
                 }
-                const sc = Math.max(0.0001, scale);
+                const sc = Math.max(0.0001, scale * sink[i]!);
                 const y = ORB_Y + Math.sin(t * 2.1 + k * 1.7) * 5;
                 orbs!.setMatrixAt(k, m.compose(at(p, y), q.identity(), s.setScalar(sc)));
                 columns!.setMatrixAt(k, m.compose(at(p, 0), q.identity(), s.set(1, sc, 1)));
                 hp.setXYZ(k, p.position.x, y, p.position.y);
-                hs.setX(k, 250 * scale * (1 + Math.sin(t * 4 + k) * 0.05));
+                hs.setX(k, 250 * scale * sink[i]! * (1 + Math.sin(t * 4 + k) * 0.05));
             });
             orbs.instanceMatrix.needsUpdate = true;
             columns.instanceMatrix.needsUpdate = true;

@@ -1,7 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
+import {
+    ChevronLeft,
+    ChevronRight,
+    Clapperboard,
+    Maximize2,
+    Repeat,
+    RotateCcw,
+    Video,
+    X
+} from 'lucide-react';
 import { linkedMoment, momentLabel as label } from './labels';
 import type { PlaybackFrame, ReplayPlayer } from '@rlrml/player';
 import { cn } from '@/lib/utils';
@@ -25,6 +34,8 @@ import { Hud, TEAM_HEX, type HudTrack } from './Hud';
 import { Controls, TYPE_LABEL, type Marker } from './Controls';
 import { cssHex } from './palette';
 import type { CamMode, GameInfo, Moment, RosterPlayer, WatchInitial } from './types';
+import { MONTAGE_CAM, capChapters, montageClip, montageTitle, pickChapters } from './montage';
+import { openFull, useWatchShell } from './shell';
 
 export type { Moment, WatchInitial } from './types';
 
@@ -137,6 +148,27 @@ export function ReplayViewer({
     variant?: 'page' | 'modal';
 }): React.ReactElement {
     const modal = variant === 'modal';
+    const shell = useWatchShell();
+    const layout = modal ? (shell?.layout ?? 'sheet') : 'sheet';
+    /** A phone in landscape (held sideways, or turned for it): controls float over the picture. */
+    const immersive = layout !== 'sheet';
+    const rotated = layout === 'rotated';
+
+    const chapters = useMemo(
+        () => capChapters(pickChapters(moments, initial.moments, initial.player)),
+        [moments, initial.moments, initial.player]
+    );
+    /** Clip windows for a montage, on the GameEvent clock. */
+    const segs = useMemo(() => chapters.map(montageClip), [chapters]);
+    const montageable = !!initial.montage && chapters.length > 1;
+    // A chapter link with a single moment is just that moment's clip.
+    const single = initial.montage && chapters.length === 1 ? chapters[0]! : null;
+    const startClip: [number, number] | null = montageable
+        ? segs[0]!
+        : single
+          ? [single.time - CLIP_BEFORE, single.time + CLIP_AFTER]
+          : initial.clip;
+
     const frameRef = useRef<HTMLDivElement>(null);
     const stageRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLDivElement>(null);
@@ -147,7 +179,7 @@ export function ReplayViewer({
     const qualityRef = useRef<Quality>('high');
     /** Replay clock minus GameEvent clock (they normally agree; goals pin it down). */
     const offsetRef = useRef(0);
-    const clipRef = useRef<[number, number] | null>(initial.clip);
+    const clipRef = useRef<[number, number] | null>(startClip);
     const framesRef = useRef<PlaybackFrame[] | null>(null);
     const otRef = useRef<number | null>(null);
     const store = useMemo(() => new LiveStore(), []);
@@ -172,13 +204,35 @@ export function ReplayViewer({
     const [target, setTarget] = useState<string | null>(null);
     const [tracks, setTracks] = useState<HudTrack[]>([]);
     const [offset, setOffset] = useState(0);
-    const [clip, setClipState] = useState<[number, number] | null>(initial.clip);
+    const [clip, setClipState] = useState<[number, number] | null>(startClip);
     const [focus, setFocus] = useState<Focus | null>(() => {
+        const first = montageable ? chapters[0]! : single;
+        if (first) return { time: first.time, label: label(first) };
         if (initial.t == null) return null;
         const near = linkedMoment(moments, initial.t, initial.player);
         return { time: initial.t, label: near ? label(near) : 'Linked moment' };
     });
-    const [chapter, setChapter] = useState(-1);
+    const [chapter, setChapter] = useState(montageable || single ? 0 : -1);
+    /** Playing the chapters back to back. */
+    const [montage, setMontageState] = useState(montageable);
+    const montageRef = useRef(montageable);
+    const chapterRef = useRef(montageable ? 0 : -1);
+    /** The montage reached its end card. */
+    const [ended, setEndedState] = useState(false);
+    const endedRef = useRef(false);
+    /** Black between montage clips. */
+    const [veil, setVeilState] = useState(false);
+    const veilRef = useRef(false);
+    const switchTimer = useRef<number | null>(null);
+    /** Bumps each time a clip starts, to replay the title's entrance. */
+    const [titleKey, setTitleKey] = useState(0);
+    /** The viewer picked a camera: stop choosing one per clip. */
+    const camLockRef = useRef(!!initial.cam);
+    const tracksRef = useRef<HudTrack[]>([]);
+    /** Phone landscape: controls shown (they fade out while playing). */
+    const [chromeOn, setChromeOn] = useState(true);
+    const [pokes, setPokes] = useState(0);
+    const [camOpen, setCamOpen] = useState(false);
     const [fullscreen, setFullscreen] = useState(false);
     const [skipKickoffs, setSkipKickoffs] = useState(false);
     const [skipReplays, setSkipReplays] = useState(true);
@@ -197,37 +251,24 @@ export function ReplayViewer({
         clipRef.current = c;
         setClipState(c);
     }, []);
+    const setMontage = useCallback((on: boolean) => {
+        montageRef.current = on;
+        setMontageState(on);
+    }, []);
+    const setEnded = useCallback((on: boolean) => {
+        endedRef.current = on;
+        setEndedState(on);
+    }, []);
+    const setVeil = useCallback((on: boolean) => {
+        veilRef.current = on;
+        setVeilState(on);
+    }, []);
+    const setChapterIdx = useCallback((i: number) => {
+        chapterRef.current = i;
+        setChapter(i);
+    }, []);
 
     const rosterByName = useMemo(() => new Map(players.map((p) => [norm(p.name), p])), [players]);
-
-    const chapters = useMemo(() => {
-        const type = initial.moments;
-        const who = initial.player;
-        if (!type || !who) return [];
-        const own =
-            type === 'assist'
-                ? moments
-                      .filter((m) => m.type === 'goal' && m.target === who)
-                      .map((m) => ({ ...m, type: 'assist' as const }))
-                : moments
-                      .filter(
-                          (m) =>
-                              m.type === type &&
-                              (m.player === who || (type === 'fifty' && m.target === who))
-                      )
-                      // Tell a 50/50 from this player's side: "vs" their opponent.
-                      .map((m) =>
-                          m.player === who
-                              ? m
-                              : {
-                                    ...m,
-                                    actor: m.other ?? m.actor,
-                                    other: m.actor,
-                                    team: 1 - m.team
-                                }
-                      );
-        return own.sort((a, b) => a.time - b.time);
-    }, [moments, initial.moments, initial.player]);
 
     const goals = useMemo(
         () => moments.filter((m) => m.type === 'goal').sort((a, b) => a.time - b.time),
@@ -373,6 +414,7 @@ export function ReplayViewer({
                 setQualityRef.current = look.setQuality;
                 disposeLook = look.dispose;
                 setTracks(list);
+                tracksRef.current = list;
 
                 const wanted = initial.player
                     ? players.find((p) => p.id === initial.player)
@@ -385,6 +427,7 @@ export function ReplayViewer({
                     first?.id ?? null,
                     true
                 );
+                if (montageRef.current) clipCamRef.current(0);
 
                 setDuration(player.duration);
                 unsubscribe = player.subscribe((s) => {
@@ -420,7 +463,14 @@ export function ReplayViewer({
                     const st = p.getState();
                     let t = st.currentTime;
                     const c = clipRef.current;
-                    if (c && st.playing && t >= c[1] + offsetRef.current) {
+                    if (c && st.playing && montageRef.current) {
+                        // Montage: fade to black just before the clip ends, then on to the next.
+                        const end = c[1] + offsetRef.current;
+                        const lastClip = chapterRef.current >= chapters.length - 1;
+                        if (!lastClip && !veilRef.current && t >= end - 0.25 * st.speed)
+                            setVeil(true);
+                        if (t >= end) advanceRef.current();
+                    } else if (c && st.playing && t >= c[1] + offsetRef.current) {
                         t = Math.max(0, c[0] + offsetRef.current);
                         p.seek(t);
                     }
@@ -499,7 +549,12 @@ export function ReplayViewer({
     useEffect(() => {
         const el = stageRef.current;
         if (!el || typeof ResizeObserver === 'undefined') return;
-        const ro = new ResizeObserver(([e]) => setCompact((e?.contentRect.width ?? 1000) < 640));
+        // Narrow (a phone upright) or short (a phone on its side): the slim HUD.
+        const ro = new ResizeObserver(([e]) =>
+            setCompact(
+                (e?.contentRect.width ?? 1000) < 640 || (e?.contentRect.height ?? 1000) < 460
+            )
+        );
         ro.observe(el);
         return () => ro.disconnect();
     }, []);
@@ -566,9 +621,10 @@ export function ReplayViewer({
             if (!p) return;
             let lo = 0;
             let hi = p.duration;
-            // The modal's timeline is the clip, so keys and the scrubber stay inside it.
+            // The modal's timeline is the clip (a montage's, its current clip), so keys and
+            // the scrubber stay inside it.
             const c = clipRef.current;
-            if (modal && c) {
+            if ((modal || montageRef.current) && c) {
                 lo = Math.max(lo, c[0] + offsetRef.current);
                 hi = Math.min(hi, c[1] + offsetRef.current);
             }
@@ -576,8 +632,10 @@ export function ReplayViewer({
             p.seek(clamped);
             setTime(clamped);
             setGoalBanner(null);
+            // Scrubbing back from a clip's fade-out: lift the black.
+            if (veilRef.current && switchTimer.current == null) setVeil(false);
         },
-        [modal]
+        [modal, setVeil]
     );
 
     /** Back to the start of the clip and play. */
@@ -591,22 +649,28 @@ export function ReplayViewer({
     /** Jump to a moment: a few seconds of build-up, mark it, and keep looping if a clip is on. */
     const jump = useCallback(
         (m: Moment) => {
+            if (montageRef.current) {
+                setMontage(false);
+                setEnded(false);
+                setVeil(false);
+            }
             setFocus({ time: m.time, label: label(m) });
             if (clipRef.current) setClip([m.time - CLIP_BEFORE, m.time + CLIP_AFTER]);
             seek(toReplay(m.time) - LEAD_IN);
             playerRef.current?.play();
         },
-        [seek, setClip, toReplay]
+        [seek, setClip, setMontage, setEnded, setVeil, toReplay]
     );
 
     const goChapter = useCallback(
         (i: number) => {
             if (!chapters.length) return;
+            if (montageRef.current) return goClipRef.current(i);
             const next = (i + chapters.length) % chapters.length;
-            setChapter(next);
+            setChapterIdx(next);
             jump(chapters[next]!);
         },
-        [chapters, jump]
+        [chapters, jump, setChapterIdx]
     );
 
     const stepGoal = useCallback(
@@ -669,37 +733,161 @@ export function ReplayViewer({
     const applyCamRef = useRef(applyCam);
     applyCamRef.current = applyCam;
 
+    /** A camera the viewer chose: a montage keeps it instead of framing each clip. */
+    const userCam = useCallback(
+        (mode: CamMode, who: string | null) => {
+            camLockRef.current = true;
+            applyCam(mode, who);
+        },
+        [applyCam]
+    );
+
+    /** Frame montage clip i: the camera that reads best for its kind of moment. */
+    const clipCam = useCallback(
+        (i: number) => {
+            const m = chapters[i];
+            if (!m || camLockRef.current) return;
+            const gp = players.find((p) => p.id === (initial.player ?? m.player));
+            const track = gp && tracksRef.current.find((t) => norm(t.name) === norm(gp.name));
+            applyCamRef.current(track ? MONTAGE_CAM[m.type] : 'broadcast', track?.id ?? null, true);
+        },
+        [chapters, players, initial.player]
+    );
+    const clipCamRef = useRef(clipCam);
+    clipCamRef.current = clipCam;
+
+    /** Start montage clip i (clamped), behind a quick fade unless the picture is already black. */
+    const goClip = useCallback(
+        (i: number) => {
+            const n = chapters.length;
+            if (!n || !playerRef.current) return;
+            const k = Math.max(0, Math.min(n - 1, i));
+            if (switchTimer.current != null) window.clearTimeout(switchTimer.current);
+            switchTimer.current = null;
+            const go = () => {
+                switchTimer.current = null;
+                const m = chapters[k]!;
+                setMontage(true);
+                setEnded(false);
+                setChapterIdx(k);
+                setFocus({ time: m.time, label: label(m) });
+                setClip(segs[k]!);
+                clipCam(k);
+                seek(toReplay(segs[k]![0]));
+                playerRef.current?.play();
+                setTitleKey((v) => v + 1);
+                setVeil(false);
+            };
+            if (veilRef.current || !ready) go();
+            else {
+                setVeil(true);
+                switchTimer.current = window.setTimeout(go, 220);
+            }
+        },
+        [
+            chapters,
+            segs,
+            ready,
+            clipCam,
+            seek,
+            setClip,
+            setMontage,
+            setEnded,
+            setChapterIdx,
+            setVeil,
+            toReplay
+        ]
+    );
+    const goClipRef = useRef(goClip);
+    goClipRef.current = goClip;
+
+    /** The last clip played out: stop on the end card. */
+    const finish = useCallback(() => {
+        playerRef.current?.pause();
+        setVeil(false);
+        setEnded(true);
+    }, [setEnded, setVeil]);
+
+    /** Called from the tick loop when the current clip runs out. */
+    const advanceRef = useRef(() => {});
+    advanceRef.current = () => {
+        if (switchTimer.current != null) return;
+        if (chapterRef.current < chapters.length - 1) goClip(chapterRef.current + 1);
+        else finish();
+    };
+
+    const replayMontage = useCallback(() => goClip(0), [goClip]);
+
+    /** Leave the montage for the whole game, carrying on from here. */
+    const playFullGame = useCallback(() => {
+        setMontage(false);
+        setEnded(false);
+        setVeil(false);
+        setClip(null);
+        playerRef.current?.play();
+    }, [setClip, setEnded, setMontage, setVeil]);
+
+    /** Play / pause; at the end card, play runs the montage again. */
+    const togglePlay = useCallback(() => {
+        if (endedRef.current) replayMontage();
+        else playerRef.current?.togglePlayback();
+    }, [replayMontage]);
+
+    useEffect(
+        () => () => {
+            if (switchTimer.current != null) window.clearTimeout(switchTimer.current);
+        },
+        []
+    );
+
     const follow = useCallback(
-        (id: string) => applyCam(FOLLOW_MODES.includes(cam) ? cam : 'player', id),
-        [applyCam, cam]
+        (id: string) => userCam(FOLLOW_MODES.includes(cam) ? cam : 'player', id),
+        [userCam, cam]
     );
 
     const cycleCam = useCallback(
         (dir: 1 | -1) => {
             const i = CAM_MODES.findIndex((m) => m.id === cam);
-            applyCam(
+            userCam(
                 CAM_MODES[(i + dir + CAM_MODES.length) % CAM_MODES.length]!.id,
                 target ?? tracks[0]?.id ?? null
             );
         },
-        [applyCam, cam, target, tracks]
+        [userCam, cam, target, tracks]
     );
 
     const toggleLoop = useCallback(() => {
+        if (montageRef.current) return playFullGame();
         if (clipRef.current) setClip(null);
         else if (focus) {
             setClip([focus.time - CLIP_BEFORE, focus.time + CLIP_AFTER]);
             seek(toReplay(focus.time - CLIP_BEFORE));
             playerRef.current?.play();
         }
-    }, [focus, seek, setClip, toReplay]);
+    }, [focus, playFullGame, seek, setClip, toReplay]);
 
     const toggleFullscreen = useCallback(() => {
-        const el = frameRef.current;
+        // On a phone, the whole modal (header too), turned to landscape where the browser can.
+        const el = immersive ? (shell?.fullscreenTarget() ?? frameRef.current) : frameRef.current;
         if (!el) return;
-        if (document.fullscreenElement) void document.exitFullscreen();
-        else void el.requestFullscreen?.();
-    }, []);
+        if (document.fullscreenElement) {
+            void document.exitFullscreen().catch(() => {});
+            return;
+        }
+        const req = el.requestFullscreen?.();
+        if (immersive && req)
+            void req
+                .then(() =>
+                    (
+                        screen.orientation as ScreenOrientation & {
+                            lock?: (o: string) => Promise<void>;
+                        }
+                    )
+                        .lock?.('landscape')
+                        .catch(() => {})
+                )
+                .catch(() => {});
+    }, [immersive, shell]);
 
     const share = useCallback(() => {
         const p = playerRef.current;
@@ -733,7 +921,10 @@ export function ReplayViewer({
     }, []);
 
     useEffect(() => {
-        const onChange = () => setFullscreen(document.fullscreenElement === frameRef.current);
+        const onChange = () => {
+            const el = document.fullscreenElement;
+            setFullscreen(!!el && !!frameRef.current && el.contains(frameRef.current));
+        };
         document.addEventListener('fullscreenchange', onChange);
         return () => document.removeEventListener('fullscreenchange', onChange);
     }, []);
@@ -760,7 +951,7 @@ export function ReplayViewer({
             switch (key) {
                 case ' ':
                 case 'k':
-                    p.togglePlayback();
+                    togglePlay();
                     break;
                 case 'ArrowLeft':
                 case 'j':
@@ -792,17 +983,23 @@ export function ReplayViewer({
                     cycleCam(e.shiftKey ? -1 : 1);
                     break;
                 case 'b':
-                    if (target) applyCam(cam === 'ball' ? 'car' : 'ball', target);
+                    if (target) userCam(cam === 'ball' ? 'car' : 'ball', target);
                     break;
                 case 'r':
-                    if (!clipRef.current) return;
-                    restart();
+                    if (montageRef.current) replayMontage();
+                    else if (clipRef.current) restart();
+                    else return;
                     break;
                 case 'n':
                 case 'p': {
+                    const dir = key === 'n' ? 1 : -1;
+                    if (montageRef.current) {
+                        if (dir > 0 && chapterRef.current >= chapters.length - 1) finish();
+                        else goClip(chapterRef.current + dir);
+                        break;
+                    }
                     // A trimmed clip has nowhere to step to.
                     if (modal && clipRef.current) return;
-                    const dir = key === 'n' ? 1 : -1;
                     if (chapters.length)
                         goChapter(
                             chapter < 0 ? (dir > 0 ? 0 : chapters.length - 1) : chapter + dir
@@ -845,7 +1042,11 @@ export function ReplayViewer({
         ready,
         seek,
         follow,
-        applyCam,
+        userCam,
+        togglePlay,
+        replayMontage,
+        goClip,
+        finish,
         cycleCam,
         toggleFullscreen,
         toggleLoop,
@@ -860,8 +1061,29 @@ export function ReplayViewer({
         cam
     ]);
 
-    // Click or tap the picture to pause / play (a drag still orbits in free cam).
+    // Click or tap the picture to pause / play (a drag still orbits in free cam). On a phone in
+    // landscape a tap shows or hides the controls instead, like a video player.
     const press = useRef<{ x: number; y: number; t: number } | null>(null);
+
+    const poke = useCallback(() => {
+        setChromeOn(true);
+        setPokes((n) => n + 1);
+    }, []);
+    // Phone landscape: controls fade out a few seconds into playback, and come back when paused.
+    useEffect(() => {
+        if (!immersive || !chromeOn || !playing || ended || camOpen) return;
+        const id = window.setTimeout(() => setChromeOn(false), 3200);
+        return () => window.clearTimeout(id);
+    }, [immersive, chromeOn, playing, ended, camOpen, pokes]);
+    useEffect(() => {
+        if (!playing || ended) setChromeOn(true);
+    }, [playing, ended]);
+    const chrome = !immersive || chromeOn || !ready;
+    const setShellChrome = shell?.setChrome;
+    useEffect(() => setShellChrome?.(chrome), [chrome, setShellChrome]);
+    useEffect(() => {
+        if (!chrome) setCamOpen(false);
+    }, [chrome]);
 
     const stage = STAGES[progress.stage];
     const overall = Math.min(
@@ -873,9 +1095,9 @@ export function ReplayViewer({
     const followedTrack = tracks.find((t) => t.id === target) ?? null;
     const followedRoster = followedTrack ? rosterByName.get(norm(followedTrack.name)) : undefined;
 
-    // In the modal the timeline is just the clip.
+    // In the modal the timeline is just the clip; in a montage, the clip playing.
     const range: [number, number] | null =
-        modal && clip && duration > 0
+        (modal || montage) && clip && duration > 0
             ? [Math.max(0, toReplay(clip[0])), Math.min(duration, toReplay(clip[1]))]
             : null;
     const onMarker = range
@@ -884,6 +1106,14 @@ export function ReplayViewer({
               playerRef.current?.play();
           }
         : jump;
+
+    const playerName = initial.player
+        ? players.find((p) => p.id === initial.player)?.name
+        : undefined;
+    const typeLabel = initial.moments ? TYPE_LABEL[initial.moments] : null;
+    const current = montage && chapter >= 0 ? chapters[chapter] : undefined;
+    const title = current ? montageTitle(current, chapter, chapters.length, !initial.player) : null;
+    const fullHref = modal ? (shell?.fullHref ?? null) : null;
 
     const stageEl = (
         <div
@@ -894,6 +1124,13 @@ export function ReplayViewer({
                     ? 'min-h-0 flex-1'
                     : 'aspect-video max-h-[calc(100vh-15rem)] w-full'
             )}
+            style={
+                {
+                    // Room for the floating controls (phone landscape), so the boost dial and
+                    // the montage title sit above them.
+                    '--hud-lift': immersive && chrome ? '92px' : '0px'
+                } as React.CSSProperties
+            }
             onPointerDown={(e) =>
                 (press.current = { x: e.clientX, y: e.clientY, t: performance.now() })
             }
@@ -904,8 +1141,11 @@ export function ReplayViewer({
                 if (
                     Math.hypot(e.clientX - s.x, e.clientY - s.y) < 6 &&
                     performance.now() - s.t < 300
-                )
-                    playerRef.current?.togglePlayback();
+                ) {
+                    if (!immersive) togglePlay();
+                    else if (chromeOn) setChromeOn(false);
+                    else poke();
+                }
             }}
         >
             <div
@@ -927,9 +1167,117 @@ export function ReplayViewer({
                 />
             )}
 
-            {ready && !playing && (
-                <div className="pointer-events-none absolute bottom-3 left-3 rounded-[3px] bg-black/55 px-2 py-0.5 text-[11px] font-semibold tracking-[0.18em] text-white/80">
-                    PAUSED
+            {/* Between montage clips: a quick dip to black hides the cut. */}
+            <div
+                aria-hidden
+                className={cn(
+                    'pointer-events-none absolute inset-0 z-[5] bg-black transition-opacity duration-200',
+                    veil ? 'opacity-100' : 'opacity-0'
+                )}
+            />
+
+            {ready && (title || !playing) && !ended && (
+                <div
+                    className="pointer-events-none absolute left-3 z-[6] flex max-w-[calc(100%-9rem)] flex-col items-start gap-1.5 transition-[bottom] duration-300"
+                    style={{ bottom: 'calc(12px + var(--hud-lift, 0px))' }}
+                >
+                    {title && current && (
+                        <div
+                            key={titleKey}
+                            className={cn(
+                                'animate-rise flex max-w-full items-stretch gap-2.5 overflow-hidden rounded-[8px] border border-white/10 bg-[rgba(10,10,14,0.78)] py-1.5 pr-3 pl-2 shadow-lg shadow-black/40 backdrop-blur-sm',
+                                compact ? 'text-[12px]' : 'text-[13.5px]'
+                            )}
+                        >
+                            <span
+                                className={cn(
+                                    'w-[3px] shrink-0 rounded-full',
+                                    current.team === 1 ? 'bg-orange' : 'bg-blue'
+                                )}
+                            />
+                            <span className="flex min-w-0 flex-col leading-tight">
+                                <span className="text-signal text-[0.78em] font-semibold tracking-[0.08em] uppercase">
+                                    {title.kicker}
+                                </span>
+                                {title.line && (
+                                    <span className="num truncate font-medium text-white">
+                                        {title.line}
+                                    </span>
+                                )}
+                            </span>
+                        </div>
+                    )}
+                    {!playing && (
+                        <span className="rounded-[3px] bg-black/55 px-2 py-0.5 text-[11px] font-semibold tracking-[0.18em] text-white/80">
+                            PAUSED
+                        </span>
+                    )}
+                </div>
+            )}
+
+            {ended && typeLabel && (
+                <div
+                    className="absolute inset-0 z-[7] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerUp={(e) => e.stopPropagation()}
+                >
+                    <div className="border-line-2 bg-ink-1/95 animate-rise flex w-full max-w-[22rem] flex-col items-center gap-3 rounded-[12px] border px-5 py-4 text-center shadow-2xl shadow-black/60">
+                        <div className="flex flex-col items-center gap-0.5">
+                            <span className="label flex items-center gap-1.5">
+                                <Clapperboard className="h-3 w-3" />
+                                Montage over
+                            </span>
+                            <span className="text-fg text-[16px] font-semibold">
+                                {chapters.length === 2 ? 'Both' : `All ${chapters.length}`}{' '}
+                                {typeLabel.many.toLowerCase()}
+                                {playerName ? ` by ${playerName}` : ''}
+                            </span>
+                        </div>
+                        <div className="flex w-full flex-wrap justify-center gap-2">
+                            <button
+                                type="button"
+                                onClick={replayMontage}
+                                className="bg-signal flex h-10 items-center gap-1.5 rounded-[8px] px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
+                            >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                Replay montage
+                            </button>
+                            {modal ? (
+                                fullHref && (
+                                    <a
+                                        href={fullHref}
+                                        onClick={(e) => {
+                                            if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                                            e.preventDefault();
+                                            openFull(fullHref);
+                                        }}
+                                        className="border-line-2 text-fg-2 hover:bg-ink-3 hover:text-fg flex h-10 items-center gap-1.5 rounded-[8px] border px-3.5 text-[13px] font-medium transition-colors"
+                                    >
+                                        <Maximize2 className="h-3.5 w-3.5" />
+                                        View full replay
+                                    </a>
+                                )
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={playFullGame}
+                                    className="border-line-2 text-fg-2 hover:bg-ink-3 hover:text-fg flex h-10 items-center gap-1.5 rounded-[8px] border px-3.5 text-[13px] font-medium transition-colors"
+                                >
+                                    Play full game
+                                </button>
+                            )}
+                            {modal && shell && (
+                                <button
+                                    type="button"
+                                    onClick={shell.close}
+                                    className="text-fg-2 hover:bg-ink-3 hover:text-fg flex h-10 items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-medium transition-colors"
+                                >
+                                    <X className="h-4 w-4" />
+                                    Close
+                                </button>
+                            )}
+                        </div>
+                    </div>
                 </div>
             )}
 
@@ -938,7 +1286,9 @@ export function ReplayViewer({
                     <div className="flex w-64 flex-col gap-2.5">
                         {modal && focus && (
                             <span className="text-fg mb-1 truncate text-center text-[15px] font-medium">
-                                {focus.label}
+                                {montageable && typeLabel
+                                    ? `${chapters.length} ${typeLabel.many.toLowerCase()}${playerName ? ` · ${playerName}` : ''}`
+                                    : focus.label}
                             </span>
                         )}
                         <div className="flex items-baseline justify-between">
@@ -966,10 +1316,28 @@ export function ReplayViewer({
         </div>
     );
 
+    const montageBar =
+        montage && chapters.length > 1
+            ? {
+                  index: chapter,
+                  count: chapters.length,
+                  ended,
+                  label: typeLabel?.one ?? 'Clip',
+                  titles: chapters.map(
+                      (m, i) =>
+                          `${montageTitle(m, i, chapters.length, !initial.player).kicker}${m.clock ? ` · ${m.clock}` : ''}`
+                  ),
+                  onPick: (i: number) => goClip(i),
+                  onPrev: () => goClip(chapter - 1),
+                  onNext: () => (chapter >= chapters.length - 1 ? finish() : goClip(chapter + 1)),
+                  onReplayAll: replayMontage
+              }
+            : null;
+
     const controls = (
         <Controls
             disabled={!ready}
-            playing={playing}
+            playing={playing && !ended}
             time={time}
             duration={duration}
             speed={speed}
@@ -979,7 +1347,7 @@ export function ReplayViewer({
             clip={clip ? [toReplay(clip[0]), toReplay(clip[1])] : null}
             fullscreen={fullscreen}
             copied={copied}
-            onToggle={() => playerRef.current?.togglePlayback()}
+            onToggle={togglePlay}
             onSeek={seek}
             onSpeed={(s) => playerRef.current?.setPlaybackRate(s)}
             onFullscreen={toggleFullscreen}
@@ -988,96 +1356,157 @@ export function ReplayViewer({
             onShare={share}
             range={range}
             onRestart={restart}
+            montage={montageBar}
+            overlay={immersive}
+            rotated={rotated}
+            hidden={!chrome}
+            onActivity={immersive ? poke : undefined}
+            extra={
+                immersive ? (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setCamOpen((v) => !v);
+                            poke();
+                        }}
+                        aria-label="Camera"
+                        aria-expanded={camOpen}
+                        className={cn(
+                            'flex h-11 shrink-0 items-center gap-1.5 rounded-[6px] px-2.5 text-[12.5px] font-medium transition-colors',
+                            camOpen ? 'bg-white/20 text-white' : 'text-white/85 hover:bg-white/10'
+                        )}
+                    >
+                        <Video className="h-4 w-4" />
+                        {CAM_MODES.find((m) => m.id === cam)?.label}
+                    </button>
+                ) : undefined
+            }
         />
     );
 
+    const camButtons = (big: boolean) =>
+        CAM_MODES.map((m) => (
+            <button
+                key={m.id}
+                disabled={!ready}
+                title={`${m.hint} (C cycles)`}
+                onClick={() => {
+                    userCam(m.id, target ?? tracks[0]?.id ?? null);
+                    if (big) setCamOpen(false);
+                }}
+                className={cn(
+                    'rounded-[3px] font-medium whitespace-nowrap transition-colors disabled:opacity-40',
+                    big ? 'h-10 px-3 text-[13px]' : 'px-2 py-1 text-[12px]',
+                    cam === m.id ? 'bg-ink-3 text-fg' : 'text-fg-3 hover:text-fg-2'
+                )}
+            >
+                {m.label}
+            </button>
+        ));
+    const playerButtons = (big: boolean) =>
+        tracks.map((t, i) => {
+            const active = FOLLOW_MODES.includes(cam) && t.id === target;
+            return (
+                <button
+                    key={t.id}
+                    onClick={() => {
+                        follow(t.id);
+                        if (big) setCamOpen(false);
+                    }}
+                    title={`Follow ${t.name} (${i + 1})`}
+                    className={cn(
+                        'flex items-center gap-1.5 rounded-[3px] whitespace-nowrap transition-colors',
+                        big ? 'h-10 px-3 text-[13px]' : 'px-2 py-1 text-[12px]',
+                        active ? 'bg-ink-3 text-fg' : 'text-fg-2 hover:bg-ink-2 hover:text-fg'
+                    )}
+                >
+                    <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                        style={{
+                            background:
+                                t.paint != null ? cssHex(t.paint) : TEAM_HEX[t.team === 1 ? 1 : 0]
+                        }}
+                    />
+                    {t.name}
+                </button>
+            );
+        });
+
     if (modal)
         return (
-            <div className="flex h-full min-h-0 flex-col">
+            <div
+                className={cn(
+                    'h-full min-h-0',
+                    immersive ? 'relative overflow-hidden bg-black' : 'flex flex-col'
+                )}
+            >
                 <div
                     ref={frameRef}
-                    className="bg-ink-0 flex min-h-0 flex-1 flex-col overflow-hidden"
+                    className={cn(
+                        'bg-ink-0 flex min-h-0 flex-col overflow-hidden',
+                        immersive ? 'absolute inset-0' : 'flex-1'
+                    )}
                 >
                     {stageEl}
                     {controls}
                 </div>
-                <div className="border-line bg-ink-1 flex items-center gap-3 overflow-x-auto border-t px-3 py-2 [scrollbar-width:none]">
-                    <div className="bg-ink-0 flex shrink-0 gap-0.5 rounded-[5px] p-0.5">
-                        {CAM_MODES.map((m) => (
-                            <button
-                                key={m.id}
-                                disabled={!ready}
-                                title={`${m.hint} (C cycles)`}
-                                onClick={() => applyCam(m.id, target ?? tracks[0]?.id ?? null)}
-                                className={cn(
-                                    'rounded-[3px] px-2 py-1 text-[12px] font-medium whitespace-nowrap transition-colors disabled:opacity-40',
-                                    cam === m.id ? 'bg-ink-3 text-fg' : 'text-fg-3 hover:text-fg-2'
-                                )}
-                            >
-                                {m.label}
-                            </button>
-                        ))}
-                    </div>
-                    {tracks.length > 0 && <span className="bg-line-2 h-4 w-px shrink-0" />}
-                    <div className="flex shrink-0 gap-1">
-                        {tracks.map((t, i) => {
-                            const active = FOLLOW_MODES.includes(cam) && t.id === target;
-                            return (
-                                <button
-                                    key={t.id}
-                                    onClick={() => follow(t.id)}
-                                    title={`Follow ${t.name} (${i + 1})`}
-                                    className={cn(
-                                        'flex items-center gap-1.5 rounded-[3px] px-2 py-1 text-[12px] whitespace-nowrap transition-colors',
-                                        active
-                                            ? 'bg-ink-3 text-fg'
-                                            : 'text-fg-2 hover:bg-ink-2 hover:text-fg'
-                                    )}
-                                >
-                                    <span
-                                        className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                                        style={{
-                                            background:
-                                                t.paint != null
-                                                    ? cssHex(t.paint)
-                                                    : TEAM_HEX[t.team === 1 ? 1 : 0]
-                                        }}
-                                    />
-                                    {t.name}
-                                </button>
-                            );
-                        })}
-                    </div>
-                    {chapters.length > 0 && !clip && (
-                        <>
-                            <span className="bg-line-2 h-4 w-px shrink-0" />
-                            <div className="flex shrink-0 items-center gap-1">
-                                <IconButton
-                                    label="Previous (p)"
-                                    disabled={!ready}
-                                    onClick={() => goChapter(chapter - 1)}
-                                >
-                                    <ChevronLeft className="h-4 w-4" />
-                                </IconButton>
-                                <span className="num text-fg-2 font-mono text-[12px] whitespace-nowrap">
-                                    {TYPE_LABEL[initial.moments!].one}{' '}
-                                    {chapter >= 0 ? chapter + 1 : '–'}/{chapters.length}
-                                </span>
-                                <IconButton
-                                    label="Next (n)"
-                                    disabled={!ready}
-                                    onClick={() => goChapter(chapter + 1)}
-                                >
-                                    <ChevronRight className="h-4 w-4" />
-                                </IconButton>
+                {immersive ? (
+                    camOpen && (
+                        <div
+                            className="border-line-2 bg-ink-1/95 animate-rise absolute right-[max(var(--sa-r,0px),10px)] bottom-[calc(var(--sa-b,0px)+96px)] z-30 flex max-h-[calc(100%-8rem)] max-w-[calc(100%-20px)] flex-col gap-2 overflow-y-auto rounded-[10px] border p-2 shadow-2xl shadow-black/60"
+                            onPointerDown={poke}
+                        >
+                            <div className="bg-ink-0 grid grid-cols-3 gap-0.5 rounded-[6px] p-0.5">
+                                {camButtons(true)}
                             </div>
-                        </>
-                    )}
-                    <span className="text-fg-4 ml-auto hidden shrink-0 text-[11px] whitespace-nowrap lg:block">
-                        Space play{clip ? ' · R replay' : ' · ← → seek'} · C camera
-                        {tracks.length > 0 ? ` · 1–${tracks.length} player` : ''} · Esc close
-                    </span>
-                </div>
+                            {tracks.length > 0 && (
+                                <div className="grid grid-cols-2 gap-0.5">
+                                    {playerButtons(true)}
+                                </div>
+                            )}
+                        </div>
+                    )
+                ) : (
+                    <div className="border-line bg-ink-1 flex items-center gap-3 overflow-x-auto border-t px-3 py-2 [scrollbar-width:none]">
+                        <div className="bg-ink-0 flex shrink-0 gap-0.5 rounded-[5px] p-0.5">
+                            {camButtons(false)}
+                        </div>
+                        {tracks.length > 0 && <span className="bg-line-2 h-4 w-px shrink-0" />}
+                        <div className="flex shrink-0 gap-1">{playerButtons(false)}</div>
+                        {chapters.length > 0 && !clip && (
+                            <>
+                                <span className="bg-line-2 h-4 w-px shrink-0" />
+                                <div className="flex shrink-0 items-center gap-1">
+                                    <IconButton
+                                        label="Previous (p)"
+                                        disabled={!ready}
+                                        onClick={() => goChapter(chapter - 1)}
+                                    >
+                                        <ChevronLeft className="h-4 w-4" />
+                                    </IconButton>
+                                    <span className="num text-fg-2 font-mono text-[12px] whitespace-nowrap">
+                                        {TYPE_LABEL[initial.moments!].one}{' '}
+                                        {chapter >= 0 ? chapter + 1 : '–'}/{chapters.length}
+                                    </span>
+                                    <IconButton
+                                        label="Next (n)"
+                                        disabled={!ready}
+                                        onClick={() => goChapter(chapter + 1)}
+                                    >
+                                        <ChevronRight className="h-4 w-4" />
+                                    </IconButton>
+                                </div>
+                            </>
+                        )}
+                        <span className="text-fg-4 ml-auto hidden shrink-0 text-[11px] whitespace-nowrap lg:block">
+                            {montage
+                                ? 'Space play · N P next / previous · R replay montage'
+                                : `Space play${clip ? ' · R replay' : ' · ← → seek'}`}{' '}
+                            · C camera
+                            {tracks.length > 0 ? ` · 1–${tracks.length} player` : ''} · Esc close
+                        </span>
+                    </div>
+                )}
             </div>
         );
 
@@ -1096,30 +1525,46 @@ export function ReplayViewer({
                     {focus && ready && (
                         <div className="border-line bg-ink-1 flex items-center gap-3 border-t px-4 py-1.5 text-[12px]">
                             <span className="bg-signal h-1.5 w-1.5 shrink-0 rounded-full" />
+                            {montage && title && (
+                                <span className="text-signal shrink-0 font-medium">
+                                    {title.kicker}
+                                </span>
+                            )}
                             <span className="text-fg-2 truncate">{focus.label}</span>
                             <span className="num text-fg-4 font-mono">
                                 {fmtClock(toReplay(focus.time))}
                             </span>
                             <div className="ml-auto flex shrink-0 items-center gap-1">
-                                <button
-                                    onClick={toggleLoop}
-                                    className={cn(
-                                        'flex items-center gap-1.5 rounded-[3px] px-2 py-1 transition-colors',
-                                        clip
-                                            ? 'bg-signal/15 text-signal'
-                                            : 'text-fg-3 hover:text-fg-2'
-                                    )}
-                                >
-                                    <Repeat className="h-3 w-3" />
-                                    {clip ? 'Looping' : 'Loop'}
-                                </button>
-                                {clip && (
+                                {montage ? (
                                     <button
-                                        onClick={() => setClip(null)}
+                                        onClick={playFullGame}
                                         className="text-fg-2 hover:bg-ink-3 hover:text-fg rounded-[3px] px-2 py-1"
                                     >
                                         Play full game
                                     </button>
+                                ) : (
+                                    <>
+                                        <button
+                                            onClick={toggleLoop}
+                                            className={cn(
+                                                'flex items-center gap-1.5 rounded-[3px] px-2 py-1 transition-colors',
+                                                clip
+                                                    ? 'bg-signal/15 text-signal'
+                                                    : 'text-fg-3 hover:text-fg-2'
+                                            )}
+                                        >
+                                            <Repeat className="h-3 w-3" />
+                                            {clip ? 'Looping' : 'Loop'}
+                                        </button>
+                                        {clip && (
+                                            <button
+                                                onClick={() => setClip(null)}
+                                                className="text-fg-2 hover:bg-ink-3 hover:text-fg rounded-[3px] px-2 py-1"
+                                            >
+                                                Play full game
+                                            </button>
+                                        )}
+                                    </>
                                 )}
                             </div>
                         </div>
@@ -1148,6 +1593,17 @@ export function ReplayViewer({
                                 </span>
                             </div>
                             <div className="ml-auto flex shrink-0 gap-1">
+                                {chapters.length > 1 && !montage && (
+                                    <button
+                                        disabled={!ready}
+                                        onClick={replayMontage}
+                                        title="Play them back to back"
+                                        className="border-line-2 text-fg-2 hover:bg-ink-3 hover:text-fg flex h-7 items-center gap-1.5 rounded-[4px] border px-2 text-[12px] transition-colors disabled:opacity-40"
+                                    >
+                                        <Clapperboard className="h-3.5 w-3.5" />
+                                        Montage
+                                    </button>
+                                )}
                                 <IconButton
                                     label="Previous (p)"
                                     disabled={!ready}
