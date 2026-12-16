@@ -50,8 +50,11 @@ export function createDirector(player: () => ReplayPlayer | null): Director {
                 up: new THREE.Vector3(1, 0, 0)
             };
         }
-        // Broadcast: high on the near sideline, sliding along it with the play.
-        const tz = THREE.MathUtils.clamp(ball.z * 0.85, -4200, 4200);
+        // Broadcast: high on the near sideline, sliding along it with the play. It
+        // stops short of the corners: past z ≈ ±3400 the side wall chamfers away
+        // and the camera would end up outside the corner, looking through two
+        // panes of glass across the empty concourse.
+        const tz = THREE.MathUtils.clamp(ball.z * 0.7, -3200, 3200);
         const want = new THREE.Vector3(-4900, 1500 + ball.y * 0.3, tz);
         const target = new THREE.Vector3(ball.x * 0.7, 80 + ball.y * 0.75, ball.z);
         // A big jump (seek, kickoff reset) snaps; normal play glides.

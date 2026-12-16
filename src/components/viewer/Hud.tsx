@@ -534,6 +534,16 @@ function BoostDial({
     );
 }
 
+type Plate = {
+    root: HTMLDivElement | null;
+    bar: HTMLSpanElement | null;
+    last: number;
+    /** Unscaled size in CSS px, measured once the plate is first shown. */
+    w: number;
+    h: number;
+};
+const newPlate = (): Plate => ({ root: null, bar: null, last: -1, w: 0, h: 0 });
+
 /** Name and boost over every car, like the game's spectator nameplates. */
 function Nameplates({
     store,
@@ -544,24 +554,27 @@ function Nameplates({
     tracks: HudTrack[];
     hide: string | null;
 }): React.ReactElement {
-    const els = useRef(
-        new Map<
-            string,
-            { root: HTMLDivElement | null; bar: HTMLSpanElement | null; last: number }
-        >()
-    );
+    const els = useRef(new Map<string, Plate>());
     const hideRef = useRef(hide);
     hideRef.current = hide;
     useEffect(() => {
         const v = new THREE.Vector3();
+        const shown: { e: Plate; x: number; y: number; s: number; d: number }[] = [];
+        let stageW = 0;
         return store.subscribe((f) => {
             const camPos = f.camera.position;
+            shown.length = 0;
+            // Plates are sized in em off the stage width: re-measure when it changes.
+            if (f.width !== stageW) {
+                stageW = f.width;
+                for (const e of els.current.values()) e.w = 0;
+            }
             for (const c of f.cars) {
                 const e = els.current.get(c.id);
                 if (!e?.root) continue;
                 v.copy(c.pos);
                 v.y += 95;
-                const dist = v.distanceTo(camPos);
+                const d = v.distanceTo(camPos);
                 v.project(f.camera);
                 const show =
                     c.visible &&
@@ -573,16 +586,42 @@ function Nameplates({
                     if (e.root.style.opacity !== '0') e.root.style.opacity = '0';
                     continue;
                 }
-                const x = ((v.x + 1) / 2) * f.width;
-                const y = ((1 - v.y) / 2) * f.height;
-                const s = THREE.MathUtils.clamp(2200 / dist, 0.72, 1.05);
-                e.root.style.opacity = '1';
-                e.root.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%) scale(${s.toFixed(3)})`;
+                if (!e.w) {
+                    e.w = e.root.offsetWidth;
+                    e.h = e.root.offsetHeight;
+                }
+                shown.push({
+                    e,
+                    x: ((v.x + 1) / 2) * f.width,
+                    y: ((1 - v.y) / 2) * f.height,
+                    s: THREE.MathUtils.clamp(2200 / d, 0.72, 1.05),
+                    d
+                });
                 const b = Math.round(c.boost);
                 if (b !== e.last && e.bar) {
                     e.last = b;
                     e.bar.style.transform = `scaleX(${(b / 100).toFixed(3)})`;
                 }
+            }
+            // Nearest first; a plate that would cover one already placed stacks above it.
+            shown.sort((a, b) => a.d - b.d);
+            for (let i = 0; i < shown.length; i++) {
+                const p = shown[i]!;
+                for (let pass = 0; pass < 3; pass++) {
+                    let moved = false;
+                    for (let j = 0; j < i; j++) {
+                        const o = shown[j]!;
+                        const oTop = o.y - o.e.h * o.s;
+                        const w = (p.e.w * p.s + o.e.w * o.s) / 2 + 2;
+                        if (Math.abs(p.x - o.x) < w && p.y > oTop - 1 && p.y - p.e.h * p.s < o.y) {
+                            p.y = oTop - 2;
+                            moved = true;
+                        }
+                    }
+                    if (!moved) break;
+                }
+                p.e.root!.style.opacity = '1';
+                p.e.root!.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -100%) scale(${p.s.toFixed(3)})`;
             }
         });
     }, [store]);
@@ -592,8 +631,9 @@ function Nameplates({
                 <div
                     key={t.id}
                     ref={(el) => {
-                        const r = els.current.get(t.id) ?? { root: null, bar: null, last: -1 };
+                        const r = els.current.get(t.id) ?? newPlate();
                         r.root = el;
+                        r.w = 0;
                         els.current.set(t.id, r);
                     }}
                     className="absolute top-0 left-0 flex origin-bottom flex-col items-center gap-[0.18em] opacity-0 will-change-transform"
@@ -607,11 +647,7 @@ function Nameplates({
                     <span className="relative h-[0.26em] w-[4.6em] overflow-hidden rounded-full bg-black/55">
                         <span
                             ref={(el) => {
-                                const r = els.current.get(t.id) ?? {
-                                    root: null,
-                                    bar: null,
-                                    last: -1
-                                };
+                                const r = els.current.get(t.id) ?? newPlate();
                                 r.bar = el;
                                 els.current.set(t.id, r);
                             }}

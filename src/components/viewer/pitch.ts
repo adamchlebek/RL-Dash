@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { ArenaWallPoint, ArenaWallProfilePoint, ReplayArena } from '@rlrml/player';
-import { BOOST_PADS } from '@/lib/field';
 import type { Quality } from './look';
 
 /**
@@ -247,26 +246,6 @@ function drawFloor(w: number, edges: Edge[]): HTMLCanvasElement {
         g.stroke();
     }
 
-    // Boost pad rings: a ring round every small pad, a double ring round the big ones.
-    for (const p of BOOST_PADS) {
-        if (p.big) {
-            line(18, 0.75);
-            g.beginPath();
-            g.arc(X(p.x), Y(p.y), 300 * k, 0, Math.PI * 2);
-            g.stroke();
-            line(9, 0.45);
-            g.setLineDash([40 * k, 30 * k]);
-            g.beginPath();
-            g.arc(X(p.x), Y(p.y), 370 * k, 0, Math.PI * 2);
-            g.stroke();
-            g.setLineDash([]);
-        } else {
-            line(12, 0.6);
-            g.beginPath();
-            g.arc(X(p.x), Y(p.y), 190 * k, 0, Math.PI * 2);
-            g.stroke();
-        }
-    }
     return c;
 }
 
@@ -359,7 +338,7 @@ function glassMaterial(opts: { ceiling?: boolean } = {}): THREE.ShaderMaterial {
         uniforms: {
             uBase: { value: 0.035 },
             uRim: { value: 0.22 },
-            uLine: { value: 0.32 },
+            uLine: { value: 0.16 },
             uLineWidth: { value: 0.006 },
             uCeiling: { value: opts.ceiling ? 1 : 0 }
         },
@@ -882,8 +861,8 @@ function buildStands(edges: Edge[], quality: Quality, anisotropy: number): THREE
     // Apron: the concourse floor between the glass and the boards.
     const apron = new THREE.Mesh(
         sweep(edges, [
-            { d: -2, y: -1, v: 0 },
-            { d: 1500, y: -1, v: 1 }
+            { d: -2, y: -4, v: 0 },
+            { d: 1500, y: -4, v: 1 }
         ], 1024, 0),
         new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.85, metalness: 0.1 })
     );
@@ -1059,9 +1038,7 @@ export function buildPitch(lib: ArenaLib, renderer: THREE.WebGLRenderer, quality
         group,
         setQuality(q) {
             paintFloor(q);
-            const sh = q === 'high';
-            floor.receiveShadow = true;
-            ramp.receiveShadow = sh;
+            ramp.receiveShadow = q === 'high';
         },
         dispose() {
             group.removeFromParent();

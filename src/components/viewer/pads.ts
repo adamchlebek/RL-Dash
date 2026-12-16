@@ -3,20 +3,38 @@ import type { PlayerPlugin, PlayerPluginContext, PlayerRenderContext } from '@rl
 
 /**
  * Boost pads, replacing the player's own (same plugin id, so it doesn't install
- * its default). Small pads are low glowing discs; big pads carry a floating
- * orb on a pedestal. Whether a pad is up comes from the replay itself (the
- * player compiles each pad's pickup / respawn timeline, which already has the
- * game's 4 s and 10 s respawns in it), so they empty and refill exactly as
- * they did in the match. Everything is instanced: eight draw calls in all.
+ * its default). Whether a pad is up comes from the replay itself (the player
+ * compiles each pad's pickup / respawn timeline, which already has the game's
+ * 4 s and 10 s respawns in it), so they empty and refill exactly as they did in
+ * the match. Everything is instanced: eight draw calls in all.
+ *
+ * Sizes follow the game, not the pickup hitboxes (big: a 208 uu radius
+ * cylinder, small: 144 uu; RLBot's "Useful game values"), which are far wider
+ * than what's drawn. In game a small pad is a low disc about as wide as a car
+ * with a glowing core; a big pad is a ~1.3 m pedestal with an orb a bit
+ * smaller than the ball floating around roof height. A taken pad goes dark and
+ * a big pad's rim fills back in as it recharges.
  */
 
-type Pad = { isBig: boolean; position: { x: number; y: number; z: number }; isAvailable: boolean };
+type PadEvent = { time: number; available: boolean };
+type Pad = {
+    isBig: boolean;
+    position: { x: number; y: number; z: number };
+    isAvailable: boolean;
+    events?: PadEvent[];
+};
 
 const ON = new THREE.Color(0xffb22e);
-const ORB = new THREE.Color(0xffa51f).multiplyScalar(1.15);
-const OFF = new THREE.Color(0x2a2118);
-const RIM_OFF = new THREE.Color(0x3b2c18);
-const ORB_Y = 150;
+const OFF = new THREE.Color(0x1c1814);
+const ORB_Y = 96;
+const ORB_R = 62;
+const BIG_BASE = 134;
+const SMALL_BASE = 66;
+const SMALL_CORE = 42;
+/** Floor glow diameters. */
+const POOL = { big: 440, small: 190 } as const;
+const POOL_GAIN = { big: 0.42, small: 0.32 } as const;
+const RESPAWN = { big: 10, small: 4 } as const;
 const POP = 0.35;
 
 function glowTexture(): THREE.CanvasTexture {
@@ -36,31 +54,69 @@ function glowTexture(): THREE.CanvasTexture {
 }
 
 /** Camera-facing soft sprites sized in world units; one draw call for every halo. */
-function haloMaterial(tex: THREE.Texture): THREE.ShaderMaterial {
+function haloMaterial(): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
-        uniforms: { uMap: { value: tex }, uScale: { value: 800 } },
+        uniforms: { uScale: { value: 800 } },
         vertexShader: /* glsl */ `
 attribute float aSize;
-attribute vec3 aColor;
 uniform float uScale;
-varying vec3 vColor;
 void main() {
-    vColor = aColor;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_PointSize = aSize * uScale / max(1.0, -mv.z);
     gl_Position = projectionMatrix * mv;
 }`,
         fragmentShader: /* glsl */ `
-uniform sampler2D uMap;
-varying vec3 vColor;
 void main() {
-    gl_FragColor = vec4(vColor * texture2D(uMap, gl_PointCoord).r, 1.0);
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    float k = pow(max(0.0, 1.0 - d), 2.5);
+    gl_FragColor = vec4(vec3(0.5, 0.24, 0.04) * k, 1.0);
     #include <colorspace_fragment>
 }`,
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending
     });
+}
+
+/** The orb: a hot yellow-white core fading to amber at its rim, so it reads as a sphere. */
+function orbMaterial(): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+        vertexShader: /* glsl */ `
+varying vec3 vN;
+varying vec3 vWorld;
+void main() {
+    vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vWorld = w.xyz;
+    vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * w;
+}`,
+        fragmentShader: /* glsl */ `
+varying vec3 vN;
+varying vec3 vWorld;
+void main() {
+    float ndv = abs(dot(normalize(vN), normalize(cameraPosition - vWorld)));
+    vec3 rim = vec3(1.0, 0.5, 0.08);
+    vec3 core = vec3(1.0, 0.86, 0.5);
+    gl_FragColor = vec4(mix(rim, core, pow(ndv, 2.5)) * (0.75 + 0.35 * ndv), 1.0);
+    #include <colorspace_fragment>
+}`
+    });
+}
+
+/** Time of the pickup that emptied a pad, or null if it's up at `now`. */
+function takenAt(events: PadEvent[] | undefined, now: number): number | null {
+    if (!events?.length) return null;
+    let lo = 0;
+    let hi = events.length - 1;
+    let idx = -1;
+    while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (events[mid]!.time <= now) {
+            idx = mid;
+            lo = mid + 1;
+        } else hi = mid - 1;
+    }
+    return idx >= 0 && !events[idx]!.available ? events[idx]!.time : null;
 }
 
 export function createPadsPlugin(): PlayerPlugin {
@@ -75,7 +131,7 @@ export function createPadsPlugin(): PlayerPlugin {
     let bigRim: THREE.InstancedMesh | null = null;
     let orbs: THREE.InstancedMesh | null = null;
     let columns: THREE.InstancedMesh | null = null;
-    let decals: THREE.InstancedMesh | null = null;
+    let pools: THREE.InstancedMesh | null = null;
     let halos: THREE.Points | null = null;
     let lastTime: number | null = null;
     const m = new THREE.Matrix4();
@@ -86,6 +142,7 @@ export function createPadsPlugin(): PlayerPlugin {
     const drawSize = new THREE.Vector2();
 
     const at = (p: Pad, y: number) => v.set(p.position.x, y, p.position.y);
+    const kind = (p: Pad) => (p.isBig ? 'big' : 'small');
 
     const build = (ctx: PlayerPluginContext) => {
         const map = (ctx.player.adapter as unknown as { boostPads?: Map<number, Pad> }).boostPads;
@@ -95,7 +152,7 @@ export function createPadsPlugin(): PlayerPlugin {
         big = pads.map((p, i) => (p.isBig ? i : -1)).filter((i) => i >= 0);
         pads.forEach(() => state.push({ up: true, since: -1 }));
 
-        const metal = new THREE.MeshStandardMaterial({ color: 0x2c323b, metalness: 0.65, roughness: 0.38 });
+        const metal = new THREE.MeshStandardMaterial({ color: 0x2a3038, metalness: 0.6, roughness: 0.42 });
         const tex = glowTexture();
         disposables.push(metal, tex);
         const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => {
@@ -105,39 +162,36 @@ export function createPadsPlugin(): PlayerPlugin {
             group.add(mesh);
             return mesh;
         };
+        const lit = () => new THREE.MeshBasicMaterial({ toneMapped: false });
 
-        // Small pads: a low metal base with a glowing inset disc.
-        const smallBase = inst(new THREE.CylinderGeometry(150, 168, 12, 32), metal, small.length);
-        smallCore = inst(
-            new THREE.CylinderGeometry(98, 98, 4, 32),
-            new THREE.MeshBasicMaterial({ toneMapped: false }),
-            small.length
-        );
+        // Small pads: a low bevelled disc with a glowing core set into it.
+        const smallBase = inst(new THREE.CylinderGeometry(SMALL_BASE - 6, SMALL_BASE, 8, 32), metal, small.length);
+        smallBase.receiveShadow = true;
+        smallCore = inst(new THREE.CylinderGeometry(SMALL_CORE, SMALL_CORE, 3, 32), lit(), small.length);
         small.forEach((i, k) => {
-            smallBase.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 6)));
-            smallBase.receiveShadow = true;
-            smallCore!.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 13)));
+            smallBase.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 4)));
+            smallCore!.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 8.5)));
             smallCore!.setColorAt(k, ON);
         });
 
-        // Big pads: a wider pedestal, a lit rim, a light column and the orb.
-        const bigBase = inst(new THREE.CylinderGeometry(225, 262, 30, 40), metal, big.length);
+        // Big pads: a pedestal, a lit rim, a faint light column and the orb.
+        const bigBase = inst(new THREE.CylinderGeometry(BIG_BASE - 12, BIG_BASE, 14, 48), metal, big.length);
+        bigBase.receiveShadow = true;
         bigRim = inst(
-            new THREE.TorusGeometry(200, 11, 8, 48).rotateX(Math.PI / 2),
-            new THREE.MeshBasicMaterial({ toneMapped: false }),
+            new THREE.TorusGeometry(BIG_BASE - 16, 5, 8, 64).rotateX(Math.PI / 2),
+            lit(),
             big.length
         );
-        const colGeo = new THREE.CylinderGeometry(95, 140, ORB_Y, 32, 1, true).translate(0, ORB_Y / 2 + 28, 0);
+        const colH = ORB_Y - 14;
         columns = inst(
-            colGeo,
+            new THREE.CylinderGeometry(ORB_R * 0.8, BIG_BASE - 30, colH, 32, 1, true).translate(0, colH / 2 + 14, 0),
             new THREE.ShaderMaterial({
                 uniforms: { uColor: { value: ON.clone() } },
                 vertexShader: /* glsl */ `varying float vY;
-#include <common>
 void main(){ vY = position.y; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.0); }`,
                 fragmentShader: /* glsl */ `uniform vec3 uColor; varying float vY;
-void main(){ float k = 1.0 - clamp((vY - 28.0) / ${ORB_Y.toFixed(1)}, 0.0, 1.0);
-gl_FragColor = vec4(uColor * 0.35 * k * k, 1.0);
+void main(){ float k = 1.0 - clamp((vY - 14.0) / ${colH.toFixed(1)}, 0.0, 1.0);
+gl_FragColor = vec4(uColor * 0.1 * k * k, 1.0);
 #include <colorspace_fragment>
 }`,
                 transparent: true,
@@ -147,46 +201,42 @@ gl_FragColor = vec4(uColor * 0.35 * k * k, 1.0);
             }),
             big.length
         );
-        orbs = inst(
-            new THREE.SphereGeometry(80, 28, 18),
-            new THREE.MeshBasicMaterial({ color: ORB, toneMapped: false }),
-            big.length
-        );
+        orbs = inst(new THREE.SphereGeometry(ORB_R, 32, 20), orbMaterial(), big.length);
         big.forEach((i, k) => {
-            bigBase.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 15)));
-            bigBase.receiveShadow = true;
-            bigRim!.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 31)));
+            bigBase.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 7)));
+            bigRim!.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 14.5)));
             bigRim!.setColorAt(k, ON);
-            columns!.setMatrixAt(k, m.makeTranslation(at(pads[i]!, 0)));
-            orbs!.setMatrixAt(k, m.makeTranslation(at(pads[i]!, ORB_Y)));
         });
 
-        // A pool of light on the floor round every live pad.
-        decals = inst(
+        // A soft pool of light on the floor round every live pad. Polygon offset
+        // keeps it from fighting the floor at a distance (the sky needs a far plane
+        // of 160 000 uu, which leaves little depth precision down there).
+        pools = inst(
             new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
             new THREE.MeshBasicMaterial({
                 map: tex,
                 transparent: true,
                 depthWrite: false,
                 blending: THREE.AdditiveBlending,
-                toneMapped: false
+                toneMapped: false,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2
             }),
             pads.length
         );
-        decals.renderOrder = 1;
+        pools.renderOrder = 1;
         pads.forEach((p, i) => {
-            const size = p.isBig ? 760 : 430;
-            m.compose(at(p, 1.5), q.identity(), s.set(size, 1, size));
-            decals!.setMatrixAt(i, m);
-            decals!.setColorAt(i, c.copy(ON).multiplyScalar(p.isBig ? 0.5 : 0.42));
+            const size = POOL[kind(p)];
+            pools!.setMatrixAt(i, m.compose(at(p, 1), q.identity(), s.set(size, 1, size)));
+            pools!.setColorAt(i, c.copy(ON).multiplyScalar(POOL_GAIN[kind(p)]));
         });
 
         // Halos round the orbs.
         const hg = new THREE.BufferGeometry();
         hg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(big.length * 3), 3));
         hg.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(big.length), 1));
-        hg.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(big.length * 3), 3));
-        const hm = haloMaterial(tex);
+        const hm = haloMaterial();
         halos = new THREE.Points(hg, hm);
         halos.frustumCulled = false;
         halos.renderOrder = 6;
@@ -201,38 +251,51 @@ gl_FragColor = vec4(uColor * 0.35 * k * k, 1.0);
             build(ctx);
         },
         beforeRender(ctx: PlayerRenderContext) {
-            if (!pads.length || !smallCore || !bigRim || !orbs || !columns || !decals || !halos) return;
+            if (!pads.length || !smallCore || !bigRim || !orbs || !columns || !pools || !halos) return;
             const now = ctx.currentTime;
             const forward = lastTime != null && now >= lastTime && now - lastTime < 0.5;
             lastTime = now;
-            let dirty = false;
             pads.forEach((p, i) => {
                 const st = state[i]!;
                 if (st.up === p.isAvailable) return;
                 st.up = p.isAvailable;
                 // Pop back in only when we watched it respawn, not when seeking past it.
                 st.since = st.up && forward ? now : -1;
-                dirty = true;
             });
-            if (dirty) {
-                small.forEach((i, k) => smallCore!.setColorAt(k, state[i]!.up ? ON : OFF));
-                big.forEach((i, k) => bigRim!.setColorAt(k, state[i]!.up ? ON : RIM_OFF));
-                pads.forEach((p, i) =>
-                    decals!.setColorAt(
-                        i,
-                        state[i]!.up ? c.copy(ON).multiplyScalar(p.isBig ? 0.5 : 0.42) : c.setRGB(0, 0, 0)
-                    )
-                );
-                smallCore.instanceColor!.needsUpdate = true;
-                bigRim.instanceColor!.needsUpdate = true;
-                decals.instanceColor!.needsUpdate = true;
-            }
 
-            // Orbs bob and turn; a freshly respawned one pops up from the pedestal.
+            // Small cores flash back in on respawn; empty ones stay dark.
+            small.forEach((i, k) => {
+                const st = state[i]!;
+                if (!st.up) c.copy(OFF);
+                else if (st.since >= 0) {
+                    const a = Math.min(1, (now - st.since) / POP);
+                    c.copy(ON).multiplyScalar(1 + 0.8 * (1 - a));
+                    if (a >= 1) st.since = -1;
+                } else c.copy(ON);
+                smallCore!.setColorAt(k, c);
+            });
+            // A big pad's rim refills as it recharges, then lights fully when the orb returns.
+            big.forEach((i, k) => {
+                const st = state[i]!;
+                if (st.up) c.copy(ON);
+                else {
+                    const t0 = takenAt(pads[i]!.events, now);
+                    const f = t0 == null ? 0 : THREE.MathUtils.clamp((now - t0) / RESPAWN.big, 0, 1);
+                    c.copy(OFF).lerp(ON, 0.12 + 0.38 * f * f);
+                }
+                bigRim!.setColorAt(k, c);
+            });
+            pads.forEach((p, i) =>
+                pools!.setColorAt(i, state[i]!.up ? c.copy(ON).multiplyScalar(POOL_GAIN[kind(p)]) : c.setRGB(0, 0, 0))
+            );
+            smallCore.instanceColor!.needsUpdate = true;
+            bigRim.instanceColor!.needsUpdate = true;
+            pools.instanceColor!.needsUpdate = true;
+
+            // Orbs bob gently; a freshly respawned one pops up from the pedestal.
             const t = performance.now() / 1000;
             const hp = halos.geometry.getAttribute('position') as THREE.BufferAttribute;
             const hs = halos.geometry.getAttribute('aSize') as THREE.BufferAttribute;
-            const hc = halos.geometry.getAttribute('aColor') as THREE.BufferAttribute;
             big.forEach((i, k) => {
                 const st = state[i]!;
                 const p = pads[i]!;
@@ -243,18 +306,16 @@ gl_FragColor = vec4(uColor * 0.35 * k * k, 1.0);
                     scale = 1 + 2.2 * Math.pow(a - 1, 3) + 1.2 * Math.pow(a - 1, 2);
                     if (a >= 1) st.since = -1;
                 }
-                const y = ORB_Y + Math.sin(t * 2.1 + k * 1.7) * 10;
-                m.compose(at(p, y), q.identity(), s.setScalar(Math.max(0.0001, scale)));
-                orbs!.setMatrixAt(k, m);
-                m.compose(at(p, 0), q.identity(), s.set(1, Math.max(0.0001, scale), 1));
-                columns!.setMatrixAt(k, m);
+                const sc = Math.max(0.0001, scale);
+                const y = ORB_Y + Math.sin(t * 2.1 + k * 1.7) * 5;
+                orbs!.setMatrixAt(k, m.compose(at(p, y), q.identity(), s.setScalar(sc)));
+                columns!.setMatrixAt(k, m.compose(at(p, 0), q.identity(), s.set(1, sc, 1)));
                 hp.setXYZ(k, p.position.x, y, p.position.y);
-                hs.setX(k, 400 * scale * (1 + Math.sin(t * 4 + k) * 0.05));
-                hc.setXYZ(k, 0.75, 0.38, 0.06);
+                hs.setX(k, 250 * scale * (1 + Math.sin(t * 4 + k) * 0.05));
             });
             orbs.instanceMatrix.needsUpdate = true;
             columns.instanceMatrix.needsUpdate = true;
-            hp.needsUpdate = hs.needsUpdate = hc.needsUpdate = true;
+            hp.needsUpdate = hs.needsUpdate = true;
             ctx.renderer.getDrawingBufferSize(drawSize);
             (halos.material as THREE.ShaderMaterial).uniforms.uScale!.value =
                 drawSize.y / (2 * Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2)));
@@ -264,6 +325,7 @@ gl_FragColor = vec4(uColor * 0.35 * k * k, 1.0);
             disposables.forEach((d) => d.dispose());
             disposables.length = 0;
             pads = [];
+            state.length = 0;
         }
     };
 }

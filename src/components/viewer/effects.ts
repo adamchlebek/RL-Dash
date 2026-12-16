@@ -623,13 +623,13 @@ export function createEffectsPlugin(opts: EffectsOptions): Effects {
             tmp.randomDirection();
             tmp.y = Math.abs(tmp.y) * 0.9 + 0.1;
             tmp.normalize();
-            const sp = 900 + Math.random() * 2300;
+            const sp = 700 + Math.random() * 1500;
             sparks.spawn({
                 pos: at,
                 vel: tmp2.copy(tmp).multiplyScalar(sp).addScaledVector(vel, 0.25),
                 color: hot.copy(color).lerp(new THREE.Color(0xffe2b0), Math.random() * 0.7),
                 life: 0.5 + Math.random() * 0.8,
-                size: [34 + Math.random() * 30, 6],
+                size: [28 + Math.random() * 22, 6],
                 alpha: 1,
                 gravity: -1400,
                 drag: 1.4
@@ -640,11 +640,11 @@ export function createEffectsPlugin(opts: EffectsOptions): Effects {
             tmp.randomDirection();
             tmp.y = Math.abs(tmp.y) * 0.5;
             smoke.spawn({
-                pos: tmp2.copy(at).addScaledVector(tmp, 60 + Math.random() * 120),
-                vel: tmp.multiplyScalar(200 + Math.random() * 300).add(new THREE.Vector3(0, 140, 0)).addScaledVector(vel, 0.1),
+                pos: tmp2.copy(at).addScaledVector(tmp, 40 + Math.random() * 80),
+                vel: tmp.multiplyScalar(150 + Math.random() * 220).add(new THREE.Vector3(0, 120, 0)).addScaledVector(vel, 0.1),
                 color: new THREE.Color().setScalar(0.16 + Math.random() * 0.12),
-                life: 1.3 + Math.random() * 1.0,
-                size: [160 + Math.random() * 80, 620 + Math.random() * 260],
+                life: 1.2 + Math.random() * 0.9,
+                size: [120 + Math.random() * 60, 380 + Math.random() * 160],
                 alpha: 0.55,
                 gravity: 60,
                 drag: 1.5
@@ -657,7 +657,7 @@ export function createEffectsPlugin(opts: EffectsOptions): Effects {
                 debris.next = (debris.next + 1) % debris.life.length;
                 tmp.randomDirection();
                 tmp.y = Math.abs(tmp.y) * 0.8 + 0.3;
-                tmp.normalize().multiplyScalar(500 + Math.random() * 1100).addScaledVector(vel, 0.35);
+                tmp.normalize().multiplyScalar(400 + Math.random() * 800).addScaledVector(vel, 0.35);
                 debris.pos.set([at.x, at.y + 20, at.z], k * 3);
                 debris.vel.set([tmp.x, tmp.y, tmp.z], k * 3);
                 debris.rot[k]!.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
@@ -705,8 +705,7 @@ export function createEffectsPlugin(opts: EffectsOptions): Effects {
         for (let i = 0; i < n; i++) {
             tmp.randomDirection();
             // Mostly out of the net and up.
-            tmp.z = -Math.abs(tmp.z) * out * -1;
-            if (Math.sign(tmp.z) !== out) tmp.z *= -0.4;
+            tmp.z = Math.abs(tmp.z) * out;
             tmp.y = Math.abs(tmp.y) * 1.1 + 0.15;
             tmp.normalize();
             const sp = 1600 + Math.random() * 2800;
@@ -773,18 +772,18 @@ export function createEffectsPlugin(opts: EffectsOptions): Effects {
             } else setU(r.extra, null, 0);
         } else {
             r.group.scale.setScalar(1);
-            r.flash.scale.setScalar(50 + 260 * easeOut(t / 0.1));
+            r.flash.scale.setScalar(40 + 170 * easeOut(t / 0.1));
             setU(r.flash, white.clone().lerp(b.color, Math.min(1, t * 8)), 1.0 * (1 - t / 0.25), cam);
-            r.fire.scale.setScalar(80 + 260 * easeOut(t / 0.35));
+            r.fire.scale.setScalar(60 + 200 * easeOut(t / 0.35));
             setU(r.fire, b.color.clone().lerp(b.accent, 0.25), 0.6 * Math.pow(Math.max(0, 1 - t / 0.55), 1.5), cam);
-            r.shell.scale.setScalar(150 + 850 * easeOut(t / 0.5));
+            r.shell.scale.setScalar(110 + 340 * easeOut(t / 0.5));
             setU(r.shell, b.color, 0.45 * (1 - t / 0.5), cam);
             r.ground.position.y = b.floorY - r.group.position.y + 10;
-            r.ground.scale.setScalar(80 + 1900 * easeOut(t / 0.6, 2));
+            r.ground.scale.setScalar(60 + 820 * easeOut(t / 0.6, 2));
             setU(r.ground, b.color, 1.2 * (1 - t / 0.65));
             // Faces the camera so the shockwave reads from any angle, top-down included.
             r.face.quaternion.copy(cam.quaternion);
-            r.face.scale.setScalar(60 + 1250 * easeOut(t / 0.45));
+            r.face.scale.setScalar(50 + 560 * easeOut(t / 0.45));
             setU(r.face, b.color.clone().lerp(white, 0.2), 1.1 * (1 - t / 0.5));
             setU(r.extra, null, 0);
         }
@@ -997,8 +996,9 @@ export function createEffectsPlugin(opts: EffectsOptions): Effects {
                 const boosting = visible && car.isBoosting;
                 const speed = Math.hypot(car.velocity.x, car.velocity.y, car.velocity.z);
                 // Ease the flame in and out instead of popping.
+                // Paused (or just seeked while paused): show the frame as it is.
                 if (dt > 0) fx.on = THREE.MathUtils.clamp(fx.on + (boosting ? dt * 14 : -dt * 10), 0, 1);
-                else if (!boosting && !playing) fx.on = Math.min(fx.on, boosting ? 1 : fx.on);
+                else fx.on = boosting ? 1 : 0;
                 if (!visible) fx.on = 0;
                 if (obj && visible) {
                     obj.getWorldPosition(carPos);

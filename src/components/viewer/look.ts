@@ -136,13 +136,18 @@ export function applyLook(
     // hanging at infinity with a giant lawn underneath.
     let sky: GroundedSkybox | null = null;
     let skyTex: THREE.Texture | null = null;
+    const dropSky = () => {
+        sky?.removeFromParent();
+        sky?.geometry.dispose();
+        (sky?.material as THREE.Material | undefined)?.dispose();
+        sky = null;
+    };
     const syncSky = () => {
         const bg = scene.background as THREE.Texture | null;
         const tex = bg && (bg as THREE.Texture).isTexture ? bg : skyTex;
         if (!tex || (tex === skyTex && sky)) return;
         skyTex = tex;
-        sky?.removeFromParent();
-        sky?.geometry.dispose();
+        dropSky();
         sky = new GroundedSkybox(tex, SKY_HEIGHT, SKY_RADIUS, 96);
         sky.name = 'rldash-sky';
         sky.position.y = SKY_HEIGHT - 18;
@@ -153,8 +158,7 @@ export function applyLook(
     };
     const skyTimer = window.setInterval(syncSky, 250);
     const wrapped = (q: Quality) => {
-        sky?.removeFromParent();
-        sky = null;
+        dropSky();
         skyTex = null;
         set(q);
     };
@@ -166,6 +170,10 @@ export function applyLook(
             arenaMgr.syncArenaVisibility = sync;
             pitch?.dispose();
             pitch = null;
+            dropSky();
+            sun.shadow.map?.dispose();
+            sun.removeFromParent();
+            sun.target.removeFromParent();
         }
     };
 }
