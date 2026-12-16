@@ -29,12 +29,25 @@ export interface PlayerWins {
     splits: Split[];
 }
 
+export interface WinsWaiting {
+    playerId: string;
+    name: string;
+    img: string | null;
+    games: number;
+    wins: number;
+    losses: number;
+    /** What's still missing, e.g. "2 more games" or "1 more win". */
+    needs: string;
+}
+
 export interface WinsResult {
     /** Fewest games a player needs for their own splits. */
     minGames: number;
     /** Every stat across everyone, each player measured against their own usual. */
     group: Split[];
     players: PlayerWins[];
+    /** Players who don't have enough games (or wins and losses) for their own splits yet. */
+    waiting: WinsWaiting[];
 }
 
 const winsOf = (xs: { won: boolean }[]) => xs.filter((x) => x.won).length;
@@ -104,7 +117,31 @@ export function computeWins(ds: Dataset): WinsResult {
             splits: perPlayer.get(p.id)!.sort(rank).slice(0, 4)
         }))
         .sort((a, b) => b.games - a.games);
-    return { minGames, group, players };
+
+    const plural = (n: number, w: string) => `${n} more ${w}${n === 1 ? '' : w.endsWith('s') ? 'es' : 's'}`;
+    const waiting: WinsWaiting[] = [...ds.players.values()]
+        .filter((p) => !perPlayer.has(p.id))
+        .map((p) => {
+            const ls = byPlayer.get(p.id) ?? [];
+            const wins = winsOf(ls);
+            const losses = ls.length - wins;
+            const needs = [
+                ls.length < minGames ? plural(minGames - ls.length, 'game') : null,
+                wins < 2 ? plural(2 - wins, 'win') : null,
+                losses < 2 ? plural(2 - losses, 'loss') : null
+            ].filter(Boolean);
+            return {
+                playerId: p.id,
+                name: p.name,
+                img: p.img,
+                games: ls.length,
+                wins,
+                losses,
+                needs: needs.length ? needs.join(' and ') : 'a clearer pattern'
+            };
+        })
+        .sort((a, b) => b.games - a.games);
+    return { minGames, group, players, waiting };
 }
 
 /** Win rate of a side, 0–100. */

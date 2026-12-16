@@ -19,12 +19,12 @@ export const AI = {
     dailyCap: int(process.env.AI_DAILY_CAP, 300),
     /** Output token caps. */
     chatMaxOutput: int(process.env.AI_CHAT_MAX_OUTPUT, 1200),
-    noteMaxOutput: int(process.env.AI_NOTE_MAX_OUTPUT, 1600),
+    noteMaxOutput: int(process.env.AI_NOTE_MAX_OUTPUT, 900),
     /** How much conversation history the chat sends. */
     chatMaxMessages: 10,
     chatMaxChars: 1200,
     /** Bump to regenerate every cached note after a prompt change. */
-    promptVersion: 'p1-they'
+    promptVersion: 'p2-tldr'
 } as const;
 
 /** Whether AI can be attempted at all. Errors at call time are still handled. */

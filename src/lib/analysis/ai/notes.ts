@@ -1,16 +1,15 @@
 /**
- * Claude-written notes (group report, latest-night recap, scouting reports),
+ * Claude-written notes (state of the group, how the group plays, scouting reports),
  * cached in AiNote and regenerated only when the data behind them changes.
  */
 import { generateText } from 'ai';
 import { prisma } from '@/lib/prisma';
-import { getSessions } from '@/lib/insights';
 import { getAnalysis, dataFingerprint, type Analysis } from '../index';
 import { AI, aiConfigured, aiErrorMessage } from './config';
-import { groupContext, latestNight, nightContext, playerContext } from './context';
+import { groupContext, playerContext } from './context';
 import { checkLimits, record, reserve } from './usage';
 
-export type NoteKind = 'group' | 'night' | 'scout';
+export type NoteKind = 'group' | 'trends' | 'scout';
 
 export interface NoteState {
     kind: NoteKind;
@@ -28,23 +27,19 @@ Rules:
 - Use ONLY the numbers in the JSON you are given. Never invent, estimate or round a number differently than it appears. If something isn't in the data, don't mention it.
 - Respect the evidence labels: anything marked "could be noise" or "tentative" must be described as a hint, not a fact. Say plainly when the sample is thin.
 - Tone: friendly roast. Warm, funny, a bit of trash talk between mates, never mean-spirited, nothing about real-life traits.
-- Plain text paragraphs only. No headings, no bullet lists, no tables, no emoji. Bold (**like this**) at most a few key phrases.
+- One short plain-text paragraph only. Be brief: a TL;DR, not an essay. No headings, no bullet lists, no tables, no emoji. Bold (**like this**) at most a few key phrases.
 - Speeds are in mph. "σ" means standard deviations from the group average; say "well above the group" rather than quoting σ.
 - Ratings are out of 10; an ordinary game is about 7.0.
 - Refer to players by name, or as "they"/"them". Never assume anyone's gender or use he/she.`;
 
 const TASKS: Record<NoteKind, string> = {
-    group: 'Write the group report: 3 short paragraphs (under 220 words total) on the state of the group — who is carrying, who is on form or slumping, which duos have real chemistry versus just two good players, what actually seems to win games, and one quirky pattern. Lead with the most interesting finding.',
-    night: 'Write a recap of this night of games: 2 short paragraphs (under 170 words) — how the night went, the standout performance, the most painful moment or collapse, and who owes the group drinks. Mention series results if they are interesting.',
-    scout: 'Write a scouting report on this player: 2–3 short paragraphs (under 200 words) — their playstyle and archetype, strengths, the weakness opponents should exploit, who they play best with, and what tends to happen in their wins vs losses. Address the player as "you".'
+    group: 'TL;DR "State of the group" across ALL games: exactly 3 short, punchy sentences, under 60 words total. Who is carrying, who is slumping, and the one duo worth knowing about. No intro, no sign-off, never about a single night or game.',
+    trends: 'TL;DR "How this group plays" across ALL games: exactly 3 short, punchy sentences, under 60 words total. The general patterns: what tends to win games, how goals usually come, and one quirky habit of the group. No intro, no sign-off, never about a single night or game.',
+    scout: 'TL;DR scouting report on this player across ALL their games: exactly 3 short, punchy sentences, under 60 words total. Their style, their biggest strength, and the weakness to exploit. Address the player as "you". No intro, no sign-off.'
 };
 
-/** Data version a note of this kind is based on. */
-async function versionFor(kind: NoteKind, key: string): Promise<string> {
-    if (kind === 'night') {
-        const s = (await getSessions()).find((x) => x.id === key);
-        return `${AI.promptVersion}:${s ? `${s.games.length}:${s.games.at(-1)!.id.slice(0, 8)}` : 'gone'}`;
-    }
+/** Data version every note is based on: all notes cover the whole history. */
+async function versionFor(): Promise<string> {
     return `${AI.promptVersion}:${await dataFingerprint()}`;
 }
 
@@ -57,7 +52,7 @@ export async function readNotes(wanted: { kind: NoteKind; key: string }[]): Prom
     } catch (e) {
         console.error('[ai] could not read cached notes', e);
     }
-    const versions = await Promise.all(wanted.map((w) => versionFor(w.kind, w.key)));
+    const versions = await Promise.all(wanted.map(() => versionFor()));
     return wanted.map((w, i) => {
         const row = rows.find((r) => r.kind === w.kind && r.key === w.key);
         return {
@@ -72,11 +67,8 @@ export async function readNotes(wanted: { kind: NoteKind; key: string }[]): Prom
 }
 
 async function contextFor(kind: NoteKind, key: string, a: Analysis): Promise<unknown | null> {
-    if (kind === 'group') return a.totals.games ? groupContext(a) : null;
-    if (kind === 'scout') return a.players.some((p) => p.id === key) ? playerContext(a, key) : null;
-    const s = await latestNight();
-    // Only the latest night can be generated on demand (older recaps stay cached).
-    return s && s.id === key ? nightContext(s) : null;
+    if (kind === 'group' || kind === 'trends') return a.totals.games ? groupContext(a) : null;
+    return a.players.some((p) => p.id === key) ? playerContext(a, key) : null;
 }
 
 const inflight = new Map<string, Promise<NoteState>>();
@@ -113,7 +105,7 @@ export async function generateNote(kind: NoteKind, key: string, client: string):
         await record(usageId, res.totalUsage);
         const text = res.text.trim();
         if (!text) throw new Error('empty response');
-        const version = await versionFor(kind, key);
+        const version = await versionFor();
         const row = await prisma.aiNote.upsert({
             where: { kind_key: { kind, key } },
             create: { kind, key, version, content: text, model: AI.model },

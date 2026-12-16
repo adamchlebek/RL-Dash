@@ -42,6 +42,8 @@ export interface NightsResult {
     /** Pooled within-player trend per game in a night. */
     trend: { slope: number; p: number; evidence: Evidence; n: number };
     players: NightPlayer[];
+    /** Players without enough games across enough game numbers yet. */
+    waiting: { playerId: string; name: string; img: string | null; games: number; needs: string }[];
 }
 
 export function computeNights(ds: Dataset): NightsResult {
@@ -120,6 +122,18 @@ export function computeNights(ds: Dataset): NightsResult {
         longest: Math.max(0, ...lengths.values()),
         buckets,
         trend: { slope: t.slope, p: t.p, evidence: evidence(t.p, xs.length), n: xs.length },
-        players
+        players,
+        waiting: [...ds.players.values()]
+            .filter((p) => !players.some((x) => x.playerId === p.id))
+            .map((p) => {
+                const v = per.get(p.id);
+                const games = v?.x.length ?? 0;
+                const spread = v ? new Set(v.x).size : 0;
+                const needs = [
+                    games < 6 ? `${6 - games} more game${6 - games === 1 ? '' : 's'}` : null,
+                    spread < 3 ? 'games at more points in a night (early and late)' : null
+                ].filter(Boolean);
+                return { playerId: p.id, name: p.name, img: p.img, games, needs: needs.join(' and ') || 'more games' };
+            })
     };
 }

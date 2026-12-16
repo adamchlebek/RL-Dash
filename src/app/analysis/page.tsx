@@ -1,10 +1,9 @@
 import type { Metadata } from 'next';
-import { CalendarDays, FileText, ScanSearch } from 'lucide-react';
+import { FileText, ScanSearch, Sparkles } from 'lucide-react';
 import { getAnalysis } from '@/lib/analysis';
 import { aiConfigured } from '@/lib/analysis/ai/config';
 import { readNotes, type NoteState } from '@/lib/analysis/ai/notes';
 import { starterQuestions } from '@/lib/analysis/ai/starters';
-import { getSessions } from '@/lib/insights';
 import { SectionNav } from '@/components/ui/SectionNav';
 import { InfoTip } from '@/components/overview/InfoTip';
 import { LocalTime } from '@/components/ui/local-time';
@@ -40,12 +39,11 @@ function ReportCard({ icon, title, sub, children }: { icon: React.ReactNode; tit
 }
 
 export default async function AnalysisPage(): Promise<React.ReactElement> {
-    const [a, sessions] = await Promise.all([getAnalysis(), getSessions()]);
+    const a = await getAnalysis();
     const ai = aiConfigured();
-    const latest = sessions[0] ?? null;
     const wanted: { kind: NoteState['kind']; key: string }[] = [
         { kind: 'group', key: 'all' },
-        ...(latest ? [{ kind: 'night' as const, key: latest.id }] : []),
+        { kind: 'trends', key: 'all' },
         ...a.players.map((p) => ({ kind: 'scout' as const, key: p.id }))
     ];
     const notes = a.totals.games ? await readNotes(wanted) : [];
@@ -105,26 +103,16 @@ export default async function AnalysisPage(): Promise<React.ReactElement> {
                             <Head
                                 id="claude"
                                 title="Claude's take"
-                                sub="Written from the numbers on this page, refreshed when new games come in"
+                                sub="About the whole group across every game, written from the numbers on this page and refreshed when new games come in"
                                 info="Claude (via the Vercel AI Gateway) is given the computed statistics as JSON and told not to invent numbers and to flag thin data. Each write-up is cached and only rewritten when the data changes. It can still misread things, so the sections below are the source of truth."
                             />
                             <div className="grid gap-4 lg:grid-cols-2">
-                                <ReportCard icon={<FileText />} title="Group report" sub={`${t.games} games · ${t.players} players`}>
+                                <ReportCard icon={<FileText />} title="State of the group" sub={`All ${t.games} games · ${t.players} players`}>
                                     <AiNote initial={note('group', 'all')} enabled={ai} />
                                 </ReportCard>
-                                {latest && (
-                                    <ReportCard
-                                        icon={<CalendarDays />}
-                                        title="Latest night"
-                                        sub={
-                                            <>
-                                                <LocalTime date={latest.start} format="date" /> · {latest.games.length} games
-                                            </>
-                                        }
-                                    >
-                                        <AiNote initial={note('night', latest.id)} enabled={ai} />
-                                    </ReportCard>
-                                )}
+                                <ReportCard icon={<Sparkles />} title="How this group plays" sub="Patterns across every game">
+                                    <AiNote initial={note('trends', 'all')} enabled={ai} />
+                                </ReportCard>
                             </div>
                             <div className="mt-4">
                                 <ReportCard icon={<ScanSearch />} title="Scouting reports" sub="Pick a player">
