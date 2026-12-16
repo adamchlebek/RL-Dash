@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import { Menu, Search, Settings, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { CommandPalette } from './CommandPalette';
+import { SearchPalette } from './SearchPalette';
 
 const NAV = [
     { href: '/', label: 'Overview' },
@@ -34,17 +34,7 @@ export function TopBar(): React.ReactElement {
     const [menuOpen, setMenuOpen] = useState(false);
     const active = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
 
-    useEffect(() => {
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                setPaletteOpen((o) => !o);
-            }
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, []);
-
+    // ⌘K / ⌘F / "/" are handled by the search palette itself.
     useEffect(() => setMenuOpen(false), [path]);
 
     return (
@@ -139,7 +129,7 @@ export function TopBar(): React.ReactElement {
                 )}
             </AnimatePresence>
 
-            <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+            <SearchPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
         </header>
     );
 }
