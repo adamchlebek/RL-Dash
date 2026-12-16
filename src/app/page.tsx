@@ -381,13 +381,6 @@ export default async function Home({
                                     (v) => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
                                 )}
                                 info="Goals minus expected goals (xG), per game. xG estimates how likely each touch was to become a goal from its position, speed and pressure. Positive means finishing better than the chances suggested. xG is only computed for 2v2."
-                            />}
-                                tone="cyan"
-                                rows={rate(
-                                    (p) => (p.tracked ? (p.speedTime / p.tracked) * 0.0223694 : 0),
-                                    (v) => `${v.toFixed(0)} mph`
-                                )}
-                                info="Average car speed over live play (not counting kickoff countdowns or goal replays)."
                             />
                             <LeaderCard
                                 label="Time in the air"
