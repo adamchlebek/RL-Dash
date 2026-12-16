@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Play } from 'lucide-react';
 import { RankBadge } from './RankBadge';
+import { rankTone } from './rankTone';
 import type { VsGroup } from '@/lib/playerQueries';
 import type { GoalProfile } from '@/lib/insights';
 import { CLUTCH, GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
@@ -46,7 +47,7 @@ export function VsGroupGrid({
                           : `${ratio > 1 ? '+' : '−'}${Math.abs((ratio - 1) * 100).toFixed(0)}%`;
                 return (
                     <div key={s.key} className="bg-ink-1 flex min-w-0 flex-col gap-1.5 px-3.5 py-3">
-                        <div className="text-fg-3 flex items-center gap-1 text-[12px]">
+                        <div className="text-fg-2 flex items-center gap-1 text-[12px]">
                             <span className="truncate">{s.label}</span>
                             {info[s.key] && <InfoTip text={info[s.key]} />}
                             {s.rank != null && s.of > 1 && (
@@ -57,7 +58,7 @@ export function VsGroupGrid({
                                     asc={s.lowerBetter === true}
                                     className={cn(
                                         'num ml-auto shrink-0 text-[11px] font-medium',
-                                        s.rank === 1 && s.lowerBetter !== null ? 'text-gold' : 'text-fg-4'
+                                        rankTone(s.rank, s.of, s.lowerBetter === null)
                                     )}
                                 >
                                     #{s.rank}/{s.of}
@@ -91,7 +92,7 @@ export function VsGroupGrid({
                                 </>
                             )}
                         </div>
-                        <div className="num text-fg-4 truncate text-[11.5px]">
+                        <div className="num text-fg-3 truncate text-[11.5px]">
                             {s.sub ? `${s.sub} · ` : ''}group {s.avgDisplay}
                         </div>
                     </div>

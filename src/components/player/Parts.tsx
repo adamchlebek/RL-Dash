@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Play } from 'lucide-react';
 import { RankBadge } from './RankBadge';
+import { rankTone } from './rankTone';
 import type { CareerHigh, CompareStat, Mate, SplitRow } from '@/lib/playerQueries';
 import { LocalTime } from '@/components/ui/local-time';
 import { watchHref } from './watch';
@@ -114,7 +115,7 @@ export function CompareGrid({ stats }: { stats: CompareStat[] }): React.ReactEle
                 const better = s.value >= s.avg;
                 return (
                     <div key={s.key} className="flex flex-col gap-1.5 bg-ink-1 px-4 py-3">
-                        <div className="flex items-center gap-1 text-[12px] text-fg-3">
+                        <div className="flex items-center gap-1 text-[12px] text-fg-2">
                             <span className="truncate">{s.label}</span>
                             {COMPARE_INFO[s.key] && <InfoTip text={COMPARE_INFO[s.key]} />}
                             <RankBadge
@@ -122,7 +123,7 @@ export function CompareGrid({ stats }: { stats: CompareStat[] }): React.ReactEle
                                 board={s.board}
                                 info={COMPARE_INFO[s.key]}
                                 asc={s.lowerBetter}
-                                className={cn('num ml-auto shrink-0 text-[11px] font-medium', s.rank === 1 ? 'text-gold' : 'text-fg-4')}
+                                className={cn('num ml-auto shrink-0 text-[11px] font-medium', rankTone(s.rank, s.of))}
                             >
                                 #{s.rank} of {s.of}
                             </RankBadge>
@@ -132,7 +133,7 @@ export function CompareGrid({ stats }: { stats: CompareStat[] }): React.ReactEle
                             <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${s.max ? (s.value / s.max) * 100 : 0}%`, background: better ? GREEN : 'var(--loss)', opacity: 0.85 }} />
                             <div className="absolute -top-0.5 h-2.5 w-0.5 rounded bg-fg-2" style={{ left: `${s.max ? (s.avg / s.max) * 100 : 0}%` }} title="Group average" />
                         </div>
-                        <div className="num text-[11.5px] text-fg-4">Group avg {s.avgDisplay}</div>
+                        <div className="num text-[11.5px] text-fg-3">Group avg {s.avgDisplay}</div>
                     </div>
                 );
             })}

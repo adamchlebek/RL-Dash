@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { GoalNet } from '@/components/player/GoalNet';
 import { RankBadge } from '@/components/player/RankBadge';
+import { rankTone } from '@/components/player/rankTone';
 import {
     Activity,
     Camera,
@@ -75,7 +76,7 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
                             {r.stat.rank != null && r.stat.of > 1 && (
                                 <div>
                                     <RankBadge label="Rating" board={r.stat.board} info={RATING_INFO}>
-                                        <span className={cn('num font-medium', r.stat.rank === 1 ? 'text-gold' : 'text-fg-2')}>
+                                        <span className={cn('num font-medium', r.stat.rank === 1 || r.stat.rank === r.stat.of ? rankTone(r.stat.rank, r.stat.of) : 'text-fg-2')}>
                                             #{r.stat.rank}
                                         </span>{' '}
                                         of {r.stat.of} players
