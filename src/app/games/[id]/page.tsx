@@ -26,7 +26,7 @@ import { TeamBar, watchHref } from '@/components/game/ui';
 import { SectionNav } from '@/components/ui/SectionNav';
 import { SectionTitle } from '@/components/overview/Cards';
 import type { MomentumPoint } from '@/components/charts/Momentum';
-import { fmtClock, kph } from '@/lib/format';
+import { fmtClock, mph } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 
@@ -198,7 +198,7 @@ export default async function GamePage({
         let detail: string | undefined;
         if (e.type === 'goal') {
             type = 'goal';
-            detail = [e.value ? `${kph(e.value).toFixed(0)} km/h` : null, BUILDUP[e.tags[0] ?? '']]
+            detail = [e.value ? `${mph(e.value).toFixed(0)} mph` : null, BUILDUP[e.tags[0] ?? '']]
                 .filter(Boolean)
                 .join(' · ');
         } else if (
@@ -241,7 +241,7 @@ export default async function GamePage({
                 team: e.team ?? 0,
                 who: index.get(e.playerId!) ?? 0,
                 hard,
-                kph: kph(e.value ?? 0),
+                mph: mph(e.value ?? 0),
                 href: hard ? watchHref(game.id, { t: e.time, player: e.playerId }) : undefined
             };
         });

@@ -143,11 +143,11 @@ export const GROUPS: MetricGroup[] = [
         sub: 'Speed and time off the ground',
         tone: 'violet',
         metrics: [
-            { key: 'speed', label: 'Average speed', kind: 'rate', value: (p) => (p.s.trackedTime ? (p.speedT / p.s.trackedTime) * 0.036 : null), fmt: (v) => `${v.toFixed(0)} km/h` },
+            { key: 'speed', label: 'Average speed', kind: 'rate', value: (p) => (p.s.trackedTime ? (p.speedT / p.s.trackedTime) * 0.0223694 : null), fmt: (v) => `${v.toFixed(0)} mph` },
             { key: 'supersonic', label: 'Supersonic', hint: 'Share of time at max speed', kind: 'rate', value: ofTime('timeSupersonic'), fmt: pct1 },
             { key: 'air', label: 'In the air', kind: 'rate', value: (p) => share(p.s.timeLowAir + p.s.timeHighAir, p.s.trackedTime), fmt: pct1 },
             count('powerslides', 'Powerslides', { fmt: cnt1 }),
-            { key: 'distance', label: 'Distance', kind: 'count', value: (p) => p.s.distance / 100_000, fmt: (v, per) => `${v.toFixed(per ? 2 : 1)} km` }
+            { key: 'distance', label: 'Distance', kind: 'count', value: (p) => p.s.distance / 160_934.4, fmt: (v, per) => `${v.toFixed(per ? 2 : 1)} mi` }
         ]
     },
     {

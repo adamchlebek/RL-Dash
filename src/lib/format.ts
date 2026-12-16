@@ -77,8 +77,8 @@ export function fmtClock(seconds: number): string {
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** Unreal units per second → km/h. */
-export const kph = (uu: number): number => uu * 0.036;
+/** Unreal units (cm) per second → miles per hour. */
+export const mph = (uu: number): number => uu * 0.0223694;
 
-/** Unreal units → kilometres. */
-export const km = (uu: number): number => uu / 100_000;
+/** Unreal units (cm) → miles. */
+export const miles = (uu: number): number => uu / 160_934.4;

@@ -39,7 +39,6 @@ import {
     type Tone
 } from '@/components/overview/Cards';
 import { PlayerTable } from '@/components/overview/PlayerTable';
-import { ShowMore } from '@/components/overview/ShowMore';
 import { StackedBars } from '@/components/overview/Playstyle';
 import { GameRow } from '@/components/game/GameRow';
 import { Avatar } from '@/components/ui/primitives';
@@ -142,7 +141,7 @@ export default async function Home({
         { label: 'Hours played', value: (o.totals.seconds / 3600).toFixed(1) },
         { label: 'Overtimes', value: o.totals.overtimes.toLocaleString() },
         { label: 'Demos', value: o.totals.demos.toLocaleString() },
-        { label: 'Km driven', value: n(o.totals.distance / 100_000) }
+        { label: 'Miles driven', value: n(o.totals.distance / 160_934.4) }
     ];
 
     return (
@@ -232,7 +231,7 @@ export default async function Home({
                             sub={`Per-game averages · at least ${rateMin} game${rateMin === 1 ? '' : 's'} to qualify`}
                             info="Every leader is ranked by a per-game rate (or a percentage), not a running total, so playing more games doesn't push you up the list. Players need a minimum number of games to qualify."
                         />
-                        <ShowMore initial={8} label="career leaders">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                             <LeaderCard
                                 label="Win rate"
                                 icon={<Trophy />}
@@ -388,8 +387,8 @@ export default async function Home({
                                 icon={<Gauge />}
                                 tone="cyan"
                                 rows={rate(
-                                    (p) => (p.tracked ? (p.speedTime / p.tracked) * 0.036 : 0),
-                                    (v) => `${v.toFixed(0)} km/h`
+                                    (p) => (p.tracked ? (p.speedTime / p.tracked) * 0.0223694 : 0),
+                                    (v) => `${v.toFixed(0)} mph`
                                 )}
                                 info="Average car speed over live play (not counting kickoff countdowns or goal replays)."
                             />
@@ -407,12 +406,12 @@ export default async function Home({
                                 info="Share of live play spent off the ground (low air + high air)."
                             />
                             <LeaderCard
-                                label="Km per game"
+                                label="Miles per game"
                                 icon={<Car />}
                                 tone="blue"
                                 rows={rate(
-                                    (p) => p.distance / 100_000 / p.games,
-                                    (v) => `${v.toFixed(1)} km`
+                                    (p) => p.distance / 160_934.4 / p.games,
+                                    (v) => `${v.toFixed(1)} mi`
                                 )}
                                 info="Average distance driven per game."
                             />
@@ -430,7 +429,7 @@ export default async function Home({
                                 rows={rate((p) => p.demosTaken / p.games, d2)}
                                 info="Times this player was demolished by an opponent, per game."
                             />
-                        </ShowMore>
+                        </div>
                     </section>
 
                     {/* Teams */}

@@ -5,7 +5,7 @@ import type { GameDetail, GameEventRow } from '@/lib/queries';
 import type { MatchClock } from './clock';
 import type { Names } from './FieldViews';
 import { Empty, Face, Key, Pill, TeamBar, watchHref } from './ui';
-import { fmtClock, kph } from '@/lib/format';
+import { fmtClock, mph } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const teamColor = (t: number | null | undefined) => (t === 0 ? 'var(--blue)' : t === 1 ? 'var(--orange)' : 'var(--fg-3)');
@@ -89,7 +89,7 @@ export function Kickoffs({ game, clock, names }: { game: GameDetail; clock: Matc
                             </Pill>
                             {goal && <Pill tone="gold">Goal {fmtClock(clock.at(goal.time) - clock.at(duel?.time ?? k.time))} later</Pill>}
                         </span>
-                        <span className="num text-right text-fg-2">{k.value ? `${kph(k.value).toFixed(0)} km/h` : '–'}</span>
+                        <span className="num text-right text-fg-2">{k.value ? `${mph(k.value).toFixed(0)} mph` : '–'}</span>
                         <span className="hidden items-center justify-end gap-1 text-[12px] text-fg-4 group-hover:text-[#a99dff] sm:flex">
                             <Box className="h-3.5 w-3.5" /> Watch
                         </span>

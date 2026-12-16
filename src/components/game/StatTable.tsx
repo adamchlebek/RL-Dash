@@ -7,7 +7,7 @@ import { Avatar } from '@/components/ui/primitives';
 import { InfoTip } from '@/components/overview/Cards';
 import { watchHref } from './ui';
 import { cn } from '@/lib/utils';
-import { kph } from '@/lib/format';
+import { mph } from '@/lib/format';
 
 export interface StatRow {
     id: string;
@@ -63,7 +63,7 @@ export const GROUPS: { id: string; label: string; about: string; cols: Col[] }[]
             { key: 'hardHits', label: 'Hard hits', hint: 'Touches that changed the ball speed a lot', fmt: int },
             { key: 'aerialTouches', label: 'Aerial', hint: 'Touches while in the air', fmt: int },
             { key: 'ballAdvance', label: 'Advance', hint: 'Metres your touches moved the ball towards the opponent goal', fmt: (v) => `${(v / 100).toFixed(0)}m` },
-            { key: 'maxHitSpeed', label: 'Hardest', hint: 'Biggest change in ball speed from one touch (km/h)', fmt: (v) => `${kph(v).toFixed(0)}` }
+            { key: 'maxHitSpeed', label: 'Hardest', hint: 'Biggest change in ball speed from one touch (mph)', fmt: (v) => `${mph(v).toFixed(0)}` }
         ]
     },
     {
@@ -101,8 +101,8 @@ export const GROUPS: { id: string; label: string; about: string; cols: Col[] }[]
         label: 'Movement',
         about: 'Speed and where in the air you spent your time.',
         cols: [
-            { key: 'avgSpeed', label: 'Speed', hint: 'Average speed (km/h)', fmt: (v) => kph(v).toFixed(0) },
-            { key: 'distance', label: 'Distance', hint: 'Distance driven', fmt: (v) => `${(v / 100_000).toFixed(1)}km` },
+            { key: 'avgSpeed', label: 'Speed', hint: 'Average speed (mph)', fmt: (v) => mph(v).toFixed(0) },
+            { key: 'distance', label: 'Distance', hint: 'Distance driven', fmt: (v) => `${(v / 160_934.4).toFixed(1)} mi` },
             { key: 'timeSupersonic', label: 'Supersonic', hint: 'Share of time at max speed', fmt: pct() },
             { key: 'timeGround', label: 'Ground', hint: 'Share of time on the ground', fmt: pct() },
             { key: 'timeLowAir', label: 'Low air', hint: 'Share of time in the air below crossbar height', fmt: pct() },

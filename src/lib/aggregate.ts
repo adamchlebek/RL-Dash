@@ -239,7 +239,7 @@ const emptyPlayer = (id: string, name: string, img: string | null): PlayerAgg =>
     form: []
 });
 
-const kph = (uu: number) => uu * 0.036;
+const mph = (uu: number) => uu * 0.0223694;
 
 export async function getOverview(mode: Mode = 'all') {
     const lines = await prisma.gamePlayer.findMany({
@@ -485,11 +485,11 @@ export async function getOverview(mode: Mode = 'all') {
         ),
         hardestHit: lineRecord(
             (l) => l.maxHitSpeed,
-            (v) => `${kph(v).toFixed(0)} km/h`
+            (v) => `${mph(v).toFixed(0)} mph`
         ),
         fastest: lineRecord(
             (l) => l.avgSpeed,
-            (v) => `${kph(v).toFixed(0)} km/h`
+            (v) => `${mph(v).toFixed(0)} mph`
         ),
         stolen: lineRecord((l) => l.boostStolen, int),
         fifties: lineRecord((l) => l.fiftyWins, int),
@@ -502,7 +502,7 @@ export async function getOverview(mode: Mode = 'all') {
         ),
         slowest: lineRecord(
             (l) => (l.avgSpeed > 0 ? l.avgSpeed : null),
-            (v) => `${kph(v).toFixed(0)} km/h`,
+            (v) => `${mph(v).toFixed(0)} mph`,
             true
         ),
         boostUsed: lineRecord((l) => l.boostUsed, int),
@@ -576,11 +576,11 @@ export async function getOverview(mode: Mode = 'all') {
         return {
             fastestShot: pick(
                 (g) => g.speed,
-                (x) => `${kph(x).toFixed(0)} km/h`
+                (x) => `${mph(x).toFixed(0)} mph`
             ),
             slowestShot: pick(
                 (g) => g.speed,
-                (x) => `${kph(x).toFixed(0)} km/h`,
+                (x) => `${mph(x).toFixed(0)} mph`,
                 true
             ),
             quickest: pick((g) => g.sinceKickoff, secs, true),

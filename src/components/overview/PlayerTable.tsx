@@ -74,8 +74,8 @@ const COLS: Col[] = [
     {
         key: 'speed',
         label: 'Speed',
-        hint: 'Average km/h',
-        value: (p) => (p.tracked ? (p.speedTime / p.tracked) * 0.036 : 0),
+        hint: 'Average mph',
+        value: (p) => (p.tracked ? (p.speedTime / p.tracked) * 0.0223694 : 0),
         fmt: (v) => v.toFixed(0),
         fixed: true
     },

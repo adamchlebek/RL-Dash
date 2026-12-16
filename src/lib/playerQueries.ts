@@ -199,7 +199,7 @@ const COMPARE: { key: string; label: string; v: (a: Agg) => number; fmt: (v: num
     { key: 'demos', label: 'Demos', v: (a) => perGame(a, 'demos'), fmt: (v) => v.toFixed(2) },
     { key: 'fifty', label: '50/50 win %', v: (a) => share(g(a, 'fiftyWins'), g(a, 'fiftyWins') + g(a, 'fiftyLosses')), fmt: (v) => `${v.toFixed(0)}%` },
     { key: 'kickoff', label: 'Kickoff win %', v: (a) => share(g(a, 'kickoffWins'), g(a, 'kickoffWins') + g(a, 'kickoffLosses')), fmt: (v) => `${v.toFixed(0)}%` },
-    { key: 'speed', label: 'Avg speed', v: (a) => (g(a, 'trackedTime') ? (a.speedW / g(a, 'trackedTime')) * 0.036 : 0), fmt: (v) => `${v.toFixed(0)} km/h` },
+    { key: 'speed', label: 'Avg speed', v: (a) => (g(a, 'trackedTime') ? (a.speedW / g(a, 'trackedTime')) * 0.0223694 : 0), fmt: (v) => `${v.toFixed(0)} mph` },
     { key: 'boost', label: 'Avg boost', v: (a) => (g(a, 'trackedTime') ? a.boostW / g(a, 'trackedTime') : 0), fmt: (v) => v.toFixed(0) },
     { key: 'bpm', label: 'Boost / min', v: (a) => (g(a, 'trackedTime') ? a.bpmW / g(a, 'trackedTime') : 0), fmt: (v) => v.toFixed(0) },
     { key: 'supersonic', label: 'Supersonic', v: (a) => share(g(a, 'timeSupersonic'), g(a, 'trackedTime')), fmt: (v) => `${v.toFixed(0)}%` },
@@ -406,7 +406,7 @@ export const getPlayerProfile = cache(async (id: string) => {
         return { value: bv, display: fmt(bv), who: [who(best)], game: ref(best.gameId), gp: best.id };
     };
     const int = (v: number) => v.toLocaleString();
-    const kmh = (v: number) => `${(v * 0.036).toFixed(0)} km/h`;
+    const mphFmt = (v: number) => `${(v * 0.0223694).toFixed(0)} mph`;
     const highs = {
         score: high((l) => l.score, int),
         goals: high((l) => l.goals, int),
@@ -418,8 +418,8 @@ export const getPlayerProfile = cache(async (id: string) => {
         demos: high((l) => l.demos, int),
         fifties: high((l) => l.fiftyWins, int),
         xg: high((l) => l.xg, (v) => v.toFixed(2)),
-        hardestHit: high((l) => l.maxHitSpeed, kmh),
-        fastest: high((l) => l.avgSpeed, kmh),
+        hardestHit: high((l) => l.maxHitSpeed, mphFmt),
+        fastest: high((l) => l.avgSpeed, mphFmt),
         stolen: high((l) => l.boostStolen, (v) => v.toFixed(0)),
         aerials: high((l) => l.aerialTouches, int)
     };

@@ -860,9 +860,9 @@ function Profile({ p }: { p: PlayerProfile }): React.ReactElement {
                                 info="Times they were first to the ball after it changed possession."
                             />
                             <Mini
-                                label="Km driven"
-                                value={(t.distance / 100_000).toFixed(1)}
-                                sub={`${(t.distance / 100_000 / G).toFixed(2)} / game`}
+                                label="Miles driven"
+                                value={(t.distance / 160_934.4).toFixed(1)}
+                                sub={`${(t.distance / 160_934.4 / G).toFixed(2)} / game`}
                             />
                         </MiniGrid>
                     </Card>

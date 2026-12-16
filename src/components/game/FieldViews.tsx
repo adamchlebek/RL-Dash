@@ -3,7 +3,7 @@ import { Box } from 'lucide-react';
 import { BOOST_PADS, FIELD } from '@/lib/field';
 import { HeatLayer, Pitch, toScreen } from '@/components/field/Pitch';
 import type { GameDetail, GameEventRow } from '@/lib/queries';
-import { fmtClock, kph } from '@/lib/format';
+import { fmtClock, mph } from '@/lib/format';
 import { teamOf } from '@/components/ui/primitives';
 import { Face, Key, Pill, watchHref } from './ui';
 import { cn } from '@/lib/utils';
@@ -166,8 +166,8 @@ export function GoalCard({
                 <div className="border-line grid grid-cols-3 gap-2 border-t pt-3">
                     <Mini
                         label="Speed"
-                        value={goal.value != null ? kph(goal.value).toFixed(0) : '–'}
-                        unit="km/h"
+                        value={goal.value != null ? mph(goal.value).toFixed(0) : '–'}
+                        unit="mph"
                     />
                     <Mini
                         label="Air time"

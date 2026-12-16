@@ -11,8 +11,8 @@ export interface TouchPoint {
     team: number;
     who: number;
     hard: boolean;
-    /** km/h of the hit */
-    kph: number;
+    /** mph of the hit */
+    mph: number;
     /** 3D viewer link (hard hits only) */
     href?: string;
 }
@@ -50,7 +50,7 @@ export function TouchMap({ touches, players }: { touches: TouchPoint[]; players:
                     const color = t.team === 0 ? 'var(--blue)' : 'var(--orange)';
                     return t.hard ? (
                         <a key={i} href={t.href} className="cursor-pointer [&:hover>circle]:stroke-[#a99dff]">
-                            <title>{`${players[t.who]?.name ?? ''} · ${t.kph.toFixed(0)} km/h hit · click to watch in 3D`}</title>
+                            <title>{`${players[t.who]?.name ?? ''} · ${t.mph.toFixed(0)} mph hit · click to watch in 3D`}</title>
                             <circle cx={s.sx} cy={s.sy} r={135} fill={color} stroke="#fff" strokeOpacity={0.85} strokeWidth={30} />
                         </a>
                     ) : (

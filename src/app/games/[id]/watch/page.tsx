@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { prisma } from '@/lib/prisma';
-import { kph } from '@/lib/format';
+import { mph } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { WatchClient } from '@/components/viewer/WatchClient';
 import type { Moment, WatchInitial } from '@/components/viewer/ReplayViewer';
@@ -83,7 +83,7 @@ export default async function WatchPage({
             team: e.team ?? actor?.team ?? 0,
             actor: actor?.name ?? 'Unknown',
             other: other?.name ?? null,
-            detail: hard && e.value != null ? `${Math.round(kph(e.value))} km/h` : null,
+            detail: hard && e.value != null ? `${Math.round(mph(e.value))} mph` : null,
             value: e.value
         };
     });
