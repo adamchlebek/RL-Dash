@@ -30,7 +30,9 @@ function statusText(item: UploadItem): React.ReactNode {
         case 'queued':
             return item.retryAt ? <RetryCountdown item={item} /> : (item.error ?? 'Waiting');
         case 'uploading':
-            return item.progress >= 100 ? 'Analyzing frames…' : `Sending ${Math.round(item.progress)}%`;
+            return item.progress >= 100
+                ? 'Analyzing frames…'
+                : `Sending ${Math.round(item.progress)}%`;
         case 'success':
             return 'Analyzed';
         case 'duplicate':
@@ -60,10 +62,10 @@ export function UploadRow({ item }: { item: UploadItem }): React.ReactElement {
     const { retry, cancel } = useUploads();
     const name = item.file.name.replace(/\.replay$/i, '');
     return (
-        <div className="group relative grid grid-cols-[2rem_1fr_auto] items-center gap-2 border-t border-line px-3 py-2 first:border-t-0">
+        <div className="group border-line relative grid grid-cols-[2rem_1fr_auto] items-center gap-2 border-t px-3 py-2 first:border-t-0">
             <span className={cn('mx-auto h-2 w-2 rounded-full', DOT[item.status])} />
             <div className="min-w-0">
-                <div className="truncate text-[13px] text-fg-2" title={item.file.name}>
+                <div className="text-fg-2 truncate text-[13px]" title={item.file.name}>
                     {item.gameId ? (
                         <Link href={`/games/${item.gameId}`} className="hover:text-signal">
                             {name}
@@ -73,7 +75,8 @@ export function UploadRow({ item }: { item: UploadItem }): React.ReactElement {
                     )}
                 </div>
                 <div className={cn('truncate text-[11.5px]', TONE[item.status])}>
-                    {statusText(item)} <span className="text-fg-4">· {fmtBytes(item.file.size)}</span>
+                    {statusText(item)}{' '}
+                    <span className="text-fg-4">· {fmtBytes(item.file.size)}</span>
                 </div>
             </div>
             {item.status === 'error' ? (
@@ -81,13 +84,39 @@ export function UploadRow({ item }: { item: UploadItem }): React.ReactElement {
                     Retry
                 </button>
             ) : item.status === 'queued' || item.status === 'uploading' ? (
-                <button onClick={() => cancel(item.id)} className="label opacity-0 group-hover:opacity-100 hover:!text-loss">
+                <button
+                    onClick={() => cancel(item.id)}
+                    className="label hover:!text-loss opacity-0 group-hover:opacity-100"
+                >
                     Cancel
                 </button>
             ) : null}
             {item.status === 'uploading' && (
-                <span className="absolute bottom-0 left-0 h-px bg-signal transition-[width]" style={{ width: `${Math.min(item.progress, 100)}%` }} />
+                <span
+                    className="bg-signal absolute bottom-0 left-0 h-px transition-[width]"
+                    style={{ width: `${Math.min(item.progress, 100)}%` }}
+                />
             )}
+        </div>
+    );
+}
+
+/** Non-private / pre-2026 replays collapse into one line instead of filling the list. */
+export function SkippedSummary({ items }: { items: UploadItem[] }): React.ReactElement | null {
+    const skipped = items.filter((i) => i.status === 'skipped');
+    if (skipped.length === 0) return null;
+    const reasons = new Map<string, number>();
+    for (const i of skipped) {
+        const r = i.error ?? 'Skipped';
+        reasons.set(r, (reasons.get(r) ?? 0) + 1);
+    }
+    return (
+        <div className="border-line text-fg-3 border-t px-3 py-2.5 text-[12.5px] first:border-t-0">
+            <span className="text-fg-2 font-medium">{skipped.length} skipped</span> ·{' '}
+            {[...reasons.entries()]
+                .sort((a, b) => b[1] - a[1])
+                .map(([r, n]) => `${n} ${r.charAt(0).toLowerCase()}${r.slice(1)}`)
+                .join(' · ')}
         </div>
     );
 }
@@ -109,9 +138,12 @@ export function KeyForm({ className }: { className?: string }): React.ReactEleme
                 onChange={(e) => setValue(e.target.value)}
                 placeholder="Upload password"
                 autoComplete="current-password"
-                className="h-9 min-w-0 flex-1 rounded-lg border border-line-2 bg-ink-0 px-3 text-[13px] text-fg outline-none placeholder:text-fg-4 focus:border-signal"
+                className="border-line-2 bg-ink-0 text-fg placeholder:text-fg-4 focus:border-signal h-9 min-w-0 flex-1 rounded-lg border px-3 text-[13px] outline-none"
             />
-            <button type="submit" className="h-9 rounded-lg bg-signal px-4 text-[13px] font-semibold text-white hover:brightness-110">
+            <button
+                type="submit"
+                className="bg-signal h-9 rounded-lg px-4 text-[13px] font-semibold text-white hover:brightness-110"
+            >
                 Unlock
             </button>
         </form>
@@ -119,19 +151,25 @@ export function KeyForm({ className }: { className?: string }): React.ReactEleme
 }
 
 export function UploadTray(): React.ReactElement | null {
-    const { items, counts, trayOpen, setTrayOpen, clearFinished, retryFailed, uploadKey } = useUploads();
+    const { items, counts, trayOpen, setTrayOpen, clearFinished, retryFailed, uploadKey } =
+        useUploads();
     if (items.length === 0) return null;
     const needsKey = !uploadKey && counts.queued > 0;
 
     return (
         <div className="fixed right-4 bottom-4 z-50 w-[min(380px,calc(100vw-2rem))]">
-            <div className="panel overflow-hidden shadow-[0_24px_60px_rgb(0_0_0/0.6)] !rounded-2xl">
+            <div className="panel overflow-hidden !rounded-2xl shadow-[0_24px_60px_rgb(0_0_0/0.6)]">
                 <button
                     onClick={() => setTrayOpen(!trayOpen)}
                     className="flex w-full items-center gap-3 px-3 py-2.5 text-left"
                 >
-                    <span className={cn('h-2 w-2 rounded-full', counts.active ? 'animate-pulse bg-signal' : 'bg-fg-4')} />
-                    <span className="flex-1 text-[13px] font-medium text-fg-2">
+                    <span
+                        className={cn(
+                            'h-2 w-2 rounded-full',
+                            counts.active ? 'bg-signal animate-pulse' : 'bg-fg-4'
+                        )}
+                    />
+                    <span className="text-fg-2 flex-1 text-[13px] font-medium">
                         {needsKey
                             ? 'Waiting for password'
                             : counts.active
@@ -140,30 +178,49 @@ export function UploadTray(): React.ReactElement | null {
                     </span>
                     <span className="label">{trayOpen ? 'Hide' : 'Show'}</span>
                 </button>
-                <div className="h-px bg-line">
-                    <div className="h-px bg-signal transition-[width] duration-500" style={{ width: `${(counts.done / Math.max(1, counts.total)) * 100}%` }} />
+                <div className="bg-line h-px">
+                    <div
+                        className="bg-signal h-px transition-[width] duration-500"
+                        style={{ width: `${(counts.done / Math.max(1, counts.total)) * 100}%` }}
+                    />
                 </div>
                 <AnimatePresence initial={false}>
                     {trayOpen && (
-                        <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} className="overflow-hidden">
+                        <motion.div
+                            initial={{ height: 0 }}
+                            animate={{ height: 'auto' }}
+                            exit={{ height: 0 }}
+                            className="overflow-hidden"
+                        >
                             {needsKey && (
-                                <div className="border-b border-line p-3">
-                                    <p className="mb-2 text-[12.5px] text-fg-2">Uploads are locked. Enter the password to start.</p>
+                                <div className="border-line border-b p-3">
+                                    <p className="text-fg-2 mb-2 text-[12.5px]">
+                                        Uploads are locked. Enter the password to start.
+                                    </p>
                                     <KeyForm />
                                 </div>
                             )}
                             <div className="max-h-[50vh] overflow-y-auto">
-                                {items.map((it) => (
-                                    <UploadRow key={it.id} item={it} />
-                                ))}
+                                {items
+                                    .filter((it) => it.status !== 'skipped')
+                                    .map((it) => (
+                                        <UploadRow key={it.id} item={it} />
+                                    ))}
+                                <SkippedSummary items={items} />
                             </div>
                             {counts.done > 0 && (
-                                <div className="flex gap-4 border-t border-line px-3 py-2">
-                                    <button onClick={clearFinished} className="label hover:!text-fg">
+                                <div className="border-line flex gap-4 border-t px-3 py-2">
+                                    <button
+                                        onClick={clearFinished}
+                                        className="label hover:!text-fg"
+                                    >
                                         Clear finished
                                     </button>
                                     {counts.error > 0 && (
-                                        <button onClick={retryFailed} className="label hover:!text-fg">
+                                        <button
+                                            onClick={retryFailed}
+                                            className="label hover:!text-fg"
+                                        >
                                             Retry failed
                                         </button>
                                     )}
