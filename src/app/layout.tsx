@@ -1,62 +1,43 @@
+import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
-import './globals.css';
-import { BackgroundPolling } from '@/components/BackgroundPolling';
-import { Navigation } from '@/components/Navigation';
 import { Analytics } from '@vercel/analytics/react';
 import { Toaster } from 'sonner';
-import { ThemeProvider, themeInitScript } from '@/providers/ThemeProvider';
+import './globals.css';
+import { TopBar } from '@/components/shell/TopBar';
 import { UploadProvider } from '@/components/upload/UploadProvider';
 import { GlobalDropZone } from '@/components/upload/GlobalDropZone';
 import { UploadTray } from '@/components/upload/UploadTray';
-import { RealtimeSync } from '@/components/RealtimeSync';
-import { metadata } from './metadata';
 
-export { metadata };
+const geist = Geist({ variable: '--font-geist', subsets: ['latin'] });
+const geistMono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin'] });
 
-const geistSans = Geist({
-    variable: '--font-geist-sans',
-    subsets: ['latin']
-});
+export const metadata: Metadata = {
+    title: { default: 'RL Dash', template: '%s · RL Dash' },
+    description: 'Every private match we play, taken apart frame by frame.',
+    icons: { icon: '/favicon.ico' }
+};
 
-const geistMono = Geist_Mono({
-    variable: '--font-geist-mono',
-    subsets: ['latin']
-});
-
-export default function RootLayout({
-    children
-}: {
-    children: React.ReactNode;
-}): React.ReactElement {
+export default function RootLayout({ children }: { children: React.ReactNode }): React.ReactElement {
     return (
-        <html lang="en" className="dark" suppressHydrationWarning>
-            <head>
-                <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
-            </head>
-            <body className={`${geistSans.variable} ${geistMono.variable} min-h-screen font-sans`}>
-                <ThemeProvider>
-                    <UploadProvider>
-                        <div className="app-backdrop" />
-                        <Navigation />
-                        <main className="mx-auto w-full max-w-[90rem] px-4 pt-8 pb-24 sm:px-6 lg:px-8">
-                            {children}
-                        </main>
-                        <GlobalDropZone />
-                        <UploadTray />
-                        <RealtimeSync />
-                        <BackgroundPolling />
-                        <Analytics />
-                        <Toaster
-                            position="bottom-left"
-                            toastOptions={{
-                                classNames: {
-                                    toast: '!bg-surface !border-border !text-foreground !rounded-xl !shadow-2xl',
-                                    description: '!text-muted'
-                                }
-                            }}
-                        />
-                    </UploadProvider>
-                </ThemeProvider>
+        <html lang="en" className={`${geist.variable} ${geistMono.variable}`}>
+            <body className="min-h-screen font-sans text-[14px] leading-relaxed">
+                <UploadProvider>
+                    <div className="backdrop" aria-hidden />
+                    <TopBar />
+                    <main className="mx-auto w-full max-w-[96rem] px-4 pt-6 pb-28 sm:px-6 lg:px-10">{children}</main>
+                    <GlobalDropZone />
+                    <UploadTray />
+                    <Analytics />
+                    <Toaster
+                        position="bottom-left"
+                        toastOptions={{
+                            classNames: {
+                                toast: '!bg-ink-2 !border-line-2 !text-fg !rounded-xl !font-sans',
+                                description: '!text-fg-2'
+                            }
+                        }}
+                    />
+                </UploadProvider>
             </body>
         </html>
     );

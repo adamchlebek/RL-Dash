@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { UploadCloud } from 'lucide-react';
 import { useUploads } from './UploadProvider';
 
 /** Recursively collect files from a drop, including dropped folders. */
@@ -81,18 +80,13 @@ export function GlobalDropZone(): React.ReactElement | null {
     }, [addFiles]);
 
     if (!active) return null;
-
     return (
-        <div className="animate-fade-in pointer-events-none fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-6 backdrop-blur-md">
-            <div className="border-accent/70 bg-surface/90 shadow-card relative flex w-full max-w-xl flex-col items-center rounded-3xl border-2 border-dashed px-10 py-16 text-center">
-                <div className="bg-accent-soft text-accent mb-5 flex h-16 w-16 items-center justify-center rounded-2xl">
-                    <UploadCloud className="h-8 w-8 animate-bounce" />
-                </div>
-                <p className="text-foreground text-xl font-semibold tracking-tight">
-                    Drop replays to upload
-                </p>
-                <p className="text-muted mt-2 text-sm">
-                    .replay files or whole folders. Everything else gets ignored.
+        <div className="pointer-events-none fixed inset-0 z-[100] bg-ink-0/80 backdrop-blur-sm">
+            <div className="absolute inset-4 rounded-3xl border-2 border-dashed border-signal/60" />
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center">
+                <p className="text-[clamp(32px,5vw,56px)] font-semibold tracking-tight">Drop replays to analyze</p>
+                <p className="max-w-md text-fg-2">
+                    Files or whole folders. Only private matches are kept; everything else is skipped on your machine.
                 </p>
             </div>
         </div>

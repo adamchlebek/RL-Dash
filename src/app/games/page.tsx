@@ -1,185 +1,117 @@
-'use client';
-
-import { useMemo, useState } from 'react';
-import { format, isThisWeek, isToday, isYesterday } from 'date-fns';
-import { Search, Trophy, X } from 'lucide-react';
-import { useApi } from '@/lib/api';
-import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { EmptyState, Input, PageHeader } from '@/components/ui/misc';
-import { MatchRow } from '@/components/game/MatchRow';
-import { MatchRowSkeleton } from '@/components/GameHistoryTable';
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import type { Metadata } from 'next';
+import { GAMES_PAGE_SIZE, gamesHref, getGamesList, parseGameFilters } from '@/lib/leaderQueries';
+import { GameFiltersBar } from '@/components/games-list/Filters';
+import { GameListRow } from '@/components/games-list/GameListRow';
+import { Avatar } from '@/components/ui/primitives';
+import { fmtClock, plural } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { GameHistoryResult } from '@/models/stats';
-import { plural } from '@/lib/format';
 
-const PAGE = 30;
+export const dynamic = 'force-dynamic';
+export const metadata: Metadata = { title: 'Games' };
 
-function groupLabel(d: Date): string {
-    if (isToday(d)) return 'Today';
-    if (isYesterday(d)) return 'Yesterday';
-    if (isThisWeek(d, { weekStartsOn: 1 })) return 'This week';
-    return format(d, 'MMMM yyyy');
-}
+export default async function GamesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }): Promise<React.ReactElement> {
+    const filters = parseGameFilters(await searchParams);
+    const data = await getGamesList(filters);
+    // Drop unknown player ids from the URL rather than showing an empty "Player" record.
+    const known = filters.players.filter((id) => data.players.some((p) => p.id === id));
+    if (known.length !== filters.players.length) redirect(gamesHref(filters, { players: known, result: known.length ? filters.result : null }));
+    const names = new Map(data.players.map((p) => [p.id, p]));
+    const page = Math.min(filters.page, data.pages);
+    const from = data.total ? (page - 1) * GAMES_PAGE_SIZE + 1 : 0;
+    const to = Math.min(data.total, page * GAMES_PAGE_SIZE);
 
-export default function GamesPage(): React.ReactElement {
-    const { data, isLoading, error } = useApi<GameHistoryResult[]>('/api/stats/games');
-    const games = useMemo(() => data ?? [], [data]);
-    const [query, setQuery] = useState('');
-    const [selected, setSelected] = useState<string[]>([]);
-    const [limit, setLimit] = useState(PAGE);
-
-    // Most active players first, for the quick filter chips.
-    const topPlayers = useMemo(() => {
-        const counts = new Map<string, number>();
-        for (const g of games)
-            for (const p of [...g.winningTeam, ...g.losingTeam])
-                counts.set(p, (counts.get(p) ?? 0) + 1);
-        return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
-    }, [games]);
-
-    const filtered = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        return games.filter((g) => {
-            const all = [...g.winningTeam, ...g.losingTeam];
-            if (selected.length && !selected.every((s) => all.includes(s))) return false;
-            if (q && !all.some((p) => p.toLowerCase().includes(q))) return false;
-            return true;
-        });
-    }, [games, query, selected]);
-
-    const groups = useMemo(() => {
-        const out: { label: string; games: GameHistoryResult[] }[] = [];
-        for (const g of filtered.slice(0, limit)) {
-            const label = groupLabel(new Date(g.date));
-            const last = out[out.length - 1];
-            if (last?.label === label) last.games.push(g);
-            else out.push({ label, games: [g] });
-        }
-        return out;
-    }, [filtered, limit]);
-
-    const toggle = (name: string) => {
-        setLimit(PAGE);
-        setSelected((s) => (s.includes(name) ? s.filter((x) => x !== name) : [...s, name]));
-    };
-
-    const filtering = query.trim() !== '' || selected.length > 0;
+    const kpis: { label: string; value: string }[] = [
+        { label: 'Games', value: data.total.toLocaleString() },
+        { label: 'Goals / game', value: data.total ? data.goalsPerGame.toFixed(1) : '–' },
+        { label: 'Average length', value: data.total ? fmtClock(data.avgDuration) : '–' },
+        { label: 'Overtimes', value: data.overtimes ? `${data.overtimes} · ${((data.overtimes / data.total) * 100).toFixed(0)}%` : data.total ? '0' : '–' }
+    ];
 
     return (
-        <div className="space-y-6">
-            <PageHeader
-                eyebrow="Match history"
-                title="Games"
-                description={
-                    isLoading
-                        ? 'Loading games…'
-                        : `${plural(games.length, 'game')} recorded${
-                              filtering ? ` · ${filtered.length.toLocaleString()} match your filters` : ''
-                          }`
-                }
-            />
+        <div className="flex flex-col gap-6 pt-4">
+            <header>
+                <h1 className="text-[40px] leading-tight font-bold tracking-tight">Games</h1>
+                <p className="text-fg-3">Every private match, newest first</p>
+            </header>
 
-            <div className="flex flex-col gap-3">
-                <Input
-                    icon={<Search />}
-                    placeholder="Search by player name…"
-                    value={query}
-                    onChange={(e) => {
-                        setQuery(e.target.value);
-                        setLimit(PAGE);
-                    }}
-                    className="max-w-md"
-                />
-                {topPlayers.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-subtle mr-1 text-xs">Played in:</span>
-                        {topPlayers.map(([name, n]) => {
-                            const on = selected.includes(name);
-                            return (
-                                <button
-                                    key={name}
-                                    onClick={() => toggle(name)}
-                                    className={cn(
-                                        'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-                                        on
-                                            ? 'border-accent bg-accent-soft text-accent'
-                                            : 'border-border bg-surface text-muted hover:text-foreground hover:border-border-strong'
-                                    )}
-                                >
-                                    {name}
-                                    <span className="tabular opacity-60">{n}</span>
-                                </button>
-                            );
-                        })}
-                        {filtering && (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                    setSelected([]);
-                                    setQuery('');
-                                }}
-                            >
-                                <X /> Clear
-                            </Button>
-                        )}
+            <GameFiltersBar filters={filters} players={data.players} maps={data.maps} />
+
+            <div className="flex flex-wrap gap-px overflow-hidden rounded-[14px] border border-line bg-line">
+                {kpis.map((k) => (
+                    <div key={k.label} className="min-w-[8rem] flex-1 bg-ink-1 px-4 py-3">
+                        <div className="text-[12px] text-fg-3">{k.label}</div>
+                        <div className="num text-[22px] font-semibold tracking-tight">{k.value}</div>
                     </div>
-                )}
+                ))}
+                {data.record.map((r) => {
+                    const p = names.get(r.id);
+                    const g = r.wins + r.losses;
+                    return (
+                        <div key={r.id} className="min-w-[10rem] flex-1 bg-ink-1 px-4 py-3">
+                            <div className="flex items-center gap-1.5 text-[12px] text-fg-3">
+                                {p && <Avatar name={p.name} src={p.img} size={14} className="!rounded-full" />}
+                                <span className="truncate">{p?.name ?? 'Player'} W–L</span>
+                            </div>
+                            <div className="flex items-baseline gap-2">
+                                <span className="num text-[22px] font-semibold tracking-tight">
+                                    <span className={r.wins ? 'text-[#34d399]' : 'text-fg-3'}>{r.wins}</span>
+                                    <span className="text-fg-4">–</span>
+                                    <span className={r.losses ? 'text-loss' : 'text-fg-3'}>{r.losses}</span>
+                                </span>
+                                {g > 0 && <span className="num text-[13px] text-fg-3">{((r.wins / g) * 100).toFixed(0)}%</span>}
+                            </div>
+                        </div>
+                    );
+                })}
             </div>
 
-            {isLoading && !data ? (
-                <Card className="divide-border divide-y overflow-hidden">
-                    {Array.from({ length: 8 }).map((_, i) => (
-                        <MatchRowSkeleton key={i} />
-                    ))}
-                </Card>
-            ) : error ? (
-                <Card>
-                    <EmptyState icon={<Trophy />} title="Couldn't load games" description={error.message} />
-                </Card>
-            ) : filtered.length === 0 ? (
-                <Card>
-                    <EmptyState
-                        icon={<Trophy />}
-                        title={filtering ? 'No games match' : 'No games yet'}
-                        description={
-                            filtering
-                                ? 'Try another name or clear the filters.'
-                                : 'Drop .replay files anywhere on the page to get started.'
-                        }
-                    />
-                </Card>
-            ) : (
-                <div className="space-y-6">
-                    {groups.map((group) => (
-                        <section key={group.label} className="animate-fade-in">
-                            <div className="mb-2 flex items-baseline justify-between px-1">
-                                <h2 className="text-foreground text-sm font-semibold">{group.label}</h2>
-                                <span className="text-subtle tabular text-xs">
-                                    {group.games.length} game{group.games.length === 1 ? '' : 's'}
-                                </span>
-                            </div>
-                            <Card className="divide-border divide-y overflow-hidden">
-                                {group.games.map((g) => (
-                                    <MatchRow
-                                        key={g.id}
-                                        game={g}
-                                        perspective={selected.length === 1 ? selected[0] : undefined}
-                                    />
-                                ))}
-                            </Card>
-                        </section>
-                    ))}
-                    {filtered.length > limit && (
-                        <div className="flex justify-center">
-                            <Button onClick={() => setLimit((l) => l + PAGE)}>
-                                Load more · {(filtered.length - limit).toLocaleString()} left
-                            </Button>
-                        </div>
-                    )}
+            {data.total === 0 ? (
+                <div className="panel px-6 py-20 text-center text-fg-3">
+                    No games match these filters.{' '}
+                    <Link href="/games" className="text-signal hover:underline">
+                        Clear filters
+                    </Link>
                 </div>
+            ) : (
+                <>
+                    <div className="panel overflow-hidden">
+                        {data.games.map((g) => (
+                            <GameListRow key={g.id} game={g} focus={filters.players} />
+                        ))}
+                    </div>
+
+                    <nav className="flex items-center justify-between text-[13px] text-fg-3">
+                        <span className="num">
+                            {from.toLocaleString()}–{to.toLocaleString()} of {plural(data.total, 'game')}
+                        </span>
+                        {data.pages > 1 && (
+                            <div className="flex items-center gap-2">
+                                <PageLink href={gamesHref(filters, { page: page - 1 })} disabled={page <= 1}>
+                                    <ChevronLeft className="h-4 w-4" /> Newer
+                                </PageLink>
+                                <span className="num px-1">
+                                    Page {page} of {data.pages}
+                                </span>
+                                <PageLink href={gamesHref(filters, { page: page + 1 })} disabled={page >= data.pages}>
+                                    Older <ChevronRight className="h-4 w-4" />
+                                </PageLink>
+                            </div>
+                        )}
+                    </nav>
+                </>
             )}
         </div>
+    );
+}
+
+function PageLink({ href, disabled, children }: { href: string; disabled: boolean; children: React.ReactNode }): React.ReactElement {
+    if (disabled) return <span className="flex items-center gap-1 rounded-lg border border-line px-3 py-1.5 text-fg-4">{children}</span>;
+    return (
+        <Link href={href} className={cn('flex items-center gap-1 rounded-lg border border-line bg-ink-1 px-3 py-1.5 text-fg-2 transition-colors hover:border-line-2 hover:text-fg')}>
+            {children}
+        </Link>
     );
 }

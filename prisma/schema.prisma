@@ -8,271 +8,228 @@ datasource db {
   directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
-model Replay {
-  id              String        @id @default(uuid())
-  ballchasingId   String        @unique
-  fileName        String?
-  status          String
-  uploadedAt      DateTime      @default(now())
-  processedAt     DateTime?
-  storageFilePath String?       @map("storage_file_path")
-  rocketLeagueId  String?       @map("rocket_league_id")
-  matchGuid       String?       @map("match_guid")
-  title           String?
-  mapCode         String?       @map("map_code")
-  mapName         String?       @map("map_name")
-  matchType       String?       @map("match_type")
-  teamSize        Int?          @map("team_size")
-  playlistId      String?       @map("playlist_id")
-  playlistName    String?       @map("playlist_name")
-  duration        Int?
-  overtime        Boolean?      @default(false)
-  overtimeSeconds Int?          @map("overtime_seconds")
-  season          Int?
-  seasonType      String?       @map("season_type")
-  date            DateTime?
-  dateHasTimezone Boolean?      @map("date_has_timezone")
-  visibility      String?
-  link            String?
-  created         DateTime?
-  uploaderId      String?
-  blueTeamId      String?
-  orangeTeamId    String?
-  blueTeam        Team?         @relation("BlueTeam", fields: [blueTeamId], references: [id])
-  orangeTeam      Team?         @relation("OrangeTeam", fields: [orangeTeamId], references: [id])
-  uploader        Uploader?     @relation(fields: [uploaderId], references: [id])
-  bluePlayers     Player[]      @relation("BlueTeamPlayers")
-  orangePlayers   Player[]      @relation("OrangeTeamPlayers")
-  groups          ReplayGroup[] @relation("ReplayToReplayGroup")
-}
-
-model Uploader {
-  id         String   @id @default(uuid())
-  steamId    String   @unique @map("steam_id")
+/// A person, identified by their platform account. Names change; ids don't.
+model Player {
+  id         String       @id @default(uuid())
+  platform   String
+  platformId String       @map("platform_id")
   name       String
-  profileUrl String?  @map("profile_url")
-  avatar     String?
-  replays    Replay[]
-}
-
-model ReplayGroup {
-  id            String   @id @default(uuid())
-  ballchasingId String   @unique @map("ballchasing_id")
-  name          String
-  link          String?
-  replays       Replay[] @relation("ReplayToReplayGroup")
-}
-
-model Team {
-  id                                       String   @id @default(uuid())
-  color                                    String
-  name                                     String?
-  possessionTime                           Float?   @map("possession_time")
-  timeInSide                               Float?   @map("time_in_side")
-  shots                                    Int?
-  shotsAgainst                             Int?     @map("shots_against")
-  goals                                    Int?
-  goalsAgainst                             Int?     @map("goals_against")
-  saves                                    Int?
-  assists                                  Int?
-  score                                    Int?
-  shootingPercentage                       Float?   @map("shooting_percentage")
-  boostBPM                                 Float?   @map("boost_bpm")
-  boostBCPM                                Float?   @map("boost_bcpm")
-  boostAvgAmount                           Float?   @map("boost_avg_amount")
-  boostAmountCollected                     Int?     @map("boost_amount_collected")
-  boostAmountStolen                        Int?     @map("boost_amount_stolen")
-  boostAmountCollectedBig                  Int?     @map("boost_amount_collected_big")
-  boostAmountStolenBig                     Int?     @map("boost_amount_stolen_big")
-  boostAmountCollectedSmall                Int?     @map("boost_amount_collected_small")
-  boostAmountStolenSmall                   Int?     @map("boost_amount_stolen_small")
-  boostCountCollectedBig                   Int?     @map("boost_count_collected_big")
-  boostCountStolenBig                      Int?     @map("boost_count_stolen_big")
-  boostCountCollectedSmall                 Int?     @map("boost_count_collected_small")
-  boostCountStolenSmall                    Int?     @map("boost_count_stolen_small")
-  boostAmountOverfill                      Int?     @map("boost_amount_overfill")
-  boostAmountOverfillStolen                Int?     @map("boost_amount_overfill_stolen")
-  boostAmountUsedWhileSupersonic           Int?     @map("boost_amount_used_while_supersonic")
-  boostTimeZeroBoost                       Float?   @map("boost_time_zero_boost")
-  boostTimeFullBoost                       Float?   @map("boost_time_full_boost")
-  boostTimeBoost0_25                       Float?   @map("boost_time_boost_0_25")
-  boostTimeBoost25_50                      Float?   @map("boost_time_boost_25_50")
-  boostTimeBoost50_75                      Float?   @map("boost_time_boost_50_75")
-  boostTimeBoost75_100                     Float?   @map("boost_time_boost_75_100")
-  movementTotalDistance                    Int?     @map("movement_total_distance")
-  movementTimeSupersonicSpeed              Float?   @map("movement_time_supersonic_speed")
-  movementTimeBoostSpeed                   Float?   @map("movement_time_boost_speed")
-  movementTimeSlowSpeed                    Float?   @map("movement_time_slow_speed")
-  movementTimeGround                       Float?   @map("movement_time_ground")
-  movementTimeLowAir                       Float?   @map("movement_time_low_air")
-  movementTimeHighAir                      Float?   @map("movement_time_high_air")
-  movementTimePowerslide                   Float?   @map("movement_time_powerslide")
-  movementCountPowerslide                  Int?     @map("movement_count_powerslide")
-  positioningTimeDefensiveThird            Float?   @map("positioning_time_defensive_third")
-  positioningTimeNeutralThird              Float?   @map("positioning_time_neutral_third")
-  positioningTimeOffensiveThird            Float?   @map("positioning_time_offensive_third")
-  positioningTimeDefensiveHalf             Float?   @map("positioning_time_defensive_half")
-  positioningTimeOffensiveHalf             Float?   @map("positioning_time_offensive_half")
-  positioningTimeBehindBall                Float?   @map("positioning_time_behind_ball")
-  positioningTimeInfrontBall               Float?   @map("positioning_time_infront_ball")
-  demoInflicted                            Int?     @map("demo_inflicted")
-  demoTaken                                Int?     @map("demo_taken")
-  boostPercentBoost0_25                    Float?   @map("boost_percent_boost_0_25")
-  boostPercentBoost25_50                   Float?   @map("boost_percent_boost_25_50")
-  boostPercentBoost50_75                   Float?   @map("boost_percent_boost_50_75")
-  boostPercentBoost75_100                  Float?   @map("boost_percent_boost_75_100")
-  boostPercentFullBoost                    Float?   @map("boost_percent_full_boost")
-  boostPercentZeroBoost                    Float?   @map("boost_percent_zero_boost")
-  goalsAgainstWhileLastDefender            Int?     @map("goals_against_while_last_defender")
-  movementAvgPowerslideDuration            Float?   @map("movement_avg_powerslide_duration")
-  movementAvgSpeed                         Float?   @map("movement_avg_speed")
-  movementAvgSpeedPercentage               Float?   @map("movement_avg_speed_percentage")
-  movementPercentBoostSpeed                Float?   @map("movement_percent_boost_speed")
-  movementPercentGround                    Float?   @map("movement_percent_ground")
-  movementPercentHighAir                   Float?   @map("movement_percent_high_air")
-  movementPercentLowAir                    Float?   @map("movement_percent_low_air")
-  movementPercentSlowSpeed                 Float?   @map("movement_percent_slow_speed")
-  movementPercentSupersonicSpeed           Float?   @map("movement_percent_supersonic_speed")
-  positioningAvgDistanceToBall             Float?   @map("positioning_avg_distance_to_ball")
-  positioningAvgDistanceToBallNoPossession Float?   @map("positioning_avg_distance_to_ball_no_possession")
-  positioningAvgDistanceToBallPossession   Float?   @map("positioning_avg_distance_to_ball_possession")
-  positioningAvgDistanceToMates            Float?   @map("positioning_avg_distance_to_mates")
-  positioningPercentBehindBall             Float?   @map("positioning_percent_behind_ball")
-  positioningPercentClosestToBall          Float?   @map("positioning_percent_closest_to_ball")
-  positioningPercentDefensiveHalf          Float?   @map("positioning_percent_defensive_half")
-  positioningPercentDefensiveThird         Float?   @map("positioning_percent_defensive_third")
-  positioningPercentFarthestFromBall       Float?   @map("positioning_percent_farthest_from_ball")
-  positioningPercentInfrontBall            Float?   @map("positioning_percent_infront_ball")
-  positioningPercentMostBack               Float?   @map("positioning_percent_most_back")
-  positioningPercentMostForward            Float?   @map("positioning_percent_most_forward")
-  positioningPercentNeutralThird           Float?   @map("positioning_percent_neutral_third")
-  positioningPercentOffensiveHalf          Float?   @map("positioning_percent_offensive_half")
-  positioningPercentOffensiveThird         Float?   @map("positioning_percent_offensive_third")
-  positioningTimeClosestToBall             Float?   @map("positioning_time_closest_to_ball")
-  positioningTimeFarthestFromBall          Float?   @map("positioning_time_farthest_from_ball")
-  positioningTimeMostBack                  Float?   @map("positioning_time_most_back")
-  positioningTimeMostForward               Float?   @map("positioning_time_most_forward")
-  players                                  Player[]
-  blueReplays                              Replay[] @relation("BlueTeam")
-  orangeReplays                            Replay[] @relation("OrangeTeam")
-}
-
-model GlobalPlayer {
-  id           String   @id @default(uuid())
-  platform     String
-  platformId   String   @map("platform_id")
-  name         String
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  forfeitCount Int?     @default(0)
-  imageUrl     String?
-  players      Player[]
+  imageUrl   String?      @map("image_url")
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+  games      GamePlayer[]
 
   @@unique([platform, platformId])
+  @@map("players")
 }
 
-model Player {
-  id                                       String       @id @default(uuid())
-  name                                     String
-  platform                                 String
-  platformId                               String       @map("platform_id")
-  carId                                    Int?         @map("car_id")
-  carName                                  String?      @map("car_name")
-  startTime                                Float?       @map("start_time")
-  endTime                                  Float?       @map("end_time")
-  steeringSensitivity                      Float?       @map("steering_sensitivity")
-  mvp                                      Boolean?     @default(false)
-  teamId                                   String?
-  score                                    Int?
-  goals                                    Int?
-  assists                                  Int?
-  saves                                    Int?
-  shots                                    Int?
-  shotsAgainst                             Int?         @map("shots_against")
-  goalsAgainst                             Int?         @map("goals_against")
-  shootingPercentage                       Float?       @map("shooting_percentage")
-  boostBPM                                 Float?       @map("boost_bpm")
-  boostBCPM                                Float?       @map("boost_bcpm")
-  boostAvgAmount                           Float?       @map("boost_avg_amount")
-  boostAmountCollected                     Int?         @map("boost_amount_collected")
-  boostAmountStolen                        Int?         @map("boost_amount_stolen")
-  boostAmountCollectedBig                  Int?         @map("boost_amount_collected_big")
-  boostAmountStolenBig                     Int?         @map("boost_amount_stolen_big")
-  boostAmountCollectedSmall                Int?         @map("boost_amount_collected_small")
-  boostAmountStolenSmall                   Int?         @map("boost_amount_stolen_small")
-  boostCountCollectedBig                   Int?         @map("boost_count_collected_big")
-  boostCountStolenBig                      Int?         @map("boost_count_stolen_big")
-  boostCountCollectedSmall                 Int?         @map("boost_count_collected_small")
-  boostCountStolenSmall                    Int?         @map("boost_count_stolen_small")
-  boostAmountOverfill                      Int?         @map("boost_amount_overfill")
-  boostAmountOverfillStolen                Int?         @map("boost_amount_overfill_stolen")
-  boostAmountUsedWhileSupersonic           Int?         @map("boost_amount_used_while_supersonic")
-  boostTimeZeroBoost                       Float?       @map("boost_time_zero_boost")
-  boostPercentZeroBoost                    Float?       @map("boost_percent_zero_boost")
-  boostTimeFullBoost                       Float?       @map("boost_time_full_boost")
-  boostPercentFullBoost                    Float?       @map("boost_percent_full_boost")
-  boostTimeBoost0_25                       Float?       @map("boost_time_boost_0_25")
-  boostTimeBoost25_50                      Float?       @map("boost_time_boost_25_50")
-  boostTimeBoost50_75                      Float?       @map("boost_time_boost_50_75")
-  boostTimeBoost75_100                     Float?       @map("boost_time_boost_75_100")
-  boostPercentBoost0_25                    Float?       @map("boost_percent_boost_0_25")
-  boostPercentBoost25_50                   Float?       @map("boost_percent_boost_25_50")
-  boostPercentBoost50_75                   Float?       @map("boost_percent_boost_50_75")
-  boostPercentBoost75_100                  Float?       @map("boost_percent_boost_75_100")
-  movementAvgSpeed                         Float?       @map("movement_avg_speed")
-  movementTotalDistance                    Int?         @map("movement_total_distance")
-  movementTimeSupersonicSpeed              Float?       @map("movement_time_supersonic_speed")
-  movementTimeBoostSpeed                   Float?       @map("movement_time_boost_speed")
-  movementTimeSlowSpeed                    Float?       @map("movement_time_slow_speed")
-  movementTimeGround                       Float?       @map("movement_time_ground")
-  movementTimeLowAir                       Float?       @map("movement_time_low_air")
-  movementTimeHighAir                      Float?       @map("movement_time_high_air")
-  movementTimePowerslide                   Float?       @map("movement_time_powerslide")
-  movementCountPowerslide                  Int?         @map("movement_count_powerslide")
-  movementAvgPowerslideDuration            Float?       @map("movement_avg_powerslide_duration")
-  movementAvgSpeedPercentage               Float?       @map("movement_avg_speed_percentage")
-  movementPercentSlowSpeed                 Float?       @map("movement_percent_slow_speed")
-  movementPercentBoostSpeed                Float?       @map("movement_percent_boost_speed")
-  movementPercentSupersonicSpeed           Float?       @map("movement_percent_supersonic_speed")
-  movementPercentGround                    Float?       @map("movement_percent_ground")
-  movementPercentLowAir                    Float?       @map("movement_percent_low_air")
-  movementPercentHighAir                   Float?       @map("movement_percent_high_air")
-  positioningAvgDistanceToBall             Float?       @map("positioning_avg_distance_to_ball")
-  positioningAvgDistanceToBallPossession   Float?       @map("positioning_avg_distance_to_ball_possession")
-  positioningAvgDistanceToBallNoPossession Float?       @map("positioning_avg_distance_to_ball_no_possession")
-  positioningAvgDistanceToMates            Float?       @map("positioning_avg_distance_to_mates")
-  positioningTimeDefensiveThird            Float?       @map("positioning_time_defensive_third")
-  positioningTimeNeutralThird              Float?       @map("positioning_time_neutral_third")
-  positioningTimeOffensiveThird            Float?       @map("positioning_time_offensive_third")
-  positioningTimeDefensiveHalf             Float?       @map("positioning_time_defensive_half")
-  positioningTimeOffensiveHalf             Float?       @map("positioning_time_offensive_half")
-  positioningTimeBehindBall                Float?       @map("positioning_time_behind_ball")
-  positioningTimeInfrontBall               Float?       @map("positioning_time_infront_ball")
-  positioningTimeMostBack                  Float?       @map("positioning_time_most_back")
-  positioningTimeMostForward               Float?       @map("positioning_time_most_forward")
-  positioningTimeClosestToBall             Float?       @map("positioning_time_closest_to_ball")
-  positioningTimeFarthestFromBall          Float?       @map("positioning_time_farthest_from_ball")
-  positioningPercentDefensiveThird         Float?       @map("positioning_percent_defensive_third")
-  positioningPercentOffensiveThird         Float?       @map("positioning_percent_offensive_third")
-  positioningPercentNeutralThird           Float?       @map("positioning_percent_neutral_third")
-  positioningPercentDefensiveHalf          Float?       @map("positioning_percent_defensive_half")
-  positioningPercentOffensiveHalf          Float?       @map("positioning_percent_offensive_half")
-  positioningPercentBehindBall             Float?       @map("positioning_percent_behind_ball")
-  positioningPercentInfrontBall            Float?       @map("positioning_percent_infront_ball")
-  positioningPercentMostBack               Float?       @map("positioning_percent_most_back")
-  positioningPercentMostForward            Float?       @map("positioning_percent_most_forward")
-  positioningPercentClosestToBall          Float?       @map("positioning_percent_closest_to_ball")
-  positioningPercentFarthestFromBall       Float?       @map("positioning_percent_farthest_from_ball")
-  goalsAgainstWhileLastDefender            Int?         @map("goals_against_while_last_defender")
-  demoInflicted                            Int?         @map("demo_inflicted")
-  demoTaken                                Int?         @map("demo_taken")
-  globalPlayer                             GlobalPlayer @relation(fields: [platform, platformId], references: [platform, platformId])
-  team                                     Team?        @relation(fields: [teamId], references: [id])
-  blueReplays                              Replay[]     @relation("BlueTeamPlayers")
-  orangeReplays                            Replay[]     @relation("OrangeTeamPlayers")
+/// One private match, parsed in-house from its .replay file.
+model Game {
+  id              String       @id @default(uuid())
+  /// Replay header Id: identical for every copy of the same match, used to dedupe.
+  guid            String       @unique
+  fileName        String?      @map("file_name")
+  /// Object storage keys (Cloudflare R2): the original replay and the full analysis JSON.
+  rawKey          String?      @map("raw_key")
+  analysisKey     String?      @map("analysis_key")
+  analysisVersion Int          @map("analysis_version")
+  parser          String
+  rawSize         Int?         @map("raw_size")
+  playedAt        DateTime     @map("played_at")
+  mapCode         String?      @map("map_code")
+  mapName         String?      @map("map_name")
+  matchType       String       @map("match_type")
+  teamSize        Int          @map("team_size")
+  buildVersion    String?      @map("build_version")
+  /// Regulation + overtime, seconds on the clock.
+  duration        Float
+  /// Seconds of live play (excludes kickoff countdowns and goal replays).
+  liveSeconds     Float        @map("live_seconds")
+  overtime        Boolean      @default(false)
+  overtimeSeconds Float?       @map("overtime_seconds")
+  blueScore       Int          @map("blue_score")
+  orangeScore     Int          @map("orange_score")
+  /// 0 = blue, 1 = orange
+  winner          Int
+  forfeit         Boolean      @default(false)
+  /// Team totals: possession, xG, boost, positioning, …
+  blueStats       Json         @map("blue_stats")
+  orangeStats     Json         @map("orange_stats")
+  /// ~2 Hz scoring-threat / xG curve per team.
+  momentum        Json?
+  /// Ball time-at-position grid (tenths of a second per cell).
+  ballHeatmap     Json?        @map("ball_heatmap")
+  uploadedAt      DateTime     @default(now()) @map("uploaded_at")
+  processedAt     DateTime     @default(now()) @map("processed_at")
+  players         GamePlayer[]
+  events          GameEvent[]
+
+  @@index([playedAt])
+  @@map("games")
 }
 
-model EdgeConfig {
-  key   String @id
-  value Json
+/// One player's line in one game. Times are seconds; boost amounts are 0–100 units.
+model GamePlayer {
+  id       String  @id @default(uuid())
+  gameId   String  @map("game_id")
+  playerId String  @map("player_id")
+  /// 0 = blue, 1 = orange
+  team     Int
+  /// Name as shown in this game.
+  name     String
+  won      Boolean
+  mvp      Boolean @default(false)
+
+  // core
+  score   Int
+  goals   Int
+  assists Int
+  saves   Int
+  shots   Int
+
+  // expected goals (2v2/1v1 model; null when unavailable)
+  xg          Float? @map("xg")
+  threatAdded Float? @map("threat_added")
+
+  // boost
+  bpm               Float
+  avgBoost          Float @map("avg_boost")
+  boostCollected    Float @map("boost_collected")
+  boostStolen       Float @map("boost_stolen")
+  boostUsed         Float @map("boost_used")
+  boostOverfill     Float @map("boost_overfill")
+  boostUsedSupersonic Float @map("boost_used_supersonic")
+  bigPads           Int   @map("big_pads")
+  smallPads         Int   @map("small_pads")
+  bigPadsStolen     Int   @map("big_pads_stolen")
+  smallPadsStolen   Int   @map("small_pads_stolen")
+  timeZeroBoost     Float @map("time_zero_boost")
+  timeFullBoost     Float @map("time_full_boost")
+  timeBoost0to25    Float @map("time_boost_0_25")
+  timeBoost25to50   Float @map("time_boost_25_50")
+  timeBoost50to75   Float @map("time_boost_50_75")
+  timeBoost75to100  Float @map("time_boost_75_100")
+
+  // movement
+  trackedTime    Float @map("tracked_time")
+  avgSpeed       Float @map("avg_speed")
+  distance       Float
+  timeSupersonic Float @map("time_supersonic")
+  timeBoostSpeed Float @map("time_boost_speed")
+  timeSlow       Float @map("time_slow")
+  timeGround     Float @map("time_ground")
+  timeLowAir     Float @map("time_low_air")
+  timeHighAir    Float @map("time_high_air")
+  powerslides    Int
+  powerslideTime Float @map("powerslide_time")
+
+  // positioning
+  timeDefThird      Float @map("time_def_third")
+  timeNeutralThird  Float @map("time_neutral_third")
+  timeOffThird      Float @map("time_off_third")
+  timeDefHalf       Float @map("time_def_half")
+  timeOffHalf       Float @map("time_off_half")
+  timeBehindBall    Float @map("time_behind_ball")
+  timeInFrontBall   Float @map("time_in_front_ball")
+  timeMostBack      Float @map("time_most_back")
+  timeMostForward   Float @map("time_most_forward")
+  timeClosestToBall Float @map("time_closest_to_ball")
+  timeFarthestFromBall Float @map("time_farthest_from_ball")
+  avgDistToBall     Float @map("avg_dist_to_ball")
+  avgDistToMates    Float @map("avg_dist_to_mates")
+  timeHasPossession Float @map("time_has_possession")
+
+  // rotation
+  timeFirstMan  Float @map("time_first_man")
+  timeSecondMan Float @map("time_second_man")
+  timeThirdMan  Float @map("time_third_man")
+
+  // touches
+  touches           Int
+  aerialTouches     Int   @map("aerial_touches")
+  highAerialTouches Int   @map("high_aerial_touches")
+  wallTouches       Int   @map("wall_touches")
+  hardHits          Int   @map("hard_hits")
+  firstTouches      Int   @map("first_touches")
+  ballAdvance       Float @map("ball_advance")
+  maxHitSpeed       Float @map("max_hit_speed")
+
+  // playmaking
+  passes         Int
+  passesReceived Int   @map("passes_received")
+  passDistance   Float @map("pass_distance")
+  centers        Int
+  oneTimers      Int   @map("one_timers")
+
+  // duels
+  fiftyWins     Int @map("fifty_wins")
+  fiftyLosses   Int @map("fifty_losses")
+  fiftyNeutral  Int @map("fifty_neutral")
+  kickoffs      Int
+  kickoffWins   Int @map("kickoff_wins")
+  kickoffLosses Int @map("kickoff_losses")
+  bumps         Int
+  bumpsTaken    Int @map("bumps_taken")
+  demos         Int
+  demosTaken    Int @map("demos_taken")
+  whiffs        Int
+  beatenToBall  Int @map("beaten_to_ball")
+
+  // mechanics
+  flicks      Int
+  flipResets  Int @map("flip_resets")
+  airDribbles Int @map("air_dribbles")
+  wallAerials Int @map("wall_aerials")
+  speedFlips  Int @map("speed_flips")
+  wavedashes  Int
+  halfFlips   Int @map("half_flips")
+
+  /// Time-at-position grid (tenths of a second per cell, world orientation).
+  heatmap   Json?
+  /// Pickups per boost pad index: { "<pad>": count }.
+  boostPads Json? @map("boost_pads")
+  /// Every module's raw per-player summary from the parser, for anything not promoted to a column.
+  raw       Json
+
+  game   Game        @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  player Player      @relation(fields: [playerId], references: [id])
+  events GameEvent[] @relation("EventPlayer")
+  targetedBy GameEvent[] @relation("EventTarget")
+
+  @@unique([gameId, playerId])
+  @@index([playerId])
+  @@map("game_players")
+}
+
+/// Things that happened at a moment on the field: goals, shots, saves, touches,
+/// passes, 50/50s, kickoffs, demos, bumps, mechanics, …
+model GameEvent {
+  id       BigInt   @id @default(autoincrement())
+  gameId   String   @map("game_id")
+  type     String
+  time     Float
+  frame    Int
+  /// The acting player (scorer, toucher, passer, attacker, …)
+  playerId String?  @map("game_player_id")
+  /// The other player involved (receiver, victim, assister, …)
+  targetId String?  @map("target_game_player_id")
+  team     Int?
+  x        Float?
+  y        Float?
+  z        Float?
+  ballX    Float?   @map("ball_x")
+  ballY    Float?   @map("ball_y")
+  ballZ    Float?   @map("ball_z")
+  /// Type-specific headline number (ball speed, xG, distance, …)
+  value    Float?
+  tags     String[]
+  data     Json?
+
+  game   Game        @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  player GamePlayer? @relation("EventPlayer", fields: [playerId], references: [id], onDelete: Cascade)
+  target GamePlayer? @relation("EventTarget", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([gameId, type])
+  @@index([playerId, type])
+  @@map("game_events")
 }

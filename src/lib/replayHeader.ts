@@ -199,3 +199,28 @@ export function notPrivateReason(matchType: string): string {
             return `${matchType} match, not private`;
     }
 }
+
+/** Games before this year aren't kept. */
+export const MIN_YEAR = 2026;
+
+/** Year the match was played, from MatchStartEpoch or the Date property. */
+export function headerYear(props: HeaderProps | undefined): number | null {
+    if (!props) return null;
+    const epoch = Number(props.MatchStartEpoch);
+    if (Number.isFinite(epoch) && epoch > 1_000_000_000) return new Date(epoch * 1000).getUTCFullYear();
+    const m = String(props.Date ?? '').match(/^(\d{4})-/);
+    return m ? Number(m[1]) : null;
+}
+
+/**
+ * Why a replay won't be kept, or '' if it will: it must be a private 2v2+
+ * match played in MIN_YEAR or later. Used by the browser, the API and scripts.
+ */
+export function rejectReason(header: ReplayHeader): string {
+    const notPrivate = notPrivateReason(header.match_type);
+    if (notPrivate) return notPrivate;
+    if (Number(header.properties?.TeamSize) === 1) return '1v1 games aren\'t tracked';
+    const year = headerYear(header.properties);
+    if (year !== null && year < MIN_YEAR) return `Played in ${year}; only ${MIN_YEAR}+ games are kept`;
+    return '';
+}

@@ -99,12 +99,19 @@ export interface AvatarRefreshResult {
 }
 
 /**
- * Updates GlobalPlayer.imageUrl for Steam players. By default only players
- * without a picture; `all` re-checks everyone (avatars change).
+ * Updates Player.imageUrl for Steam players (platform 'steam', platformId is
+ * the SteamID64). By default only players without a picture; `all` re-checks
+ * everyone (avatars change). `playerIds` limits it to those players.
  */
-export async function refreshSteamAvatars(opts: { all?: boolean } = {}): Promise<AvatarRefreshResult> {
-    const players = await prisma.globalPlayer.findMany({
-        where: { platform: 'steam', ...(opts.all ? {} : { imageUrl: null }) },
+export async function refreshSteamAvatars(
+    opts: { all?: boolean; playerIds?: string[] } = {}
+): Promise<AvatarRefreshResult> {
+    const players = await prisma.player.findMany({
+        where: {
+            platform: 'steam',
+            ...(opts.all ? {} : { imageUrl: null }),
+            ...(opts.playerIds ? { id: { in: opts.playerIds } } : {})
+        },
         select: { id: true, name: true, platformId: true, imageUrl: true }
     });
     if (players.length === 0) return { checked: 0, updated: 0, missing: [], reasons: {} };
@@ -117,6 +124,7 @@ export async function refreshSteamAvatars(opts: { all?: boolean } = {}): Promise
     const reasons: Record<string, string> = {};
     let updated = 0;
     const missing: string[] = [];
+    const updates: { id: string; url: string }[] = [];
     for (const p of players) {
         const url = avatars.get(p.platformId);
         if (!url) {
@@ -124,10 +132,13 @@ export async function refreshSteamAvatars(opts: { all?: boolean } = {}): Promise
             reasons[p.name] = errors.get(p.platformId) ?? 'no avatar returned';
             continue;
         }
-        if (url !== p.imageUrl) {
-            await prisma.globalPlayer.update({ where: { id: p.id }, data: { imageUrl: url } });
-            updated++;
-        }
+        if (url !== p.imageUrl) updates.push({ id: p.id, url });
+    }
+    if (updates.length) {
+        await prisma.$transaction(
+            updates.map((u) => prisma.player.update({ where: { id: u.id }, data: { imageUrl: u.url } }))
+        );
+        updated = updates.length;
     }
     if (missing.length) console.warn('Steam avatars missing:', reasons);
     return { checked: players.length, updated, missing, reasons };

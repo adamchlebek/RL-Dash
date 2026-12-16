@@ -1,0 +1,483 @@
+import { prisma } from './prisma';
+import { watchHref as sharedWatchHref, type MomentType } from '@/components/viewer/links';
+
+/**
+ * Everything the overview page shows, computed in one pass over every player
+ * line (≈6 rows per game, so thousands of games stay cheap).
+ */
+
+export type Mode = 'all' | '2' | '3';
+
+const LINE = {
+    id: true,
+    gameId: true,
+    playerId: true,
+    team: true,
+    name: true,
+    won: true,
+    mvp: true,
+    score: true,
+    goals: true,
+    assists: true,
+    saves: true,
+    shots: true,
+    xg: true,
+    demos: true,
+    demosTaken: true,
+    touches: true,
+    passes: true,
+    hardHits: true,
+    maxHitSpeed: true,
+    fiftyWins: true,
+    fiftyLosses: true,
+    kickoffWins: true,
+    kickoffLosses: true,
+    bumps: true,
+    whiffs: true,
+    flicks: true,
+    flipResets: true,
+    airDribbles: true,
+    wavedashes: true,
+    avgSpeed: true,
+    avgBoost: true,
+    bpm: true,
+    boostStolen: true,
+    distance: true,
+    trackedTime: true,
+    timeSupersonic: true,
+    timeGround: true,
+    timeLowAir: true,
+    timeHighAir: true,
+    timeBoost0to25: true,
+    timeBoost25to50: true,
+    timeBoost50to75: true,
+    timeBoost75to100: true,
+    timeDefThird: true,
+    timeNeutralThird: true,
+    timeOffThird: true,
+    timeBehindBall: true,
+    timeInFrontBall: true,
+    timeFirstMan: true,
+    timeSecondMan: true,
+    timeThirdMan: true,
+    player: { select: { imageUrl: true } },
+    game: {
+        select: {
+            playedAt: true,
+            teamSize: true,
+            duration: true,
+            overtime: true,
+            forfeit: true,
+            blueScore: true,
+            orangeScore: true,
+            winner: true
+        }
+    }
+} as const;
+
+export interface Who {
+    id: string;
+    name: string;
+    img: string | null;
+}
+
+export interface GameRef {
+    gameId: string;
+    playedAt: Date;
+    blue: Who[];
+    orange: Who[];
+    blueScore: number;
+    orangeScore: number;
+}
+
+export interface StatRecord {
+    value: number;
+    display: string;
+    who: Who[];
+    game?: GameRef;
+    sub?: string;
+    /** Deep link into the 3D viewer for this moment / these moments. */
+    watch?: string;
+}
+
+/** /games/:id/watch link — same helper the rest of the site uses. */
+export function watchLink(gameId: string, opts: { t?: number; player?: string; moments?: string } = {}): string {
+    return sharedWatchHref(gameId, { t: opts.t, player: opts.player, moments: opts.moments as MomentType | undefined });
+}
+
+export interface PlayerAgg {
+    id: string;
+    name: string;
+    img: string | null;
+    games: number;
+    wins: number;
+    losses: number;
+    mvps: number;
+    goals: number;
+    assists: number;
+    saves: number;
+    shots: number;
+    score: number;
+    demos: number;
+    demosTaken: number;
+    touches: number;
+    passes: number;
+    xg: number;
+    xgGames: number;
+    fiftyWins: number;
+    fiftyLosses: number;
+    kickoffWins: number;
+    kickoffLosses: number;
+    bumps: number;
+    whiffs: number;
+    flicks: number;
+    flipResets: number;
+    airDribbles: number;
+    wavedashes: number;
+    distance: number;
+    tracked: number;
+    speedTime: number;
+    boostTime: number;
+    bpmTime: number;
+    stolen: number;
+    t: {
+        supersonic: number;
+        ground: number;
+        lowAir: number;
+        highAir: number;
+        b0: number;
+        b25: number;
+        b50: number;
+        b75: number;
+        def: number;
+        mid: number;
+        off: number;
+        behind: number;
+        ahead: number;
+        first: number;
+        second: number;
+        third: number;
+    };
+    streak: number; // + wins, − losses
+    bestWinStreak: number;
+    worstLossStreak: number;
+    lastPlayed: Date;
+    form: boolean[]; // most recent first, up to 10
+}
+
+export interface TeamAgg {
+    players: Who[];
+    games: number;
+    wins: number;
+}
+
+const emptyPlayer = (id: string, name: string, img: string | null): PlayerAgg => ({
+    id,
+    name,
+    img,
+    games: 0,
+    wins: 0,
+    losses: 0,
+    mvps: 0,
+    goals: 0,
+    assists: 0,
+    saves: 0,
+    shots: 0,
+    score: 0,
+    demos: 0,
+    demosTaken: 0,
+    touches: 0,
+    passes: 0,
+    xg: 0,
+    xgGames: 0,
+    fiftyWins: 0,
+    fiftyLosses: 0,
+    kickoffWins: 0,
+    kickoffLosses: 0,
+    bumps: 0,
+    whiffs: 0,
+    flicks: 0,
+    flipResets: 0,
+    airDribbles: 0,
+    wavedashes: 0,
+    distance: 0,
+    tracked: 0,
+    speedTime: 0,
+    boostTime: 0,
+    bpmTime: 0,
+    stolen: 0,
+    t: { supersonic: 0, ground: 0, lowAir: 0, highAir: 0, b0: 0, b25: 0, b50: 0, b75: 0, def: 0, mid: 0, off: 0, behind: 0, ahead: 0, first: 0, second: 0, third: 0 },
+    streak: 0,
+    bestWinStreak: 0,
+    worstLossStreak: 0,
+    lastPlayed: new Date(0),
+    form: []
+});
+
+const kph = (uu: number) => uu * 0.036;
+
+export async function getOverview(mode: Mode = 'all') {
+    const lines = await prisma.gamePlayer.findMany({
+        where: mode === 'all' ? {} : { game: { teamSize: Number(mode) } },
+        select: LINE,
+        orderBy: { game: { playedAt: 'asc' } }
+    });
+    const demoEvents = await prisma.gameEvent.findMany({
+        where: { type: 'demo', ...(mode === 'all' ? {} : { game: { teamSize: Number(mode) } }) },
+        select: { player: { select: { playerId: true } }, target: { select: { playerId: true } } }
+    });
+
+    type Line = (typeof lines)[number];
+    const who = (l: Line): Who => ({ id: l.playerId, name: l.name, img: l.player.imageUrl });
+
+    // Group lines by game.
+    const games = new Map<string, Line[]>();
+    for (const l of lines) {
+        const g = games.get(l.gameId) ?? [];
+        g.push(l);
+        games.set(l.gameId, g);
+    }
+    const ref = (gameId: string): GameRef => {
+        const ls = games.get(gameId)!;
+        const g = ls[0].game;
+        return {
+            gameId,
+            playedAt: g.playedAt,
+            blue: ls.filter((l) => l.team === 0).map(who),
+            orange: ls.filter((l) => l.team === 1).map(who),
+            blueScore: g.blueScore,
+            orangeScore: g.orangeScore
+        };
+    };
+
+    // Players.
+    const players = new Map<string, PlayerAgg>();
+    for (const l of lines) {
+        const p = players.get(l.playerId) ?? emptyPlayer(l.playerId, l.name, l.player.imageUrl);
+        players.set(l.playerId, p);
+        p.name = l.name; // latest name wins (ordered by date)
+        p.img = l.player.imageUrl;
+        p.games++;
+        if (l.won) p.wins++;
+        else p.losses++;
+        if (l.mvp) p.mvps++;
+        p.goals += l.goals;
+        p.assists += l.assists;
+        p.saves += l.saves;
+        p.shots += l.shots;
+        p.score += l.score;
+        p.demos += l.demos;
+        p.demosTaken += l.demosTaken;
+        p.touches += l.touches;
+        p.passes += l.passes;
+        if (l.xg != null) {
+            p.xg += l.xg;
+            p.xgGames++;
+        }
+        p.fiftyWins += l.fiftyWins;
+        p.fiftyLosses += l.fiftyLosses;
+        p.kickoffWins += l.kickoffWins;
+        p.kickoffLosses += l.kickoffLosses;
+        p.bumps += l.bumps;
+        p.whiffs += l.whiffs;
+        p.flicks += l.flicks;
+        p.flipResets += l.flipResets;
+        p.airDribbles += l.airDribbles;
+        p.wavedashes += l.wavedashes;
+        p.distance += l.distance;
+        p.tracked += l.trackedTime;
+        p.speedTime += l.avgSpeed * l.trackedTime;
+        p.boostTime += l.avgBoost * l.trackedTime;
+        p.bpmTime += l.bpm * l.trackedTime;
+        p.stolen += l.boostStolen;
+        p.t.supersonic += l.timeSupersonic;
+        p.t.ground += l.timeGround;
+        p.t.lowAir += l.timeLowAir;
+        p.t.highAir += l.timeHighAir;
+        p.t.b0 += l.timeBoost0to25;
+        p.t.b25 += l.timeBoost25to50;
+        p.t.b50 += l.timeBoost50to75;
+        p.t.b75 += l.timeBoost75to100;
+        p.t.def += l.timeDefThird;
+        p.t.mid += l.timeNeutralThird;
+        p.t.off += l.timeOffThird;
+        p.t.behind += l.timeBehindBall;
+        p.t.ahead += l.timeInFrontBall;
+        p.t.first += l.timeFirstMan;
+        p.t.second += l.timeSecondMan;
+        p.t.third += l.timeThirdMan;
+        // streaks (lines are in date order)
+        p.streak = l.won ? Math.max(1, p.streak + 1) : Math.min(-1, p.streak - 1);
+        p.bestWinStreak = Math.max(p.bestWinStreak, p.streak);
+        p.worstLossStreak = Math.min(p.worstLossStreak, p.streak);
+        p.lastPlayed = l.game.playedAt;
+        p.form.unshift(l.won);
+        if (p.form.length > 10) p.form.pop();
+    }
+
+    // Teams (same exact lineup, by mode).
+    const teams = new Map<string, TeamAgg & { size: number }>();
+    for (const ls of games.values()) {
+        for (const side of [0, 1]) {
+            const members = ls.filter((l) => l.team === side).sort((a, b) => a.playerId.localeCompare(b.playerId));
+            if (members.length < 2) continue;
+            const key = members.map((m) => m.playerId).join('|');
+            const t = teams.get(key) ?? { players: members.map(who), games: 0, wins: 0, size: members.length };
+            t.games++;
+            if (members[0].won) t.wins++;
+            teams.set(key, t);
+        }
+    }
+    const rankTeams = (size: number) => {
+        const list = [...teams.values()].filter((t) => t.size === size);
+        const minGames = Math.max(1, Math.min(5, Math.max(0, ...list.map((t) => t.games))));
+        const eligible = list.filter((t) => t.games >= minGames);
+        const rate = (t: TeamAgg) => t.wins / t.games;
+        const sorted = [...eligible].sort((a, b) => rate(b) - rate(a) || b.games - a.games);
+        return { best: sorted[0] ?? null, worst: sorted.length > 1 ? sorted.at(-1)! : null, minGames, all: sorted };
+    };
+
+    // Single-line records.
+    const lineRecord = (
+        pick: (l: Line) => number | null,
+        fmt: (v: number) => string,
+        lowest = false,
+        moments?: string
+    ): (StatRecord & { lineId: string }) | null => {
+        let best: Line | null = null;
+        let bestV = lowest ? Infinity : -Infinity;
+        for (const l of lines) {
+            const v = pick(l);
+            if (v == null || !Number.isFinite(v)) continue;
+            if (lowest ? v < bestV : v > bestV) {
+                best = l;
+                bestV = v;
+            }
+        }
+        if (!best || (!lowest && bestV <= 0)) return null;
+        return {
+            value: bestV,
+            display: fmt(bestV),
+            who: [who(best)],
+            game: ref(best.gameId),
+            lineId: best.id,
+            watch: watchLink(best.gameId, { player: best.id, moments })
+        };
+    };
+
+    // Whole-game records.
+    const gameRecord = (pick: (ls: Line[]) => number, fmt: (v: number) => string): StatRecord | null => {
+        let bestId: string | null = null;
+        let bestV = -Infinity;
+        for (const [id, ls] of games) {
+            const v = pick(ls);
+            if (v > bestV) {
+                bestV = v;
+                bestId = id;
+            }
+        }
+        if (!bestId || bestV <= 0) return null;
+        const r = ref(bestId);
+        return { value: bestV, display: fmt(bestV), who: [...r.blue, ...r.orange], game: r, watch: watchLink(bestId) };
+    };
+    const sum = (ls: Line[], k: keyof Line) => ls.reduce((s, l) => s + (Number(l[k]) || 0), 0);
+    const int = (v: number) => v.toLocaleString();
+    const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+    const playerList = [...players.values()];
+    const best = <T,>(list: T[], v: (x: T) => number) => [...list].sort((a, b) => v(b) - v(a))[0];
+    const streakRecord = (key: 'bestWinStreak' | 'worstLossStreak'): StatRecord | null => {
+        const p = key === 'bestWinStreak' ? best(playerList, (x) => x.bestWinStreak) : best(playerList, (x) => -x.worstLossStreak);
+        if (!p) return null;
+        const v = Math.abs(p[key]);
+        return v ? { value: v, display: `${v} games`, who: [{ id: p.id, name: p.name, img: p.img }] } : null;
+    };
+
+    // Who demos whom.
+    const demoPairs = new Map<string, number>();
+    for (const e of demoEvents) {
+        const a = e.player?.playerId;
+        const b = e.target?.playerId;
+        if (!a || !b) continue;
+        demoPairs.set(`${a}>${b}`, (demoPairs.get(`${a}>${b}`) ?? 0) + 1);
+    }
+
+    const gameList = [...games.values()].map((ls) => ls[0].game);
+    const totals = {
+        games: games.size,
+        players: players.size,
+        goals: gameList.reduce((s, g) => s + g.blueScore + g.orangeScore, 0),
+        seconds: gameList.reduce((s, g) => s + g.duration, 0),
+        overtimes: gameList.filter((g) => g.overtime).length,
+        demos: lines.reduce((s, l) => s + l.demos, 0),
+        distance: lines.reduce((s, l) => s + l.distance, 0),
+        touches: lines.reduce((s, l) => s + l.touches, 0),
+        lastPlayed: gameList.at(-1)?.playedAt ?? null
+    };
+
+    const lineRecords = {
+        goals: lineRecord((l) => l.goals, int, false, 'goal'),
+        assists: lineRecord((l) => l.assists, int),
+        saves: lineRecord((l) => l.saves, int, false, 'save'),
+        shots: lineRecord((l) => l.shots, int, false, 'shot'),
+        score: lineRecord((l) => l.score, int),
+        lowScore: lineRecord((l) => l.score, int, true),
+        demos: lineRecord((l) => l.demos, int, false, 'demo'),
+        touches: lineRecord((l) => l.touches, int, false, 'touch-hard'),
+        passes: lineRecord((l) => l.passes, int),
+        xg: lineRecord((l) => l.xg, (v) => v.toFixed(2), false, 'shot'),
+        hardestHit: lineRecord((l) => l.maxHitSpeed, (v) => `${kph(v).toFixed(0)} km/h`),
+        fastest: lineRecord((l) => l.avgSpeed, (v) => `${kph(v).toFixed(0)} km/h`),
+        stolen: lineRecord((l) => l.boostStolen, int),
+        fifties: lineRecord((l) => l.fiftyWins, int)
+    };
+
+    // Hardest hit: jump straight to that touch.
+    const hardest = lineRecords.hardestHit;
+    if (hardest?.game) {
+        const touch = await prisma.gameEvent.findFirst({
+            where: { playerId: hardest.lineId, type: 'touch' },
+            orderBy: { value: 'desc' },
+            select: { time: true }
+        });
+        if (touch) hardest.watch = watchLink(hardest.game.gameId, { t: touch.time, player: hardest.lineId });
+    }
+
+    return {
+        mode,
+        totals,
+        players: playerList,
+        teams: { duo: rankTeams(2), trio: rankTeams(3) },
+        gameRecords: {
+            biggestWin: gameRecord((ls) => Math.abs(ls[0].game.blueScore - ls[0].game.orangeScore), (v) => `+${v}`),
+            longest: gameRecord((ls) => ls[0].game.duration, clock),
+            highestScoring: gameRecord((ls) => ls[0].game.blueScore + ls[0].game.orangeScore, (v) => `${v} goals`),
+            mostShots: gameRecord((ls) => sum(ls, 'shots'), int),
+            mostSaves: gameRecord((ls) => sum(ls, 'saves'), int),
+            mostDemos: gameRecord((ls) => sum(ls, 'demos'), int),
+            mostTouches: gameRecord((ls) => sum(ls, 'touches'), int),
+            mostPasses: gameRecord((ls) => sum(ls, 'passes'), int)
+        },
+        lineRecords,
+        achievements: {
+            winStreak: streakRecord('bestWinStreak'),
+            lossStreak: streakRecord('worstLossStreak'),
+            mostMvps: (() => {
+                const p = best(playerList, (x) => x.mvps);
+                return p?.mvps ? { value: p.mvps, display: `${p.mvps} MVPs`, who: [{ id: p.id, name: p.name, img: p.img }] } : null;
+            })(),
+            mostDemoed: (() => {
+                const p = best(playerList, (x) => x.demosTaken);
+                return p?.demosTaken
+                    ? { value: p.demosTaken, display: `${p.demosTaken} times`, who: [{ id: p.id, name: p.name, img: p.img }] }
+                    : null;
+            })()
+        } as { [k: string]: StatRecord | null },
+        demoPairs: [...demoPairs.entries()].map(([k, n]) => {
+            const [a, b] = k.split('>');
+            return { attacker: a, victim: b, count: n };
+        })
+    };
+}
+
+export type Overview = Awaited<ReturnType<typeof getOverview>>;

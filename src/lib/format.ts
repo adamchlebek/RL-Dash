@@ -70,3 +70,15 @@ export function viewerTimeZone(): string {
 export function plural(n: number, word: string, pluralWord = `${word}s`): string {
     return `${n.toLocaleString()} ${n === 1 ? word : pluralWord}`;
 }
+
+/** 125.4 → "2:05" */
+export function fmtClock(seconds: number): string {
+    const s = Math.max(0, Math.floor(seconds));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Unreal units per second → km/h. */
+export const kph = (uu: number): number => uu * 0.036;
+
+/** Unreal units → kilometres. */
+export const km = (uu: number): number => uu / 100_000;

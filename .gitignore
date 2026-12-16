@@ -50,3 +50,5 @@ prisma/.env
 /server/target/
 
 /replays
+# local replay storage (dev)
+.storage/

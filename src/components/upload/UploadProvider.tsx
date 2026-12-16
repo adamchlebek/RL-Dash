@@ -11,9 +11,8 @@ import {
     useState
 } from 'react';
 import { toast } from 'sonner';
-import { refreshAll } from '@/lib/api';
-import { getEdgeConfig } from '@/lib/edgeConfig';
-import { headerLength, notPrivateReason, parseReplayHeader } from '@/lib/replayHeader';
+import { useRouter } from 'next/navigation';
+import { headerLength, parseReplayHeader, rejectReason, type ReplayHeader } from '@/lib/replayHeader';
 
 export type UploadStatus = 'queued' | 'uploading' | 'success' | 'duplicate' | 'skipped' | 'error';
 
@@ -23,9 +22,8 @@ export interface UploadItem {
     status: UploadStatus;
     progress: number; // 0..100, bytes sent
     error?: string;
-    replayId?: string;
-    ballchasingId?: string;
-    storageUrl?: string | null;
+    /** Our game id once analyzed (new or already known) */
+    gameId?: string;
     addedAt: number;
     /** Automatic retries so far (rate limits, timeouts, network blips) */
     attempts?: number;
@@ -45,6 +43,9 @@ interface UploadContextValue {
     retryFailed: () => void;
     cancel: (id: string) => void;
     clearFinished: () => void;
+    /** Upload password (kept in localStorage); uploads wait until it's set. */
+    uploadKey: string | null;
+    setUploadKey: (key: string | null) => void;
 }
 
 const UploadContext = createContext<UploadContextValue | null>(null);
@@ -68,17 +69,18 @@ interface UploadResult {
     /** Seconds from the Retry-After header, if any */
     retryAfter: number | null;
     body: {
-        id?: string;
-        ballchasingId?: string;
-        storageUrl?: string | null;
-        isDuplicate?: boolean;
+        gameId?: string;
+        status?: 'created' | 'duplicate' | 'replaced';
         error?: string;
         code?: string;
     };
 }
 
+const KEY_STORAGE = 'rl-dash:upload-key';
+
 function sendFile(
     file: File,
+    key: string,
     onProgress: (pct: number) => void,
     xhrRef: (xhr: XMLHttpRequest) => void
 ): Promise<UploadResult> {
@@ -87,6 +89,7 @@ function sendFile(
         xhrRef(xhr);
         xhr.open('POST', '/api/replays');
         xhr.responseType = 'json';
+        xhr.setRequestHeader('x-upload-key', key);
         xhr.upload.onprogress = (e) => {
             if (e.lengthComputable) onProgress((e.loaded / e.total) * 100);
         };
@@ -113,14 +116,14 @@ function sendFile(
  * type, so non-private replays are skipped without being uploaded at all.
  * The server repeats the check; this one only saves bandwidth and time.
  */
-async function readMatchType(file: File): Promise<string> {
+async function readHeader(file: File): Promise<ReplayHeader> {
     try {
         const prefix = new Uint8Array(await file.slice(0, 4).arrayBuffer());
         const len = headerLength(prefix);
-        if (len <= 8 || len > file.size) return 'Unknown';
-        return parseReplayHeader(new Uint8Array(await file.slice(0, len).arrayBuffer())).match_type;
+        if (len <= 8 || len > file.size) return { match_type: 'Unknown' };
+        return parseReplayHeader(new Uint8Array(await file.slice(0, len).arrayBuffer()));
     } catch {
-        return 'Unknown';
+        return { match_type: 'Unknown' };
     }
 }
 
@@ -131,14 +134,16 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
     const started = useRef(new Set<string>());
     const inputRef = useRef<HTMLInputElement>(null);
     const batchHadSuccess = useRef(false);
-    // The private-match setting, read once per page load (defaults to on).
-    const privateCheck = useRef<Promise<boolean> | null>(null);
-    const privateCheckEnabled = useCallback((): Promise<boolean> => {
-        privateCheck.current ??= getEdgeConfig<boolean>('check_private_matches').then(
-            (c) => (typeof c?.value === 'boolean' ? c.value : true),
-            () => true
-        );
-        return privateCheck.current;
+    const router = useRouter();
+    const [uploadKey, setKeyState] = useState<string | null>(null);
+    useEffect(() => setKeyState(localStorage.getItem(KEY_STORAGE)), []);
+    const keyRef = useRef<string | null>(null);
+    keyRef.current = uploadKey;
+    const setUploadKey = useCallback((key: string | null) => {
+        if (key) localStorage.setItem(KEY_STORAGE, key);
+        else localStorage.removeItem(KEY_STORAGE);
+        keyRef.current = key;
+        setKeyState(key);
     }, []);
     // Forces the scheduler to re-run after a slot frees up.
     const [tick, bump] = useReducer((x: number) => x + 1, 0);
@@ -151,27 +156,34 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
         async (item: UploadItem) => {
             patch(item.id, { status: 'uploading', progress: 0, error: undefined });
             try {
-                if (await privateCheckEnabled()) {
-                    const matchType = await readMatchType(item.file);
-                    if (matchType !== 'Private') {
-                        patch(item.id, { status: 'skipped', error: notPrivateReason(matchType) });
-                        return;
-                    }
+                // Only private 2026+ matches are kept: check the header locally first.
+                const reason = rejectReason(await readHeader(item.file));
+                if (reason) {
+                    patch(item.id, { status: 'skipped', error: reason });
+                    return;
+                }
+                const key = keyRef.current;
+                if (!key) {
+                    patch(item.id, { status: 'queued', progress: 0 });
+                    return;
                 }
                 const res = await sendFile(
                     item.file,
+                    key,
                     (progress) => patch(item.id, { progress }),
                     (xhr) => xhrs.current.set(item.id, xhr)
                 );
                 if (res.ok) {
                     batchHadSuccess.current = true;
                     patch(item.id, {
-                        status: res.body.isDuplicate ? 'duplicate' : 'success',
+                        status: res.body.status === 'duplicate' ? 'duplicate' : 'success',
                         progress: 100,
-                        replayId: res.body.id,
-                        ballchasingId: res.body.ballchasingId,
-                        storageUrl: res.body.storageUrl
+                        gameId: res.body.gameId
                     });
+                } else if (res.status === 401) {
+                    setUploadKey(null);
+                    patch(item.id, { status: 'queued', progress: 0, error: 'Wrong upload password' });
+                    toast.error('Wrong upload password', { description: 'Enter it again to continue.' });
                 } else if (res.body.code === 'not_private') {
                     patch(item.id, { status: 'skipped', error: res.body.error });
                 } else if (RETRYABLE.has(res.status) && (item.attempts ?? 0) + 1 < MAX_ATTEMPTS) {
@@ -181,7 +193,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
                         progress: 0,
                         attempts,
                         retryAt: Date.now() + backoffMs(attempts, res.retryAfter),
-                        error: res.status === 429 ? 'Rate limited by Ballchasing' : res.body.error || `Error ${res.status}`
+                        error: res.body.error || `Server busy (${res.status})`
                     });
                 } else {
                     patch(item.id, {
@@ -212,11 +224,12 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
                 bump();
             }
         },
-        [patch, privateCheckEnabled]
+        [patch, setUploadKey]
     );
 
     // Scheduler: keep up to CONCURRENCY uploads in flight.
     useEffect(() => {
+        if (!uploadKey) return;
         const now = Date.now();
         const slots = CONCURRENCY - started.current.size;
         if (slots > 0) {
@@ -241,7 +254,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
         const timer = setTimeout(bump, Math.min(...waits) + 50);
         return () => clearTimeout(timer);
         // `tick` re-runs the scheduler when a slot frees up or a retry comes due.
-    }, [items, run, tick]);
+    }, [items, run, tick, uploadKey]);
 
     const counts = useMemo(() => {
         const c = {
@@ -273,12 +286,12 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
             );
         }
         if (wasBusy.current && !isBusy) {
-            if (batchHadSuccess.current) void refreshAll();
+            if (batchHadSuccess.current) router.refresh();
             batchHadSuccess.current = false;
             const batch = items.filter((i) => !batchBaseline.current.has(i.id));
             const n = (s: UploadStatus) => batch.filter((i) => i.status === s).length;
             const parts: string[] = [];
-            if (n('success')) parts.push(`${n('success')} uploaded`);
+            if (n('success')) parts.push(`${n('success')} analyzed`);
             if (n('duplicate')) parts.push(`${n('duplicate')} already known`);
             if (n('skipped')) parts.push(`${n('skipped')} skipped`);
             if (n('error')) parts.push(`${n('error')} failed`);
@@ -286,11 +299,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
             const uploaded = n('success') > 0;
             if (n('error')) toast.error(msg);
             else if (uploaded)
-                toast.success(msg, { description: 'Stats update once Ballchasing finishes processing.' });
+                toast.success(msg, { description: 'New games are live.' });
             else toast(msg, { description: n('skipped') ? 'Only private matches are uploaded.' : undefined });
         }
         wasBusy.current = isBusy;
-    }, [isBusy, items]);
+    }, [isBusy, items, router]);
 
     // Don't let people close the tab mid-upload by accident.
     useEffect(() => {
@@ -339,7 +352,9 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
             setItems((prev) => [...fresh, ...prev.filter((p) => !readded.has(fileKey(p.file)))]);
             setTrayOpen(true);
             toast(`Checking ${fresh.length} replay${fresh.length === 1 ? '' : 's'}`, {
-                description: 'Private matches get uploaded; everything else is skipped.'
+                description: keyRef.current
+                    ? 'Private matches get analyzed; everything else is skipped.'
+                    : 'Enter the upload password in the tray to start.'
             });
         } else if (ok.length > 0) {
             toast('Those replays are already in the queue');
@@ -403,9 +418,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
             retry,
             retryFailed,
             cancel,
-            clearFinished
+            clearFinished,
+            uploadKey,
+            setUploadKey
         }),
-        [items, counts, isBusy, trayOpen, addFiles, openPicker, retry, retryFailed, cancel, clearFinished]
+        [items, counts, isBusy, trayOpen, addFiles, openPicker, retry, retryFailed, cancel, clearFinished, uploadKey, setUploadKey]
     );
 
     return (
