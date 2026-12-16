@@ -17,7 +17,8 @@ export function TimeZoneSync({ current, search }: { current: string | null; sear
         if (current || !tz || tz === 'UTC') return;
         const q = new URLSearchParams(search);
         q.set('tz', tz);
-        router.replace(`${path}?${q.toString()}`, { scroll: false });
+        // Keep the #section so redirected / deep links still land in the right place.
+        router.replace(`${path}?${q.toString()}${window.location.hash}`, { scroll: false });
     }, [current, search, path, router]);
     return null;
 }

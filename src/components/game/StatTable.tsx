@@ -2,12 +2,13 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Box } from 'lucide-react';
+import { Box, Star } from 'lucide-react';
 import { Avatar } from '@/components/ui/primitives';
 import { InfoTip } from '@/components/overview/Cards';
 import { watchHref } from './ui';
 import { cn } from '@/lib/utils';
 import { mph } from '@/lib/format';
+import { RATING_INFO } from '@/lib/rating';
 
 export interface StatRow {
     id: string;
@@ -25,6 +26,12 @@ interface Col {
     fmt?: (v: number, row: StatRow) => string;
     /** lower is better (for highlighting) */
     low?: boolean;
+    /** a blame stat: highlight the highest in red instead of a best in violet */
+    blame?: boolean;
+    /** neither good nor bad: never highlighted */
+    neutral?: boolean;
+    /** longer explanation shown in an info tip on the header */
+    info?: string;
 }
 
 /** Seconds → share of the player's tracked live-play time. */
@@ -33,6 +40,7 @@ const pct = () => (v: number, r: StatRow) => {
     return t ? `${((v / t) * 100).toFixed(0)}%` : '–';
 };
 const int = (v: number) => v.toFixed(0);
+const secs = (v: number) => `${v.toFixed(1)}s`;
 
 export const GROUPS: { id: string; label: string; about: string; cols: Col[] }[] = [
     {
@@ -40,6 +48,7 @@ export const GROUPS: { id: string; label: string; about: string; cols: Col[] }[]
         label: 'Core',
         about: 'The scoreboard numbers, plus expected goals.',
         cols: [
+            { key: 'rating', label: 'Rating', info: RATING_INFO, fmt: (v) => v.toFixed(2) },
             { key: 'score', label: 'Score', fmt: int },
             { key: 'goals', label: 'G', hint: 'Goals', fmt: int },
             { key: 'assists', label: 'A', hint: 'Assists', fmt: int },
@@ -73,12 +82,37 @@ export const GROUPS: { id: string; label: string; about: string; cols: Col[] }[]
         cols: [
             { key: 'fiftyWins', label: '50s won', hint: '50/50s: both players hit the ball at almost the same time. Won = your team came away with it', fmt: int },
             { key: 'fiftyLosses', label: '50s lost', hint: '50/50s the other team came away with', fmt: int, low: true },
-            { key: 'kickoffWins', label: 'KO won', hint: 'Kickoffs where your team got the ball or the pressure', fmt: int },
-            { key: 'kickoffLosses', label: 'KO lost', hint: 'Kickoffs the other team won', fmt: int, low: true },
             { key: 'bumps', label: 'Bumps', hint: 'Times you hit another car without demolishing it', fmt: int },
             { key: 'bumpsTaken', label: 'Bumped', hint: 'Times another car bumped you', fmt: int, low: true },
             { key: 'whiffs', label: 'Whiffs', hint: 'Went for the ball and missed it', fmt: int, low: true },
             { key: 'beatenToBall', label: 'Beaten', hint: 'Times an opponent got to the ball just before you', fmt: int, low: true }
+        ]
+    },
+    {
+        id: 'blame',
+        label: 'Blame',
+        about: 'Who was where when the other team scored. Most in the game is marked in red.',
+        cols: [
+            { key: 'concededLastBack', label: 'Last back', hint: 'Goals let in while you were your team’s last player back', fmt: int, blame: true },
+            { key: 'caughtAhead', label: 'Caught ahead', hint: 'Goals let in while you were caught up the field, ahead of the play', fmt: int, blame: true },
+            { key: 'concededLowBoost', label: 'Empty', hint: 'Goals let in while you were defending on under 10 boost', fmt: int, blame: true },
+            { key: 'timeDemolished', label: 'Time demoed', hint: 'Seconds spent waiting to respawn after being demolished', fmt: secs, blame: true },
+            { key: 'timeShadowDefense', label: 'Shadowing', hint: 'Seconds spent shadow defending: retreating goal-side of an attacker without diving in', fmt: secs }
+        ]
+    },
+    {
+        id: 'kickoffs',
+        label: 'Kickoffs',
+        about: 'What you did when the ball was dropped.',
+        cols: [
+            { key: 'kickoffWins', label: 'Won', hint: 'Kickoffs where your team got the ball or the pressure', fmt: int },
+            { key: 'kickoffLosses', label: 'Lost', hint: 'Kickoffs the other team won', fmt: int, low: true },
+            { key: 'kickoffFakes', neutral: true, label: 'Fakes', hint: 'Kickoffs you were closest to but sat back and faked instead of going', fmt: int },
+            { key: 'kickoffCheats', neutral: true, label: 'Cheats', hint: 'Kickoffs where you were not the taker and pushed up early to follow it', fmt: int },
+            { key: 'kickoffGoBoost', neutral: true, label: 'Went for boost', hint: 'Kickoffs where you were not the taker and grabbed a corner boost instead', fmt: int },
+            { key: 'kickoffBoostAfter', label: 'Boost after', hint: 'Average boost you had just after each kickoff', fmt: int },
+            { key: 'speedFlipsClean', label: 'Clean flips', hint: 'Speed flips cancelled cleanly', fmt: int },
+            { key: 'speedFlipQuality', label: 'Flip quality', hint: 'Average speed-flip quality, where 100% is a perfect one', fmt: (v) => `${(v * 100).toFixed(0)}%` }
         ]
     },
     {
@@ -125,6 +159,21 @@ export const GROUPS: { id: string; label: string; about: string; cols: Col[] }[]
         ]
     },
     {
+        id: 'control',
+        label: 'Ball control',
+        about: 'Keeping the ball close and doing something with it.',
+        cols: [
+            { key: 'controlTime', label: 'Control', hint: 'Seconds with the ball under close control (dribbling, carrying or air dribbling)', fmt: secs },
+            { key: 'carries', label: 'Carries', hint: 'Times you carried the ball on the roof of your car', fmt: int },
+            { key: 'carryTime', label: 'Carry time', hint: 'Seconds spent carrying the ball on your roof', fmt: secs },
+            { key: 'longestCarry', label: 'Longest', hint: 'Your longest single carry, in seconds', fmt: secs },
+            { key: 'doubleTaps', label: 'Double taps', hint: 'Hit the ball off the backboard, then touched it again in the air', fmt: int },
+            { key: 'halfVolleys', label: 'Half volleys', hint: 'Struck the ball just after it bounced', fmt: int },
+            { key: 'backboards', label: 'Backboards', hint: 'Shots or passes played off the opponent backboard', fmt: int },
+            { key: 'mustyFlicks', label: 'Musty', hint: 'Musty flicks: a backflip that whips the ball off the back of the car', fmt: int }
+        ]
+    },
+    {
         id: 'pos',
         label: 'Positioning',
         about: 'Where you stood relative to the field, the ball and your team. Shares of your live play time.',
@@ -136,6 +185,8 @@ export const GROUPS: { id: string; label: string; about: string; cols: Col[] }[]
             { key: 'timeFirstMan', label: '1st man', hint: 'Rotation: time as the player closest to the ball on your team', fmt: pct() },
             { key: 'timeSecondMan', label: '2nd man', hint: 'Rotation: time as the middle player', fmt: pct() },
             { key: 'timeThirdMan', label: '3rd man', hint: 'Rotation: time as the last player back', fmt: pct() },
+            { key: 'firstManStints', label: '1st man spells', hint: 'Separate spells as first man (closest to the ball on your team)', fmt: int },
+            { key: 'longestFirstMan', label: 'Longest 1st', hint: 'Longest single spell as first man, in seconds', fmt: secs },
             { key: 'avgDistToBall', label: 'To ball', hint: 'Average distance to the ball', fmt: (v) => `${(v / 100).toFixed(0)}m` }
         ]
     }
@@ -151,9 +202,17 @@ export function StatTable({ rows, gameId }: { rows: StatRow[]; gameId: string })
 
     const best = new Map<string, number>();
     for (const c of visible) {
+        if (c.neutral) continue;
         const vals = rows.map((r) => r.s[c.key]).filter((v): v is number => v != null);
-        if (vals.length) best.set(c.key, c.low ? Math.min(...vals) : Math.max(...vals));
+        if (!vals.length) continue;
+        const b = c.low ? Math.min(...vals) : Math.max(...vals);
+        // Blame only lands on one player: a tie for the most isn't pinned on anyone.
+        if (c.blame && vals.filter((v) => v === b).length > 1) continue;
+        best.set(c.key, b);
     }
+    const ratings = rows.map((r) => r.s.rating).filter((v): v is number => v != null);
+    const topRating = rows.length > 1 && ratings.length ? Math.max(...ratings) : null;
+    const hasBlame = visible.some((c) => c.blame);
 
     return (
         <div className="panel overflow-hidden">
@@ -186,7 +245,14 @@ export function StatTable({ rows, gameId }: { rows: StatRow[]; gameId: string })
                                     title={c.hint}
                                     className={cn('px-3 py-2.5 text-right font-medium whitespace-nowrap', c.hint && 'cursor-help underline decoration-fg-4 decoration-dotted underline-offset-4')}
                                 >
-                                    {c.label}
+                                    {c.info ? (
+                                        <span className="inline-flex items-center justify-end gap-0.5">
+                                            {c.label}
+                                            <InfoTip text={c.info} />
+                                        </span>
+                                    ) : (
+                                        c.label
+                                    )}
                                 </th>
                             ))}
                         </tr>
@@ -203,6 +269,11 @@ export function StatTable({ rows, gameId }: { rows: StatRow[]; gameId: string })
                                             <Link href={`/players/${r.playerId}`} className="max-w-[9rem] truncate text-[13.5px] font-medium hover:text-[#a99dff]">
                                                 {r.name}
                                             </Link>
+                                            {topRating != null && r.s.rating === topRating && (
+                                                <span title={`Top rating this game (${topRating.toFixed(2)})`} className="-ml-1 shrink-0 text-gold">
+                                                    <Star className="h-3 w-3 fill-current" />
+                                                </span>
+                                            )}
                                             <Link
                                                 href={watchHref(gameId, { player: r.id })}
                                                 prefetch={false}
@@ -216,9 +287,33 @@ export function StatTable({ rows, gameId }: { rows: StatRow[]; gameId: string })
                                     {visible.map((c) => {
                                         const v = r.s[c.key];
                                         const top = v != null && rows.length > 1 && best.get(c.key) === v && v !== 0;
+                                        const text = v == null ? '–' : (c.fmt ?? int)(v, r);
+                                        if (c.key === 'rating')
+                                            return (
+                                                <td key={c.key} className="px-3 py-2 text-right">
+                                                    <span
+                                                        className={cn(
+                                                            'num inline-block rounded-md px-1.5 py-0.5 text-[13.5px] font-semibold',
+                                                            v != null && v === topRating
+                                                                ? 'bg-gold/14 text-gold'
+                                                                : v != null && v >= 1
+                                                                  ? 'text-fg'
+                                                                  : 'text-fg-3'
+                                                        )}
+                                                    >
+                                                        {text}
+                                                    </span>
+                                                </td>
+                                            );
                                         return (
-                                            <td key={c.key} className={cn('num px-3 py-2.5 text-right text-[13.5px]', top ? 'font-semibold text-[#a99dff]' : 'text-fg-2')}>
-                                                {v == null ? '–' : (c.fmt ?? int)(v, r)}
+                                            <td
+                                                key={c.key}
+                                                className={cn(
+                                                    'num px-3 py-2.5 text-right text-[13.5px]',
+                                                    !top ? 'text-fg-2' : c.blame ? 'font-semibold text-loss' : 'font-semibold text-[#a99dff]'
+                                                )}
+                                            >
+                                                {text}
                                             </td>
                                         );
                                     })}
@@ -228,7 +323,9 @@ export function StatTable({ rows, gameId }: { rows: StatRow[]; gameId: string })
                     </tbody>
                 </table>
             </div>
-            <p className="border-t border-line px-4 py-2 text-[12px] text-fg-4">Best in the game highlighted in violet. Hover a column for what it means.</p>
+            <p className="border-t border-line px-4 py-2 text-[12px] text-fg-4">
+                {hasBlame ? 'Most blame in the game in red (ties are left out), best in violet.' : 'Best in the game highlighted in violet.'} Gold star is the game’s top rating. Hover a column for what it means.
+            </p>
         </div>
     );
 }

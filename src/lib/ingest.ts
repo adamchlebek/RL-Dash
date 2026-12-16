@@ -4,6 +4,9 @@ import { prisma } from './prisma';
 import { mapName } from './maps';
 import { MIN_YEAR } from './replayHeader';
 import { nearestPad } from './field';
+import { annotateGoals } from './goalStyle';
+import { performanceRating } from './rating';
+import { namedLoadout, productName } from './parser/products';
 import type { Analysis, AnalysisModule, MetaPlayer, RemoteId, Stats } from './parser/types';
 
 /** Boost in replays is a 0–255 byte; everything user-facing is 0–100. */
@@ -105,7 +108,13 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
     const speedFlip = mod('speed_flip');
     const wavedash = mod('wavedash');
     const halfFlip = mod('half_flip');
+    const carry = mod('ball_carry');
+    const control = mod('controlled_play');
+    const doubleTap = mod('double_tap');
+    const halfVolley = mod('half_volley');
+    const backboard = mod('backboard');
     const xg = new Map(analysis.xg.players.map((p) => [keyOf(p.player_id), p.stats ?? {}]));
+    const metaByKey = new Map((analysis.players_meta ?? []).map((p) => [keyOf(p.player_id), p]));
     const heat = new Map(analysis.heatmaps.players.map((p) => [keyOf(p.player_id), p.grid]));
 
     const eventCount = (moduleName: string, field = 'player') => {
@@ -180,6 +189,10 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
         const de = demo.get(k) ?? {};
         const wh = whiff.get(k) ?? {};
         const x = xg.get(k) ?? {};
+        const sf = speedFlip.get(k) ?? {};
+        const pm = metaByKey.get(k);
+        // Newer builds carry the game's own counter (resets gained); otherwise used resets.
+        const gameResets = pm?.game_stats?.flip_resets;
         const bTracked = n(b.tracked_time);
         const mTracked = n(mv.tracked_time);
         const pTracked = n(ps.tracked_time);
@@ -283,12 +296,64 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
             beatenToBall: n(wh.beaten_to_ball_count),
 
             flicks: n(flick.get(k)?.count),
-            flipResets: flipResets.get(k) ?? 0,
+            flipResets: typeof gameResets === 'number' ? gameResets : (flipResets.get(k) ?? 0),
             airDribbles: airDribbles.get(k) ?? 0,
             wallAerials: n(wallAerial.get(k)?.count),
             speedFlips: n(speedFlip.get(k)?.count),
             wavedashes: n(wavedash.get(k)?.count),
             halfFlips: n(halfFlip.get(k)?.count),
+
+            concededLastBack: 0,
+            caughtAhead: n(c.caught_ahead_of_play_on_conceded_goals),
+            concededLowBoost: 0,
+            timeDemolished: round(n(ps.time_demolished)),
+            timeShadowDefense: round(n(ps.time_shadow_defense)),
+
+            kickoffGoals: n(c.kickoff_goal_count),
+            counterGoals: n(c.counter_attack_goal_count),
+            pressureGoals: n(c.sustained_pressure_goal_count),
+            winningGoals: 0,
+            equalizers: 0,
+            clutchGoals: 0,
+            otGoals: 0,
+
+            kickoffFakes: n(ko.fakes),
+            kickoffCheats: n(ko.support_cheats),
+            kickoffGoBoost: n(ko.support_go_for_boosts),
+            kickoffBoostAfter:
+                n(ko.boost_after_sample_count) > 0
+                    ? round(n(ko.cumulative_boost_after) / n(ko.boost_after_sample_count) / BOOST, 1)
+                    : null,
+            speedFlipQuality:
+                n(sf.quality_sample_count) > 0 ? round(n(sf.cumulative_quality) / n(sf.quality_sample_count), 3) : null,
+            speedFlipsClean: n(sf.clean_count),
+
+            carries: n(carry.get(k)?.carry_count),
+            carryTime: round(n(carry.get(k)?.total_carry_time)),
+            longestCarry: round(n(carry.get(k)?.longest_carry_time)),
+            controlTime: round(n(control.get(k)?.total_time)),
+            doubleTaps: n(doubleTap.get(k)?.count),
+            halfVolleys: n(halfVolley.get(k)?.count),
+            backboards: n(backboard.get(k)?.count),
+            mustyFlicks: 0,
+
+            firstManStints: n(rot.first_man_stint_count),
+            longestFirstMan: round(n(rot.longest_first_man_stint_time)),
+
+            rating: null as number | null,
+
+            loadout: pm?.loadout
+                ? ({
+                      items: namedLoadout(pm),
+                      car: productName(pm.loadout.items.body?.id) ?? null,
+                      teamPaint: pm.team_paint ?? null,
+                      title: pm.title ?? null,
+                      platform: pm.platform ?? null,
+                      partyLeader: pm.party_leader ? keyOf(pm.party_leader) : null
+                  } as unknown as Json)
+                : undefined,
+            camera: pm?.camera ? (pm.camera as unknown as Json) : undefined,
+            ping: pm?.ping ? round(pm.ping.avg_ms, 1) : null,
 
             heatmap: (heat.get(k) ?? null) as Json,
             boostPads: (pads.get(k) ?? {}) as Json,
@@ -304,7 +369,21 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
 
     const lineByKey = new Map(lines.map((l) => [l._key, l.id]));
     const pid = (id: unknown) => (id == null ? null : (lineByKey.get(keyOf(id)) ?? null));
-    const events = buildEvents(analysis, gameId, pid);
+    const { rows: events, strike } = buildEvents(analysis, gameId, pid);
+    const notes = annotateGoals(events, { winner, overtime, strikeTime: strike });
+    for (const l of lines) {
+        const t = notes.perPlayer.get(l.id);
+        if (t) {
+            l.winningGoals = t.winning;
+            l.equalizers = t.equalizers;
+            l.clutchGoals = t.clutch;
+            l.otGoals = t.ot;
+            l.concededLastBack = t.lastBack;
+            l.concededLowBoost = t.lowBoost;
+        }
+        l.mustyFlicks = events.filter((e) => e.type === 'flick' && e.playerId === l.id && e.tags.includes('musty')).length;
+        l.rating = performanceRating(l, duration);
+    }
 
     const teamStats = (team: 0 | 1) => {
         const side = team === 0 ? 'team_zero' : 'team_one';
@@ -353,6 +432,8 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
         orangeStats: teamStats(1),
         momentum: analysis.momentum as unknown as Json,
         ballHeatmap: analysis.heatmaps.ball as unknown as Json,
+        comeback: notes.comeback,
+        maxDeficit: notes.maxDeficit,
         processedAt: new Date()
     };
 
@@ -368,9 +449,13 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
     return { status: existing ? 'replaced' : 'created', gameId };
 }
 
-type EventRow = Prisma.GameEventCreateManyInput;
+type EventRow = Omit<Prisma.GameEventCreateManyInput, 'tags'> & { tags: string[] };
 
-function buildEvents(analysis: Analysis, gameId: string, pid: (id: unknown) => string | null): EventRow[] {
+function buildEvents(
+    analysis: Analysis,
+    gameId: string,
+    pid: (id: unknown) => string | null
+): { rows: EventRow[]; strike: Map<EventRow, number> } {
     const m = analysis.modules;
     const rows: EventRow[] = [];
     const list = (mod: string, key = 'events') => (m[mod]?.[key] ?? []) as Record<string, unknown>[];
@@ -553,5 +638,38 @@ function buildEvents(analysis: Analysis, gameId: string, pid: (id: unknown) => s
         }
     }
 
-    return rows;
+    const strike = anchorShotsToTouches(rows);
+    return { rows, strike };
+}
+
+/**
+ * Shot/save/goal stat events fire when the game *credits* them, often a second
+ * or more after the ball was struck, so their player position isn't where the
+ * shot came from. Move each to the ball position at that player's last touch
+ * (within 4s before), which is what a shot map should plot.
+ */
+function anchorShotsToTouches(rows: EventRow[]): Map<EventRow, number> {
+    const strike = new Map<EventRow, number>();
+    const touches = new Map<string, EventRow[]>();
+    for (const r of rows) {
+        if (r.type !== 'touch' || !r.playerId || r.ballX == null) continue;
+        const list = touches.get(r.playerId) ?? [];
+        list.push(r);
+        touches.set(r.playerId, list);
+    }
+    for (const list of touches.values()) list.sort((a, b) => a.time - b.time);
+    for (const r of rows) {
+        if ((r.type !== 'shot' && r.type !== 'save' && r.type !== 'goal') || !r.playerId) continue;
+        const touch = (touches.get(r.playerId) ?? [])
+            .filter((t) => t.time <= r.time + 0.1 && t.time >= r.time - 4)
+            .at(-1);
+        if (!touch) continue;
+        strike.set(r, touch.time);
+        r.x = touch.ballX;
+        r.y = touch.ballY;
+        r.z = touch.ballZ;
+        // Goals keep their goal-line ball position; shots and saves get the strike point.
+        if (r.type !== 'goal') Object.assign(r, { ballX: touch.ballX, ballY: touch.ballY, ballZ: touch.ballZ });
+    }
+    return strike;
 }

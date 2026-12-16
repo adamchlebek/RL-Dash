@@ -1,11 +1,12 @@
 import Link from 'next/link';
-import { Box } from 'lucide-react';
+import { BatteryLow, Box, Shield } from 'lucide-react';
+import { CLUTCH, GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
 import { BOOST_PADS, FIELD } from '@/lib/field';
 import { HeatLayer, Pitch, toScreen } from '@/components/field/Pitch';
 import type { GameDetail, GameEventRow } from '@/lib/queries';
 import { fmtClock, mph } from '@/lib/format';
 import { teamOf } from '@/components/ui/primitives';
-import { Face, Key, Pill, watchHref } from './ui';
+import { Face, Key, Pill, TipPill, watchHref } from './ui';
 import { cn } from '@/lib/utils';
 
 export type Names = Map<
@@ -22,12 +23,55 @@ interface GoalPlayer {
     y?: number;
 }
 
-const BUILDUP: Record<string, string> = {
-    counter_attack: 'Counter attack',
-    sustained_pressure: 'Sustained pressure',
-    kickoff: 'Off the kickoff',
-    other: 'Open play'
+const BUILDUP: Record<string, { label: string; info: string }> = {
+    counter_attack: { label: 'Counter attack', info: 'Won the ball back and went the other way quickly.' },
+    sustained_pressure: { label: 'Sustained pressure', info: 'Came after a long spell camped in the attacking half.' },
+    kickoff: { label: 'Off the kickoff', info: 'Came straight out of a kickoff.' },
+    other: { label: 'Open play', info: 'Neither a quick counter nor a long spell of pressure.' }
 };
+
+type Clutch = keyof typeof CLUTCH;
+const CLUTCH_INFO: Record<Clutch, string> = {
+    gwg: 'Put the eventual winner ahead for good.',
+    equalizer: 'Tied the game back up.',
+    go_ahead: 'Broke a tie to take the lead.',
+    late: 'Scored in the last minute of regulation with the game within one goal.',
+    ot: 'Ended the game in overtime.'
+};
+/** Most meaningful first; an OT winner is also the game winner, a game winner often also go-ahead. */
+const CLUTCH_ORDER: Clutch[] = ['ot', 'gwg', 'equalizer', 'go_ahead', 'late'];
+
+/** Under this much boost a defender counts as caught empty. */
+const LOW_BOOST = 10;
+
+export interface GoalTags {
+    buildup: string;
+    /** Primary style, then extras (musty / kickoff / empty_net). */
+    style: string | null;
+    extras: string[];
+    assisted: boolean;
+    clutch: Clutch[];
+}
+
+export function readGoalTags(tags: string[]): GoalTags {
+    const styles = tags
+        .filter((t) => t.startsWith('style:'))
+        .map((t) => t.slice(6))
+        .filter((t) => t in GOAL_STYLES || t === 'musty');
+    const clutch = new Set(tags.filter((t) => t.startsWith('clutch:')).map((t) => t.slice(7)));
+    if (clutch.has('ot')) clutch.delete('gwg');
+    if (clutch.has('gwg') || clutch.has('ot')) clutch.delete('go_ahead');
+    return {
+        buildup: tags[0] ?? 'other',
+        style: styles[0] ?? null,
+        extras: [...new Set(styles.slice(1))],
+        assisted: tags.includes('assisted'),
+        clutch: CLUTCH_ORDER.filter((c) => clutch.has(c))
+    };
+}
+
+const MUSTY = { label: 'Musty', info: 'The flick was a musty: a backwards flip that whips the ball off the back of the car.' };
+const styleInfo = (s: string): { label: string; info: string } => (s === 'musty' ? MUSTY : GOAL_STYLES[s as GoalStyle]);
 
 /** Snapshot of the field at the moment a goal went in. */
 export function GoalCard({
@@ -35,33 +79,65 @@ export function GoalCard({
     index,
     clock,
     names,
-    gameId
+    gameId,
+    score
 }: {
     goal: GameEventRow;
     index: number;
     clock: number;
     names: Names;
     gameId: string;
+    /** Blue–orange score right after this goal. */
+    score: [number, number];
 }): React.ReactElement {
     // Start a few seconds before the goal so the build-up plays.
     const href = watchHref(gameId, { t: goal.time, player: goal.playerId });
-    const data = (goal.data ?? {}) as { airTime?: number; players?: GoalPlayer[] };
+    const data = (goal.data ?? {}) as { airTime?: number; players?: GoalPlayer[]; defendingMostBack?: string | null };
+    const tags = readGoalTags(goal.tags);
+    const buildup = BUILDUP[tags.buildup] ?? { label: tags.buildup, info: '' };
     const scorer = goal.playerId ? names.get(goal.playerId) : undefined;
     const assist = goal.targetId ? names.get(goal.targetId) : undefined;
     const team = goal.team ?? 0;
     const t = teamOf(team);
     const shot = goal.x != null && goal.y != null ? toScreen(goal.x, goal.y) : null;
     const ball = goal.ballX != null && goal.ballY != null ? toScreen(goal.ballX, goal.ballY) : null;
-    const lastBack = (data.players ?? []).find((p) => p.mostBack && p.team !== team);
+    const defenders = (data.players ?? []).filter((p) => p.team != null && p.team !== team);
+    const lastBack =
+        (data.defendingMostBack ? defenders.find((p) => p.id === data.defendingMostBack) : undefined) ??
+        defenders.find((p) => p.mostBack);
+    const lastBackName = lastBack?.id ? names.get(lastBack.id) : undefined;
+    const alsoEmpty = defenders.filter((p) => p !== lastBack && p.boost < LOW_BOOST && p.id && names.has(p.id));
 
     return (
         <article className="panel flex w-[280px] shrink-0 snap-start flex-col overflow-hidden sm:w-[300px]">
             <div className="flex items-center gap-2 px-4 pt-3.5">
                 <span className="text-[13px] font-semibold">Goal {index + 1}</span>
                 <span className="num text-fg-3 text-[13px]">{fmtClock(clock)}</span>
-                <Pill tone={team === 0 ? 'blue' : 'orange'} className="ml-auto">
-                    {BUILDUP[goal.tags[0] ?? 'other'] ?? goal.tags[0]}
-                </Pill>
+                <span className="num ml-auto text-[13px] font-semibold" aria-label={`Score ${score[0]} to ${score[1]}`}>
+                    <span className={team === 0 ? 'text-blue' : 'text-fg-3'}>{score[0]}</span>
+                    <span className="text-fg-4">–</span>
+                    <span className={team === 1 ? 'text-orange' : 'text-fg-3'}>{score[1]}</span>
+                </span>
+            </div>
+            <div className="relative flex min-h-[62px] flex-wrap content-start gap-1.5 px-4 pt-2.5">
+                {tags.clutch.map((c) => (
+                    <TipPill key={c} tone="gold" tip={CLUTCH_INFO[c]}>
+                        {CLUTCH[c]}
+                    </TipPill>
+                ))}
+                {tags.style && (
+                    <TipPill tone="violet" tip={styleInfo(tags.style).info}>
+                        {styleInfo(tags.style).label}
+                    </TipPill>
+                )}
+                {tags.extras.map((x) => (
+                    <TipPill key={x} tone="violet" className="bg-transparent ring-1 ring-[#8b7cff]/30 ring-inset" tip={styleInfo(x).info}>
+                        {styleInfo(x).label}
+                    </TipPill>
+                ))}
+                <TipPill tone={team === 0 ? 'blue' : 'orange'} tip={buildup.info}>
+                    {buildup.label}
+                </TipPill>
             </div>
             <Link
                 href={href}
@@ -121,7 +197,7 @@ export function GoalCard({
                                     width={440}
                                     height={60}
                                     rx={30}
-                                    fill="rgb(255 255 255 / 0.15)"
+                                    fill={p.team !== team && p.boost < LOW_BOOST ? 'rgb(255 92 92 / 0.45)' : 'rgb(255 255 255 / 0.15)'}
                                 />
                                 <rect
                                     x={s.sx - 220}
@@ -152,7 +228,7 @@ export function GoalCard({
                     <div className="min-w-0 leading-tight">
                         <div className="truncate font-medium">{scorer?.name ?? 'Unknown'}</div>
                         <div className="text-fg-3 truncate text-[12px]">
-                            {assist ? `Assisted by ${assist.name}` : 'Unassisted'}
+                            {assist ? `Assisted by ${assist.name}` : tags.assisted ? 'Assisted' : 'Solo goal'}
                         </div>
                     </div>
                     <Link
@@ -163,7 +239,7 @@ export function GoalCard({
                         <Box className="h-3.5 w-3.5" /> Replay
                     </Link>
                 </div>
-                <div className="border-line grid grid-cols-3 gap-2 border-t pt-3">
+                <div className="border-line grid grid-cols-2 gap-2 border-t pt-3">
                     <Mini
                         label="Speed"
                         value={goal.value != null ? mph(goal.value).toFixed(0) : '–'}
@@ -174,14 +250,44 @@ export function GoalCard({
                         value={data.airTime != null ? data.airTime.toFixed(1) : '–'}
                         unit="s"
                     />
-                    <Mini
-                        label="Last back"
-                        value={lastBack?.boost?.toFixed(0) ?? '–'}
-                        unit="boost"
-                    />
                 </div>
+                {lastBack && (
+                    <div className="text-fg-3 -mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px]" title="The defender closest to their own goal when it went in">
+                        <Shield className="text-fg-4 h-3.5 w-3.5 shrink-0" />
+                        <span className="shrink-0">Last back</span>
+                        {lastBackName && <Face name={lastBackName.name} src={lastBackName.img} size={16} />}
+                        <span className="text-fg-2 truncate font-medium">{lastBackName?.name ?? 'Unknown'}</span>
+                        <BoostTag boost={lastBack.boost} />
+                    </div>
+                )}
+                {alsoEmpty.length > 0 && (
+                    <div className="text-fg-4 -mt-2 truncate pl-5 text-[12px]">
+                        Also under {LOW_BOOST}:{' '}
+                        {alsoEmpty.map((p, i) => (
+                            <span key={p.id}>
+                                {i > 0 && ', '}
+                                <span className="text-fg-3">{names.get(p.id!)?.name}</span>{' '}
+                                <span className="num text-loss/80">{Math.round(p.boost)}</span>
+                            </span>
+                        ))}
+                    </div>
+                )}
             </div>
         </article>
+    );
+}
+
+function BoostTag({ boost }: { boost: number }): React.ReactElement {
+    const low = boost < LOW_BOOST;
+    return (
+        <span
+            className={cn('num ml-auto flex shrink-0 items-center gap-1', low ? 'text-loss/90' : 'text-fg-3')}
+            title={low ? `Under ${LOW_BOOST} boost when it went in` : undefined}
+        >
+            {low && <BatteryLow className="h-3.5 w-3.5" />}
+            {Math.round(boost)}
+            <span className="text-fg-4">boost</span>
+        </span>
     );
 }
 

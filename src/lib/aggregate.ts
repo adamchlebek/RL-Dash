@@ -61,6 +61,29 @@ const LINE = {
     timeFirstMan: true,
     timeSecondMan: true,
     timeThirdMan: true,
+    // insights (parser v1.1+)
+    rating: true,
+    concededLastBack: true,
+    caughtAhead: true,
+    concededLowBoost: true,
+    timeDemolished: true,
+    winningGoals: true,
+    equalizers: true,
+    clutchGoals: true,
+    otGoals: true,
+    kickoffGoals: true,
+    kickoffFakes: true,
+    kickoffCheats: true,
+    speedFlipQuality: true,
+    speedFlipsClean: true,
+    carries: true,
+    carryTime: true,
+    longestCarry: true,
+    controlTime: true,
+    doubleTaps: true,
+    halfVolleys: true,
+    backboards: true,
+    mustyFlicks: true,
     player: { select: { imageUrl: true } },
     game: {
         select: {
@@ -71,7 +94,9 @@ const LINE = {
             forfeit: true,
             blueScore: true,
             orangeScore: true,
-            winner: true
+            winner: true,
+            comeback: true,
+            maxDeficit: true
         }
     }
 } as const;
@@ -148,6 +173,32 @@ export interface PlayerAgg {
     boostTime: number;
     bpmTime: number;
     stolen: number;
+    /** Sum of per-game ratings and how many games had one. */
+    ratingSum: number;
+    ratingGames: number;
+    concededLastBack: number;
+    caughtAhead: number;
+    concededLowBoost: number;
+    timeDemolished: number;
+    winningGoals: number;
+    equalizers: number;
+    clutchGoals: number;
+    otGoals: number;
+    kickoffGoals: number;
+    kickoffFakes: number;
+    kickoffCheats: number;
+    /** Sum of per-game speed-flip quality (0–1) over games that had one. */
+    sfQualitySum: number;
+    sfGames: number;
+    speedFlipsClean: number;
+    carries: number;
+    carryTime: number;
+    longestCarry: number;
+    controlTime: number;
+    doubleTaps: number;
+    halfVolleys: number;
+    backboards: number;
+    mustyFlicks: number;
     t: {
         supersonic: number;
         ground: number;
@@ -214,6 +265,30 @@ const emptyPlayer = (id: string, name: string, img: string | null): PlayerAgg =>
     boostTime: 0,
     bpmTime: 0,
     stolen: 0,
+    ratingSum: 0,
+    ratingGames: 0,
+    concededLastBack: 0,
+    caughtAhead: 0,
+    concededLowBoost: 0,
+    timeDemolished: 0,
+    winningGoals: 0,
+    equalizers: 0,
+    clutchGoals: 0,
+    otGoals: 0,
+    kickoffGoals: 0,
+    kickoffFakes: 0,
+    kickoffCheats: 0,
+    sfQualitySum: 0,
+    sfGames: 0,
+    speedFlipsClean: 0,
+    carries: 0,
+    carryTime: 0,
+    longestCarry: 0,
+    controlTime: 0,
+    doubleTaps: 0,
+    halfVolleys: 0,
+    backboards: 0,
+    mustyFlicks: 0,
     t: {
         supersonic: 0,
         ground: 0,
@@ -315,6 +390,34 @@ export async function getOverview(mode: Mode = 'all') {
         p.boostTime += l.avgBoost * l.trackedTime;
         p.bpmTime += l.bpm * l.trackedTime;
         p.stolen += l.boostStolen;
+        if (l.rating != null) {
+            p.ratingSum += l.rating;
+            p.ratingGames++;
+        }
+        p.concededLastBack += l.concededLastBack;
+        p.caughtAhead += l.caughtAhead;
+        p.concededLowBoost += l.concededLowBoost;
+        p.timeDemolished += l.timeDemolished;
+        p.winningGoals += l.winningGoals;
+        p.equalizers += l.equalizers;
+        p.clutchGoals += l.clutchGoals;
+        p.otGoals += l.otGoals;
+        p.kickoffGoals += l.kickoffGoals;
+        p.kickoffFakes += l.kickoffFakes;
+        p.kickoffCheats += l.kickoffCheats;
+        if (l.speedFlipQuality != null) {
+            p.sfQualitySum += l.speedFlipQuality;
+            p.sfGames++;
+        }
+        p.speedFlipsClean += l.speedFlipsClean;
+        p.carries += l.carries;
+        p.carryTime += l.carryTime;
+        p.longestCarry = Math.max(p.longestCarry, l.longestCarry);
+        p.controlTime += l.controlTime;
+        p.doubleTaps += l.doubleTaps;
+        p.halfVolleys += l.halfVolleys;
+        p.backboards += l.backboards;
+        p.mustyFlicks += l.mustyFlicks;
         p.t.supersonic += l.timeSupersonic;
         p.t.ground += l.timeGround;
         p.t.lowAir += l.timeLowAir;
@@ -404,19 +507,21 @@ export async function getOverview(mode: Mode = 'all') {
 
     // Whole-game records.
     const gameRecord = (
-        pick: (ls: Line[]) => number,
-        fmt: (v: number) => string
+        pick: (ls: Line[]) => number | null,
+        fmt: (v: number) => string,
+        lowest = false
     ): StatRecord | null => {
         let bestId: string | null = null;
-        let bestV = -Infinity;
+        let bestV = lowest ? Infinity : -Infinity;
         for (const [id, ls] of games) {
             const v = pick(ls);
-            if (v > bestV) {
+            if (v == null || !Number.isFinite(v)) continue;
+            if (lowest ? v < bestV : v > bestV) {
                 bestV = v;
                 bestId = id;
             }
         }
-        if (!bestId || bestV <= 0) return null;
+        if (!bestId || (!lowest && bestV <= 0)) return null;
         const r = ref(bestId);
         return {
             value: bestV,
@@ -428,6 +533,9 @@ export async function getOverview(mode: Mode = 'all') {
     };
     const sum = (ls: Line[], k: keyof Line) => ls.reduce((s, l) => s + (Number(l[k]) || 0), 0);
     const int = (v: number) => Math.round(v).toLocaleString();
+    /** Mean rating of everyone in the game (null until every line has one). */
+    const avgRating = (ls: Line[]) =>
+        ls.every((l) => l.rating != null) ? ls.reduce((s, l) => s + (l.rating ?? 0), 0) / ls.length : null;
     const clock = (s: number) =>
         `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -503,6 +611,15 @@ export async function getOverview(mode: Mode = 'all') {
         slowest: lineRecord(
             (l) => (l.avgSpeed > 0 ? l.avgSpeed : null),
             (v) => `${mph(v).toFixed(0)} mph`,
+            true
+        ),
+        rating: lineRecord(
+            (l) => l.rating,
+            (v) => v.toFixed(2)
+        ),
+        lowRating: lineRecord(
+            (l) => l.rating,
+            (v) => v.toFixed(2),
             true
         ),
         boostUsed: lineRecord((l) => l.boostUsed, int),
@@ -625,7 +742,20 @@ export async function getOverview(mode: Mode = 'all') {
             mostSaves: gameRecord((ls) => sum(ls, 'saves'), int),
             mostDemos: gameRecord((ls) => sum(ls, 'demos'), int),
             mostTouches: gameRecord((ls) => sum(ls, 'touches'), int),
-            mostPasses: gameRecord((ls) => sum(ls, 'passes'), int)
+            mostPasses: gameRecord((ls) => sum(ls, 'passes'), int),
+            bestPlayed: gameRecord(avgRating, (v) => v.toFixed(2)),
+            worstPlayed: gameRecord(avgRating, (v) => v.toFixed(2), true),
+            mostEqualizers: gameRecord((ls) => sum(ls, 'equalizers'), (v) => `${v} equalizer${v === 1 ? '' : 's'}`),
+            biggestComeback: (() => {
+                const r = gameRecord(
+                    (ls) => ls[0].game.maxDeficit,
+                    (v) => `${v} down`
+                );
+                if (!r?.game) return r;
+                const g = games.get(r.game.gameId)![0].game;
+                const side = g.winner === 0 ? 'Blue' : 'Orange';
+                return { ...r, sub: `${side} won ${Math.max(g.blueScore, g.orangeScore)}–${Math.min(g.blueScore, g.orangeScore)}` };
+            })()
         },
         lineRecords,
         goalRecords,
@@ -661,3 +791,98 @@ export async function getOverview(mode: Mode = 'all') {
 }
 
 export type Overview = Awaited<ReturnType<typeof getOverview>>;
+
+/* ───────────── per-player sums of the insight columns (career leaders) ───────────── */
+
+const INSIGHT_SUMS = [
+    'concededLastBack',
+    'caughtAhead',
+    'concededLowBoost',
+    'timeDemolished',
+    'timeShadowDefense',
+    'kickoffGoals',
+    'counterGoals',
+    'pressureGoals',
+    'winningGoals',
+    'equalizers',
+    'clutchGoals',
+    'otGoals',
+    'kickoffFakes',
+    'kickoffCheats',
+    'kickoffGoBoost',
+    'speedFlipsClean',
+    'carries',
+    'carryTime',
+    'controlTime',
+    'doubleTaps',
+    'halfVolleys',
+    'backboards',
+    'mustyFlicks',
+    'firstManStints'
+] as const;
+export type InsightSumKey = (typeof INSIGHT_SUMS)[number];
+
+export interface InsightSums {
+    /** Summed columns. */
+    s: Record<InsightSumKey, number>;
+    /** Nullable per-game values: summed over the games that have one. */
+    ratingSum: number;
+    ratingGames: number;
+    sfQualitySum: number;
+    sfGames: number;
+    boostAfterSum: number;
+    boostAfterGames: number;
+    /** Career bests (single-game maxima). */
+    longestCarry: number;
+    longestFirstMan: number;
+}
+
+export const emptyInsightSums = (): InsightSums => ({
+    s: Object.fromEntries(INSIGHT_SUMS.map((k) => [k, 0])) as Record<InsightSumKey, number>,
+    ratingSum: 0,
+    ratingGames: 0,
+    sfQualitySum: 0,
+    sfGames: 0,
+    boostAfterSum: 0,
+    boostAfterGames: 0,
+    longestCarry: 0,
+    longestFirstMan: 0
+});
+
+/** playerId → sums of the defense / clutch / kickoff / ball-control columns. */
+export async function getInsightSums(mode: Mode = 'all'): Promise<Map<string, InsightSums>> {
+    const select = Object.fromEntries(INSIGHT_SUMS.map((k) => [k, true])) as Record<InsightSumKey, true>;
+    const lines = await prisma.gamePlayer.findMany({
+        where: mode === 'all' ? {} : { game: { teamSize: Number(mode) } },
+        select: {
+            ...select,
+            playerId: true,
+            rating: true,
+            speedFlipQuality: true,
+            kickoffBoostAfter: true,
+            longestCarry: true,
+            longestFirstMan: true
+        }
+    });
+    const out = new Map<string, InsightSums>();
+    for (const l of lines) {
+        let p = out.get(l.playerId);
+        if (!p) out.set(l.playerId, (p = emptyInsightSums()));
+        for (const k of INSIGHT_SUMS) p.s[k] += l[k] ?? 0;
+        if (l.rating != null) {
+            p.ratingSum += l.rating;
+            p.ratingGames++;
+        }
+        if (l.speedFlipQuality != null) {
+            p.sfQualitySum += l.speedFlipQuality;
+            p.sfGames++;
+        }
+        if (l.kickoffBoostAfter != null) {
+            p.boostAfterSum += l.kickoffBoostAfter;
+            p.boostAfterGames++;
+        }
+        p.longestCarry = Math.max(p.longestCarry, l.longestCarry);
+        p.longestFirstMan = Math.max(p.longestFirstMan, l.longestFirstMan);
+    }
+    return out;
+}

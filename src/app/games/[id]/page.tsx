@@ -4,6 +4,7 @@ import {
     Activity,
     BarChart3,
     Bomb,
+    CarFront,
     Crosshair,
     Flame,
     Goal,
@@ -20,6 +21,7 @@ import { GoalCard, HeatmapGrid, PadMap, ShotMap, type Names } from '@/components
 import { StatTable, type StatRow } from '@/components/game/StatTable';
 import { MatchFlow, type FlowEvent, type FlowType } from '@/components/game/MatchFlow';
 import { TouchMap, type TouchPoint } from '@/components/game/TouchMap';
+import { Setups, readSetups } from '@/components/game/Setups';
 import { Demos, Fifties, Kickoffs, PassNetwork } from '@/components/game/Duels';
 import { makeClock } from '@/components/game/clock';
 import { TeamBar, watchHref } from '@/components/game/ui';
@@ -143,7 +145,29 @@ const STAT_COLUMNS = [
     'timeSecondMan',
     'timeThirdMan',
     'avgDistToBall',
-    'trackedTime'
+    'firstManStints',
+    'longestFirstMan',
+    'trackedTime',
+    'rating',
+    'concededLastBack',
+    'caughtAhead',
+    'concededLowBoost',
+    'timeDemolished',
+    'timeShadowDefense',
+    'kickoffFakes',
+    'kickoffCheats',
+    'kickoffGoBoost',
+    'kickoffBoostAfter',
+    'speedFlipQuality',
+    'speedFlipsClean',
+    'carries',
+    'carryTime',
+    'longestCarry',
+    'controlTime',
+    'doubleTaps',
+    'halfVolleys',
+    'backboards',
+    'mustyFlicks'
 ] as const;
 
 const BUILDUP: Record<string, string> = {
@@ -177,6 +201,11 @@ export default async function GamePage({
     }));
     const clock = makeClock(game.events);
     const goals = game.events.filter((e) => e.type === 'goal');
+    const running: [number, number] = [0, 0];
+    const scoreAfter = goals.map((g): [number, number] => {
+        running[g.team === 1 ? 1 : 0]++;
+        return [running[0], running[1]];
+    });
 
     // Momentum, re-timed to the match clock (dead time removed).
     const momentum = (game.momentum ?? { teams: [] }) as {
@@ -255,6 +284,19 @@ export default async function GamePage({
         s: Object.fromEntries(STAT_COLUMNS.map((k) => [k, (p[k] as number | null) ?? null]))
     }));
 
+    const setups = readSetups(
+        game.players.map((p) => ({
+            id: p.id,
+            playerId: p.playerId,
+            name: p.name,
+            team: p.team,
+            img: p.player.imageUrl,
+            loadout: p.loadout,
+            camera: p.camera,
+            ping: p.ping
+        }))
+    );
+
     return (
         <div className="flex flex-col gap-12 pt-2">
             <ScoreBug game={game} />
@@ -272,6 +314,7 @@ export default async function GamePage({
                     { id: '50-50s', label: '50/50s' },
                     { id: 'demos', label: 'Demos' },
                     { id: 'player-stats', label: 'Stats' },
+                    ...(setups.length ? [{ id: 'cars-camera', label: 'Cars & camera' }] : []),
                     { id: 'heatmaps', label: 'Heatmaps' }
                 ]}
             />
@@ -341,7 +384,7 @@ export default async function GamePage({
                         tone="orange"
                         title="Goals"
                         sub="Everyone’s position and boost the moment it went in"
-                        info="Each card freezes the field when the ball crossed the line. The dashed line runs from the scorer’s shot to where the ball went in; the dashed ring marks each team’s last player back; the bar under each car is their boost. Build-up type: counter attack (won the ball back and went quickly), sustained pressure (long spell in the attacking half), off the kickoff, or open play."
+                        info="Each card freezes the field when the ball crossed the line. The dashed line runs from the scorer’s shot to where the ball went in; the dashed ring marks each team’s last player back; the bar under each car is their boost (red when a defender had under 10). Gold tags say what the goal meant (game winner, equalizer…), violet ones how it was scored, and the team-coloured one how the attack built up. Hover any tag for details. Last back is the defender closest to their own goal when it went in."
                     />
                     <div className="scrollbar-none -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
                         {goals.map((g, i) => (
@@ -352,6 +395,7 @@ export default async function GamePage({
                                 clock={clock.at(g.time)}
                                 names={names}
                                 gameId={game.id}
+                                score={scoreAfter[i]}
                             />
                         ))}
                     </div>
@@ -432,10 +476,23 @@ export default async function GamePage({
                     icon={<Table2 />}
                     tone="violet"
                     title="Player stats"
-                    info="Every tracked stat by player, grouped into tabs. The best value in the game for each column is highlighted. Hover a column header for its definition."
+                    info="Every tracked stat by player, grouped into tabs. The best value in the game for each column is highlighted (blame stats mark the most in red), and the gold star marks the game’s top rating. Hover a column header for its definition."
                 />
                 <StatTable rows={rows} gameId={game.id} />
             </section>
+
+            {setups.length > 0 && (
+                <section id="cars-camera" className="scroll-mt-28">
+                    <SectionTitle
+                        icon={<CarFront />}
+                        tone="cyan"
+                        title="Cars & camera"
+                        sub="What everyone drove and how they see the game"
+                        info="Read from the replay: each player’s car and hitbox, cosmetics, camera settings and their ping to the server. Older replays and some platforms don’t record all of it, so missing parts are left out."
+                    />
+                    <Setups setups={setups} />
+                </section>
+            )}
 
             <section id="heatmaps" className="scroll-mt-28">
                 <SectionTitle

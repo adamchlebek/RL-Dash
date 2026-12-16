@@ -56,6 +56,10 @@ model Game {
   blueStats       Json         @map("blue_stats")
   orangeStats     Json         @map("orange_stats")
   /// ~2 Hz scoring-threat / xG curve per team.
+  /// The winner came back from 2+ goals down.
+  comeback     Boolean @default(false)
+  /// Biggest deficit the winner overcame.
+  maxDeficit   Int     @default(0) @map("max_deficit")
   momentum        Json?
   /// Ball time-at-position grid (tenths of a second per cell).
   ballHeatmap     Json?        @map("ball_heatmap")
@@ -183,6 +187,59 @@ model GamePlayer {
   speedFlips  Int @map("speed_flips")
   wavedashes  Int
   halfFlips   Int @map("half_flips")
+
+  // defense & blame
+  /// Goals let in while this player was the last one back.
+  concededLastBack  Int   @default(0) @map("conceded_last_back")
+  /// Goals let in while this player was caught ahead of the play.
+  caughtAhead       Int   @default(0) @map("caught_ahead")
+  /// Goals let in while this player (defending) had under 10 boost.
+  concededLowBoost  Int   @default(0) @map("conceded_low_boost")
+  timeDemolished    Float @default(0) @map("time_demolished")
+  timeShadowDefense Float @default(0) @map("time_shadow_defense")
+
+  // goal types (counts of this player's goals)
+  kickoffGoals  Int @default(0) @map("kickoff_goals")
+  counterGoals  Int @default(0) @map("counter_goals")
+  pressureGoals Int @default(0) @map("pressure_goals")
+  /// Goals that put the eventual winner ahead for good.
+  winningGoals  Int @default(0) @map("winning_goals")
+  /// Goals that tied the game.
+  equalizers    Int @default(0) @map("equalizers")
+  /// Goals in the last minute of regulation or in overtime.
+  clutchGoals   Int @default(0) @map("clutch_goals")
+  otGoals       Int @default(0) @map("ot_goals")
+
+  // kickoffs
+  kickoffFakes      Int    @default(0) @map("kickoff_fakes")
+  kickoffCheats     Int    @default(0) @map("kickoff_cheats")
+  kickoffGoBoost    Int    @default(0) @map("kickoff_go_boost")
+  kickoffBoostAfter Float? @map("kickoff_boost_after")
+  /// Mean speed-flip quality 0–1 (null when none).
+  speedFlipQuality  Float? @map("speed_flip_quality")
+  speedFlipsClean   Int    @default(0) @map("speed_flips_clean")
+
+  // ball control
+  carries       Int   @default(0)
+  carryTime     Float @default(0) @map("carry_time")
+  longestCarry  Float @default(0) @map("longest_carry")
+  controlTime   Float @default(0) @map("control_time")
+  doubleTaps    Int   @default(0) @map("double_taps")
+  halfVolleys   Int   @default(0) @map("half_volleys")
+  backboards    Int   @default(0)
+  mustyFlicks   Int   @default(0) @map("musty_flicks")
+
+  // rotation
+  firstManStints  Int   @default(0) @map("first_man_stints")
+  longestFirstMan Float @default(0) @map("longest_first_man")
+
+  /// One-number performance rating; 1.00 = an average game in this group.
+  rating Float?
+
+  /// Car & cosmetics, camera settings and ping from the replay (parser v2+).
+  loadout Json?
+  camera  Json?
+  ping    Float?
 
   /// Time-at-position grid (tenths of a second per cell, world orientation).
   heatmap   Json?

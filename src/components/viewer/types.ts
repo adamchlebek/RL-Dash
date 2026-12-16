@@ -1,0 +1,64 @@
+import type { MomentType } from './links';
+
+/** One clickable moment. `time` is on the GameEvent clock; `player` is a GamePlayer id. */
+export type Moment = {
+    id: string;
+    type: MomentType;
+    time: number;
+    player: string | null;
+    /** The other GamePlayer involved: assister, receiver, victim, orange side of a 50/50. */
+    target: string | null;
+    team: number;
+    actor: string;
+    other: string | null;
+    detail: string | null;
+    /** Type-specific number; for goals and hard hits, ball speed in uu/s. */
+    value: number | null;
+    /** Event tags, e.g. style:one_timer, clutch:gwg (goals only). */
+    tags?: string[];
+};
+
+export type CamMode = 'player' | 'ball' | 'car' | 'broadcast' | 'topdown' | 'free';
+
+export type WatchInitial = {
+    t?: number;
+    clip: [number, number] | null;
+    player?: string;
+    moments?: MomentType;
+    cam?: CamMode;
+};
+
+/** A player's in-game camera, as recorded in the replay. */
+export type ViewerCamera = {
+    fov: number;
+    height: number;
+    pitch: number;
+    distance: number;
+    stiffness: number;
+    swivel: number;
+    transition: number | null;
+    ballCamPct: number | null;
+};
+
+/** Everything the viewer knows about a GamePlayer beyond the replay itself. */
+export type RosterPlayer = {
+    id: string;
+    name: string;
+    team: number;
+    /** Car body name from the loadout, e.g. "Fennec". */
+    car: string | null;
+    /** Team paint as 0xRRGGBB, when the replay recorded it. */
+    primary: number | null;
+    accent: number | null;
+    camera: ViewerCamera | null;
+    goalExplosion: string | null;
+    boost: string | null;
+    title: string | null;
+};
+
+export type GameInfo = {
+    blueScore: number;
+    orangeScore: number;
+    overtime: boolean;
+    mapName: string | null;
+};

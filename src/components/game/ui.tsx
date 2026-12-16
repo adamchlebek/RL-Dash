@@ -31,6 +31,43 @@ export function Pill({
     );
 }
 
+/**
+ * A pill that explains itself on hover / focus. The tooltip anchors to the
+ * nearest positioned ancestor (`relative` on the row) so it stays inside
+ * cards with overflow hidden; `center` anchors it to the pill itself.
+ */
+export function TipPill({
+    tip,
+    name,
+    align = 'row',
+    ...pill
+}: React.ComponentProps<typeof Pill> & {
+    tip: string;
+    /** Bold lead-in for the tooltip; defaults to the pill's own text. */
+    name?: string;
+    align?: 'row' | 'center';
+}): React.ReactElement {
+    return (
+        <span
+            tabIndex={0}
+            className={cn('group/tip inline-flex cursor-help rounded-full outline-none', align === 'center' && 'relative')}
+        >
+            <Pill {...pill} className={cn('transition-colors group-hover/tip:brightness-125 group-focus/tip:brightness-125', pill.className)} />
+            <span
+                role="tooltip"
+                className={cn(
+                    'border-line-2 bg-ink-2 text-fg-2 pointer-events-none absolute z-30 rounded-lg border px-3 py-2 text-[12px] leading-snug font-normal opacity-0 shadow-xl shadow-black/40 transition-opacity group-hover/tip:opacity-100 group-focus/tip:opacity-100',
+                    align === 'row' ? 'inset-x-3 top-full mt-1' : 'top-full left-1/2 mt-2 w-60 -translate-x-1/2 text-left'
+                )}
+            >
+                <span className="text-fg font-medium">{name ?? pill.children}</span>
+                <span className="text-fg-4"> · </span>
+                {tip}
+            </span>
+        </span>
+    );
+}
+
 /** Round player avatar used throughout the game page. */
 export function Face({ name, src, size = 22 }: { name: string; src?: string | null; size?: number }): React.ReactElement {
     return <Avatar name={name} src={src} size={size} className="!rounded-full" />;

@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { ArrowDown, ArrowUp, Flame, Snowflake } from 'lucide-react';
 import type { PlayerAgg } from '@/lib/aggregate';
 import { Avatar } from '@/components/ui/primitives';
+import { RATING_INFO } from '@/lib/rating';
+import { InfoTip } from './InfoTip';
 import { cn } from '@/lib/utils';
 
 type Row = PlayerAgg;
@@ -16,6 +18,8 @@ interface Col {
     fmt?: (v: number, perGame: boolean) => string;
     /** stays a total/rate regardless of the per-game toggle */
     fixed?: boolean;
+    /** Longer explanation behind an ⓘ in the header. */
+    info?: string;
 }
 
 const per = (v: number, p: Row, on: boolean) => (on && p.games ? v / p.games : v);
@@ -30,6 +34,15 @@ const COLS: Col[] = [
         label: 'Win %',
         value: (p) => pctOf(p.wins, p.games),
         fmt: (v) => `${v.toFixed(0)}%`,
+        fixed: true
+    },
+    {
+        key: 'rating',
+        label: 'Rating',
+        hint: 'Average performance rating (1.00 = an average game)',
+        info: RATING_INFO,
+        value: (p) => (p.ratingGames ? p.ratingSum / p.ratingGames : 0),
+        fmt: (v) => (v ? v.toFixed(2) : '–'),
         fixed: true
     },
     { key: 'mvps', label: 'MVP', value: (p, g) => per(p.mvps, p, g), fmt: count },
@@ -135,7 +148,7 @@ export function PlayerTable({ players }: { players: PlayerAgg[] }): React.ReactE
                 </div>
             </div>
             <div className="overflow-x-auto">
-                <table className="w-full min-w-[1100px] border-collapse text-[13px]">
+                <table className="w-full min-w-[1160px] border-collapse text-[13px]">
                     <thead>
                         <tr className="text-fg-3">
                             <th className="bg-ink-1 sticky left-0 z-10 py-2.5 pr-2 pl-4 text-left text-[12px] font-medium">
@@ -162,6 +175,7 @@ export function PlayerTable({ players }: { players: PlayerAgg[] }): React.ReactE
                                                 <ArrowUp className="h-3 w-3" />
                                             ))}
                                     </button>
+                                    {c.info && <InfoTip text={c.info} className="-my-1 ml-0.5 align-middle" />}
                                 </th>
                             ))}
                         </tr>
@@ -239,7 +253,10 @@ export function PlayerTable({ players }: { players: PlayerAgg[] }): React.ReactE
                                                     ? 'text-fg font-semibold'
                                                     : 'text-fg-2',
                                                 c.key === 'winRate' &&
-                                                    (v >= 50 ? 'text-[#34d399]' : 'text-loss')
+                                                    (v >= 50 ? 'text-[#34d399]' : 'text-loss'),
+                                                c.key === 'rating' &&
+                                                    v > 0 &&
+                                                    (v >= 1.1 ? 'text-[#34d399]' : v < 0.9 ? 'text-loss' : '')
                                             )}
                                         >
                                             {content}

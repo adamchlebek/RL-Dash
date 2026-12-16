@@ -4,6 +4,7 @@
  *
  *   npx tsx scripts/ingest.ts <file-or-folder>... [--replace]
  *   npx tsx scripts/ingest.ts --reanalyze        # re-run every stored game
+ *   npx tsx scripts/ingest.ts --reingest         # rebuild rows from stored analysis JSON (no parsing)
  *
  * Same rule as uploads: only private matches from 2026 onward are kept.
  */
@@ -11,14 +12,15 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { analyzeReplay } from '../src/lib/parser/analyze';
 import { guidOf, ingestAnalysis } from '../src/lib/ingest';
-import { analysisKeyFor, getObject, putJsonGz, putObject, rawKeyFor, storageBackend } from '../src/lib/storage';
+import type { Analysis } from '../src/lib/parser/types';
+import { analysisKeyFor, getJsonGz, getObject, putJsonGz, putObject, rawKeyFor, storageBackend } from '../src/lib/storage';
 import { parseReplayHeader, rejectReason } from '../src/lib/replayHeader';
 import { prisma } from '../src/lib/prisma';
 import { afterIngest } from '../src/lib/admin';
 
 const args = process.argv.slice(2);
 const flag = (f: string) => args.includes(f);
-const replace = flag('--replace') || flag('--reanalyze');
+const replace = flag('--replace') || flag('--reanalyze') || flag('--reingest');
 
 async function files(inputs: string[]): Promise<string[]> {
     const out: string[] = [];
@@ -48,6 +50,21 @@ async function ingestBytes(bytes: Uint8Array, fileName: string) {
 
 async function main() {
     console.log(`storage: ${storageBackend} · db: ${new URL(process.env.DATABASE_URL!).searchParams.get('schema') ?? 'public'}`);
+    if (flag('--reingest')) {
+        const games = await prisma.game.findMany({
+            select: { analysisKey: true, rawKey: true, rawSize: true, fileName: true, guid: true }
+        });
+        for (const g of games) {
+            const analysis = g.analysisKey ? await getJsonGz<Analysis>(g.analysisKey) : null;
+            if (!analysis) {
+                console.log(`${g.guid}: stored analysis missing, skipped`);
+                continue;
+            }
+            const res = await ingestAnalysis({ ...g, analysis, replace: true });
+            console.log(`${g.fileName ?? g.guid}: ${res.status} ${res.gameId}`);
+        }
+        return;
+    }
     if (flag('--reanalyze')) {
         const games = await prisma.game.findMany({ select: { rawKey: true, fileName: true, guid: true } });
         for (const g of games) {

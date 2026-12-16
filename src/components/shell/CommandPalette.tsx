@@ -5,7 +5,7 @@ import { Command } from 'cmdk';
 import * as Dialog from '@radix-ui/react-dialog';
 import useSWR from 'swr';
 import { format } from 'date-fns';
-import { Gamepad2, LayoutGrid, Medal, Search, Settings, Upload, Users } from 'lucide-react';
+import { CalendarDays, Gamepad2, LayoutGrid, Search, Settings, Upload, Users } from 'lucide-react';
 import { Avatar } from '@/components/ui/primitives';
 
 interface SearchData {
@@ -24,8 +24,8 @@ interface SearchData {
 const PAGES = [
     { href: '/', label: 'Overview', icon: LayoutGrid },
     { href: '/games', label: 'Games', icon: Gamepad2 },
+    { href: '/sessions', label: 'Sessions', icon: CalendarDays },
     { href: '/players', label: 'Players', icon: Users },
-    { href: '/leaders', label: 'Leaders', icon: Medal },
     { href: '/upload', label: 'Upload replays', icon: Upload },
     { href: '/settings', label: 'Settings', icon: Settings }
 ];

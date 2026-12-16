@@ -1,68 +1,14 @@
 import Link from 'next/link';
-import { Info, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { format } from 'date-fns';
 import type { GameRef, StatRecord, Who } from '@/lib/aggregate';
 import { Avatar } from '@/components/ui/primitives';
-import { cn } from '@/lib/utils';
+import { IconChip, type Tone } from './tone';
+import { InfoTip } from './InfoTip';
 
-export type Tone = 'violet' | 'blue' | 'orange' | 'green' | 'red' | 'yellow' | 'pink' | 'cyan';
-
-const TONES: Record<Tone, string> = {
-    violet: 'bg-[#8b7cff]/12 text-[#a99dff]',
-    blue: 'bg-blue/12 text-blue',
-    orange: 'bg-orange/12 text-orange',
-    green: 'bg-[#34d399]/12 text-[#34d399]',
-    red: 'bg-loss/12 text-loss',
-    yellow: 'bg-gold/12 text-gold',
-    pink: 'bg-[#f472b6]/12 text-[#f472b6]',
-    cyan: 'bg-[#22d3ee]/12 text-[#22d3ee]'
-};
-
-export function IconChip({
-    icon,
-    tone
-}: {
-    icon: React.ReactNode;
-    tone: Tone;
-}): React.ReactElement {
-    return (
-        <span
-            className={cn(
-                'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg [&>svg]:h-4 [&>svg]:w-4',
-                TONES[tone]
-            )}
-        >
-            {icon}
-        </span>
-    );
-}
-
-/** ⓘ with an explanation on hover or keyboard focus. */
-export function InfoTip({
-    text,
-    className
-}: {
-    text: string;
-    className?: string;
-}): React.ReactElement {
-    return (
-        <span className={cn('group/info relative inline-flex', className)}>
-            <button
-                type="button"
-                aria-label={text}
-                className="text-fg-4 hover:text-fg-2 focus-visible:text-fg-2 flex h-5 w-5 items-center justify-center rounded-full transition-colors"
-            >
-                <Info className="h-3.5 w-3.5" />
-            </button>
-            <span
-                role="tooltip"
-                className="border-line-2 bg-ink-2 text-fg-2 pointer-events-none absolute top-full right-0 z-30 mt-1.5 w-64 rounded-lg border px-3 py-2 text-[12px] leading-snug font-normal opacity-0 shadow-xl shadow-black/40 transition-opacity group-focus-within/info:opacity-100 group-hover/info:opacity-100"
-            >
-                {text}
-            </span>
-        </span>
-    );
-}
+export { IconChip, type Tone } from './tone';
+export { InfoTip } from './InfoTip';
+export { LeaderCard, type LeaderRow } from './LeaderCard';
 
 function CardHead({
     label,
@@ -166,85 +112,6 @@ export function RecordCard({
                         </Link>
                     )}
                     {record.game && <Matchup game={record.game} />}
-                </>
-            ) : (
-                <p className="text-fg-4 text-[13px]">No data yet</p>
-            )}
-        </div>
-    );
-}
-
-export interface LeaderRow {
-    who: Who;
-    value: number;
-    display: string;
-    sub?: string;
-}
-
-/** Career leader: #1 big, #2–#3 underneath. */
-export function LeaderCard({
-    label,
-    icon,
-    tone,
-    rows,
-    info
-}: {
-    label: string;
-    icon: React.ReactNode;
-    tone: Tone;
-    rows: LeaderRow[];
-    /** Explanation shown behind an ⓘ for stats that need one. */
-    info?: string;
-}): React.ReactElement {
-    const [first, ...rest] = rows;
-    return (
-        <div className="panel hover:border-line-2 flex flex-col gap-3 p-4 transition-colors">
-            <CardHead label={label} icon={icon} tone={tone} info={info} />
-            {first ? (
-                <>
-                    <Link
-                        href={`/players/${first.who.id}`}
-                        className="group flex items-center gap-3"
-                    >
-                        <Avatar
-                            name={first.who.name}
-                            src={first.who.img}
-                            size={36}
-                            className="!rounded-full"
-                        />
-                        <div className="min-w-0">
-                            <div className="group-hover:text-signal truncate font-medium">
-                                {first.who.name}
-                            </div>
-                            {first.sub && <div className="text-fg-3 text-[12px]">{first.sub}</div>}
-                        </div>
-                        <span className="num ml-auto text-[24px] font-semibold tracking-tight">
-                            {first.display}
-                        </span>
-                    </Link>
-                    {rest.length > 0 && (
-                        <div className="border-line flex flex-col gap-1.5 border-t pt-2.5">
-                            {rest.map((r, i) => (
-                                <Link
-                                    key={r.who.id}
-                                    href={`/players/${r.who.id}`}
-                                    className="group flex items-center gap-2 text-[13px]"
-                                >
-                                    <span className="text-fg-4 w-4">{i + 2}</span>
-                                    <Avatar
-                                        name={r.who.name}
-                                        src={r.who.img}
-                                        size={18}
-                                        className="!rounded-full"
-                                    />
-                                    <span className="text-fg-2 group-hover:text-fg truncate">
-                                        {r.who.name}
-                                    </span>
-                                    <span className="num text-fg-3 ml-auto">{r.display}</span>
-                                </Link>
-                            ))}
-                        </div>
-                    )}
                 </>
             ) : (
                 <p className="text-fg-4 text-[13px]">No data yet</p>

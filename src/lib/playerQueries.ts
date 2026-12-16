@@ -261,14 +261,61 @@ export interface FieldPoint {
 
 export type CareerHigh = StatRecord & { gp: string };
 
+/** A per-game figure for this player next to the group average. */
+export interface VsGroup {
+    key: string;
+    label: string;
+    value: number | null;
+    avg: number | null;
+    /** 1 = best in the group (fewest, for lower-is-better stats). */
+    rank: number | null;
+    of: number;
+    max: number;
+    display: string;
+    avgDisplay: string;
+    sub?: string;
+    /** true = lower is better, null = neither is better. */
+    lowerBetter: boolean | null;
+}
+
+export interface RatedGame {
+    gameId: string;
+    gp: string;
+    at: string;
+    rating: number;
+    won: boolean;
+    score: number;
+    goals: number;
+    assists: number;
+    saves: number;
+}
+
+export interface GearInfo {
+    gameId: string;
+    playedAt: string;
+    loadout: unknown;
+    camera: unknown;
+    ping: number | null;
+    avgPing: number | null;
+}
+
 export const getPlayerProfile = cache(async (id: string) => {
-    const [lines, mine] = await Promise.all([
+    const [lines, mine, comebackGames] = await Promise.all([
         loadLines(),
         prisma.gamePlayer.findMany({
             where: { playerId: id },
             select: { id: true, gameId: true, team: true, heatmap: true, boostPads: true, game: { select: { playedAt: true } } },
             orderBy: { game: { playedAt: 'desc' } }
-        })
+        }),
+        // Comeback wins. Kept apart (and fail-soft) so a client generated before the
+        // comeback column existed doesn't take the whole profile down.
+        prisma.game
+            .findMany({
+                where: { comeback: true, players: { some: { playerId: id, won: true } } },
+                select: { id: true, maxDeficit: true },
+                orderBy: { playedAt: 'desc' }
+            })
+            .catch(() => [] as { id: string; maxDeficit: number }[])
     ]);
     if (!mine.length) {
         const player = await prisma.player.findUnique({ where: { id }, select: { id: true, name: true, imageUrl: true } });
@@ -506,6 +553,137 @@ export const getPlayerProfile = cache(async (id: string) => {
         };
     });
 
+    // ── Insights: defense, kickoffs, ball control, rating (vs the group) ──
+    const rateMin = Math.min(3, Math.max(1, ...everyone.map((a) => a.games)));
+    const pool = everyone.filter((a) => a.games >= rateMin || a.id === id);
+    /** Mean of a nullable column per player (only games where it was recorded). */
+    const meanOf = (pick: (l: Line) => number | null | undefined) => {
+        const m = new Map<string, { s: number; n: number }>();
+        for (const l of lines) {
+            const v = pick(l);
+            if (v == null || !Number.isFinite(v)) continue;
+            const x = m.get(l.playerId) ?? { s: 0, n: 0 };
+            x.s += v;
+            x.n++;
+            m.set(l.playerId, x);
+        }
+        return (pid: string) => {
+            const x = m.get(pid);
+            return x?.n ? x.s / x.n : null;
+        };
+    };
+    const maxOf = (pick: (l: Line) => number) => {
+        const m = new Map<string, number>();
+        for (const l of lines) m.set(l.playerId, Math.max(m.get(l.playerId) ?? 0, pick(l)));
+        return (pid: string) => m.get(pid) ?? 0;
+    };
+    const vs = (
+        key: string,
+        label: string,
+        v: (a: Agg) => number | null,
+        fmt: (v: number) => string,
+        lowerBetter: boolean | null = false,
+        sub?: string
+    ): VsGroup => {
+        const vals = pool.map((a) => ({ id: a.id, v: v(a) })).filter((x): x is { id: string; v: number } => x.v != null && Number.isFinite(x.v));
+        const value = v(me);
+        const sorted = [...vals].sort((x, y) => (lowerBetter ? x.v - y.v : y.v - x.v));
+        const rank = value == null ? null : sorted.findIndex((x) => x.v === value) + 1 || null;
+        const avg = vals.length ? vals.reduce((t, x) => t + x.v, 0) / vals.length : null;
+        return {
+            key,
+            label,
+            value,
+            avg,
+            rank,
+            of: vals.length,
+            max: Math.max(0, ...vals.map((x) => x.v)),
+            display: value == null ? '–' : fmt(value),
+            avgDisplay: avg == null ? '–' : fmt(avg),
+            sub,
+            lowerBetter
+        };
+    };
+    const pg = (k: NumKey) => (a: Agg) => perGame(a, k);
+    const n2 = (v: number) => v.toFixed(2);
+    const secs = (v: number) => `${v.toFixed(1)}s`;
+
+    const defense = [
+        vs('lastBack', 'Last back', pg('concededLastBack'), n2, true),
+        vs('caughtAhead', 'Caught ahead', pg('caughtAhead'), n2, true),
+        vs('lowBoost', 'Low boost', pg('concededLowBoost'), n2, true),
+        vs('demolished', 'Demolished', pg('timeDemolished'), secs, true),
+        vs('shadow', 'Shadow defense', pg('timeShadowDefense'), secs, null)
+    ];
+
+    const boostAfter = meanOf((l) => l.kickoffBoostAfter);
+    const flipQ = meanOf((l) => l.speedFlipQuality);
+    const kickoffs = {
+        total: g(me, 'kickoffs'),
+        wins: g(me, 'kickoffWins'),
+        losses: g(me, 'kickoffLosses'),
+        cheats: g(me, 'kickoffCheats'),
+        goBoost: g(me, 'kickoffGoBoost'),
+        fakes: g(me, 'kickoffFakes'),
+        speedFlips: g(me, 'speedFlips'),
+        clean: g(me, 'speedFlipsClean'),
+        stats: [
+            vs('kickoffWin', 'Kickoff win %', (a) => (g(a, 'kickoffWins') + g(a, 'kickoffLosses') ? share(g(a, 'kickoffWins'), g(a, 'kickoffWins') + g(a, 'kickoffLosses')) : null), (v) => `${v.toFixed(0)}%`),
+            vs('boostAfter', 'Boost after', (a) => boostAfter(a.id), (v) => v.toFixed(0)),
+            vs('flipQuality', 'Flip quality', (a) => flipQ(a.id), (v) => `${(v * 100).toFixed(0)}%`),
+            vs('cleanFlips', 'Clean flips', pg('speedFlipsClean'), n2)
+        ]
+    };
+
+    const longest = maxOf((l) => l.longestCarry);
+    const longestLine = myLines.reduce<Line | null>((b, l) => (l.longestCarry > (b?.longestCarry ?? 0) ? l : b), null);
+    const control = {
+        stats: [
+            vs('carries', 'Carries', pg('carries'), n2),
+            vs('carryTime', 'Carry time', pg('carryTime'), secs),
+            vs('longestCarry', 'Longest carry', (a) => longest(a.id), secs, false, 'best'),
+            vs('controlTime', 'Control time', pg('controlTime'), secs),
+            vs('doubleTaps', 'Double taps', pg('doubleTaps'), n2),
+            vs('halfVolleys', 'Half volleys', pg('halfVolleys'), n2),
+            vs('backboards', 'Backboards', pg('backboards'), n2),
+            vs('musty', 'Musty flicks', pg('mustyFlicks'), n2)
+        ],
+        totals: {
+            carries: g(me, 'carries'),
+            carryTime: g(me, 'carryTime'),
+            controlTime: g(me, 'controlTime'),
+            doubleTaps: g(me, 'doubleTaps'),
+            halfVolleys: g(me, 'halfVolleys'),
+            backboards: g(me, 'backboards'),
+            musty: g(me, 'mustyFlicks')
+        },
+        longest: longestLine && longestLine.longestCarry > 0 ? { value: longestLine.longestCarry, gameId: longestLine.gameId, gp: longestLine.id } : null
+    };
+
+    const ratingMean = meanOf((l) => l.rating);
+    const ratedGames: RatedGame[] = myLines
+        .filter((l) => l.rating != null)
+        .map((l) => ({ gameId: l.gameId, gp: l.id, at: l.game.playedAt.toISOString(), rating: l.rating!, won: l.won, score: l.score, goals: l.goals, assists: l.assists, saves: l.saves }));
+    const byRating = [...ratedGames].sort((a, b) => b.rating - a.rating);
+    const rating = {
+        stat: vs('rating', 'Rating', (a) => ratingMean(a.id), n2),
+        games: ratedGames,
+        best: byRating[0] ? { ...byRating[0], game: ref(byRating[0].gameId) } : null,
+        worst: byRating.length > 1 ? { ...byRating.at(-1)!, game: ref(byRating.at(-1)!.gameId) } : null,
+        above: ratedGames.filter((r) => r.rating >= 1).length
+    };
+
+    const myGpByGame = new Map(myLines.map((l) => [l.gameId, l.id]));
+    const comebacks = comebackGames
+        .filter((c) => byGame.has(c.id))
+        .map((c) => ({ gameId: c.id, gp: myGpByGame.get(c.id)!, deficit: c.maxDeficit, game: ref(c.id) }));
+
+    const gearLine = [...myLines].reverse().find((l) => l.loadout != null || l.camera != null || l.ping != null);
+    const pingMean = meanOf((l) => l.ping);
+    const gear: GearInfo | null = gearLine
+        ? { gameId: gearLine.gameId, playedAt: gearLine.game.playedAt.toISOString(), loadout: gearLine.loadout, camera: gearLine.camera, ping: gearLine.ping, avgPing: pingMean(id) }
+        : null;
+
     const last = myLines.at(-1)!;
     return {
         empty: false as const,
@@ -545,7 +723,14 @@ export const getPlayerProfile = cache(async (id: string) => {
         field: { heat, pads, shots, touches, touchGames: recentGameIds.length },
         passing: { to: ranked(passTo), from: ranked(passFrom) },
         demos: { victims: ranked(victims), nemeses: ranked(nemeses) },
-        log
+        log,
+        rateMin,
+        defense,
+        kickoffs,
+        control,
+        rating,
+        comebacks,
+        gear
     };
 });
 

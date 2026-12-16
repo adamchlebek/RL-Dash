@@ -7,7 +7,10 @@
  *   player   GamePlayer id to follow
  *   moments  with player: that player's events of this type as chapters (n / p);
  *            fifty matches either side, assist = goals they set up
+ *   cam      camera to open with: player, ball, car, broadcast, topdown or free
  */
+import type { CamMode } from './types';
+
 export const MOMENT_TYPES = [
     'goal',
     'shot',
@@ -32,6 +35,7 @@ export type WatchOptions = {
     clip?: [number, number] | false;
     player?: string;
     moments?: MomentType;
+    cam?: CamMode;
 };
 
 /** Build-up shown before a moment, and how long a clip runs after it. */
@@ -45,10 +49,24 @@ export function watchHref(gameId: string, opts: WatchOptions = {}): string {
     if (opts.clip === false) q.set('clip', 'off');
     if (opts.player) q.set('player', opts.player);
     if (opts.moments) q.set('moments', opts.moments);
+    if (opts.cam) q.set('cam', opts.cam);
     const s = q.toString();
     return `/games/${gameId}/watch${s ? `?${s}` : ''}`;
 }
 
 export function isMomentType(v: unknown): v is MomentType {
     return typeof v === 'string' && (MOMENT_TYPES as readonly string[]).includes(v);
+}
+
+export const CAM_IDS: readonly CamMode[] = [
+    'player',
+    'ball',
+    'car',
+    'broadcast',
+    'topdown',
+    'free'
+];
+
+export function isCamMode(v: unknown): v is CamMode {
+    return typeof v === 'string' && (CAM_IDS as readonly string[]).includes(v);
 }

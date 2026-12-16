@@ -29,6 +29,27 @@ import {
     Zap
 } from 'lucide-react';
 import { getPlayerProfile, type PlayerProfile } from '@/lib/playerQueries';
+import {
+    getGoalProfiles,
+    getPairings,
+    getSeriesCareers,
+    getSessions,
+    type GoalProfile,
+    type Pairing,
+    type SeriesCareer,
+    type Session
+} from '@/lib/insights';
+import { GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
+import {
+    DefenseSection,
+    DuosSection,
+    GearSection,
+    KickoffControlSection,
+    RatingSection,
+    ScoringSection,
+    SeriesSection,
+    hasGear
+} from './InsightSections';
 import { SectionNav } from '@/components/ui/SectionNav';
 import { SectionTitle } from '@/components/overview/Cards';
 import { Avatar } from '@/components/ui/primitives';
@@ -38,7 +59,6 @@ import {
     CompareGrid,
     GREEN,
     HighCard,
-    MateList,
     Mini,
     MiniGrid,
     ShareBar,
@@ -92,10 +112,46 @@ export default async function PlayerPage({
             </div>
         );
     }
-    return <Profile p={data} />;
+    const [goalProfiles, pairings, careers, sessions] = await Promise.all([
+        getGoalProfiles(),
+        getPairings(),
+        getSeriesCareers(),
+        getSessions()
+    ]);
+    // The group's share of each goal type, for comparing against.
+    const groupShare = Object.fromEntries(
+        Object.keys(GOAL_STYLES).map((k) => [k, 0])
+    ) as Record<GoalStyle, number>;
+    const allGoals = goalProfiles.reduce((s, g) => s + g.goals, 0) || 1;
+    for (const g of goalProfiles)
+        for (const k of Object.keys(g.styles) as GoalStyle[]) groupShare[k] += g.styles[k] / allGoals;
+    return (
+        <Profile
+            p={data}
+            goals={goalProfiles.find((g) => g.playerId === data.player.id)}
+            groupShare={groupShare}
+            pairings={pairings}
+            career={careers.find((c) => c.playerId === data.player.id)}
+            sessions={sessions}
+        />
+    );
 }
 
-function Profile({ p }: { p: PlayerProfile }): React.ReactElement {
+function Profile({
+    p,
+    goals,
+    groupShare,
+    pairings,
+    career,
+    sessions
+}: {
+    p: PlayerProfile;
+    goals: GoalProfile | undefined;
+    groupShare: Record<GoalStyle, number>;
+    pairings: { together: Pairing[]; against: Pairing[] };
+    career: SeriesCareer | undefined;
+    sessions: Session[];
+}): React.ReactElement {
     const h = p.hero;
     const t = p.totals;
     const G = h.games;
@@ -119,23 +175,7 @@ function Profile({ p }: { p: PlayerProfile }): React.ReactElement {
     const touchTotal = t.touches || 0;
     const rot = p.teamLines;
     const fiftyTotal = t.fiftyWins + t.fiftyLosses + t.fiftyNeutral;
-    const kickTotal = t.kickoffs;
     const tracked = t.trackedTime || 0;
-    const sortedMates = [...p.mates].sort(
-        (a, b) => b.games - a.games || b.wins / b.games - a.wins / a.games
-    );
-    const sortedOpps = [...p.opponents].sort(
-        (a, b) => b.games - a.games || a.wins / a.games - b.wins / b.games
-    );
-    const mateMin = Math.min(3, Math.max(1, ...p.mates.map((m) => m.games)));
-    const bestMate = [...p.mates]
-        .filter((m) => m.games >= mateMin)
-        .sort((a, b) => b.wins / b.games - a.wins / a.games || b.games - a.games)[0];
-    const oppMin = Math.min(3, Math.max(1, ...p.opponents.map((m) => m.games)));
-    const toughest = [...p.opponents]
-        .filter((m) => m.games >= oppMin)
-        .sort((a, b) => a.wins / a.games - b.wins / b.games || b.games - a.games)[0];
-
     return (
         <div className="flex flex-col gap-12 pt-4">
             {/* Hero */}
@@ -202,14 +242,20 @@ function Profile({ p }: { p: PlayerProfile }): React.ReactElement {
             <SectionNav
                 items={[
                     { id: 'career-averages', label: 'Averages' },
+                    ...(p.rating.games.length ? [{ id: 'rating', label: 'Rating' }] : []),
                     { id: 'recent-form', label: 'Form' },
-                    { id: 'splits', label: 'Splits' },
-                    { id: 'teammates-opponents', label: 'Teammates' },
+                    { id: 'goal-profile', label: 'Goals' },
+                    { id: 'defense', label: 'Defense' },
+                    { id: 'kickoffs-control', label: 'Kickoffs' },
+                    { id: 'duos', label: 'Duos' },
+                    { id: 'series', label: 'Series' },
                     { id: 'career-highs', label: 'Career highs' },
+                    { id: 'splits', label: 'Splits' },
                     { id: 'on-the-field', label: 'On the field' },
                     { id: 'attack-duels', label: 'Attack' },
                     { id: 'positioning-boost', label: 'Positioning' },
                     { id: 'mechanics-demos', label: 'Mechanics' },
+                    ...(hasGear(p) ? [{ id: 'car-camera', label: 'Car' }] : []),
                     { id: 'game-log', label: 'Game log' }
                 ]}
             />
@@ -223,6 +269,8 @@ function Profile({ p }: { p: PlayerProfile }): React.ReactElement {
                 />
                 <CompareGrid stats={p.compare} />
             </section>
+
+            <RatingSection p={p} />
 
             {/* Trend */}
             <section id="recent-form" className="scroll-mt-28">
@@ -258,88 +306,11 @@ function Profile({ p }: { p: PlayerProfile }): React.ReactElement {
                 </div>
             </section>
 
-            {/* Splits */}
-            <section id="splits" className="scroll-mt-28">
-                <SectionTitle
-                    icon={<CalendarDays />}
-                    tone="blue"
-                    title="Splits"
-                    sub="How results change with the setting"
-                />
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    <Card title="By mode" icon={<Users />} tone="blue">
-                        <SplitTable rows={p.splits.mode} empty="No 2v2 or 3v3 games yet" />
-                    </Card>
-                    <Card title="By team colour" icon={<Activity />} tone="orange">
-                        <SplitTable rows={p.splits.color} />
-                    </Card>
-                    <Card
-                        title="Game situation"
-                        icon={<Swords />}
-                        tone="pink"
-                        info="Overtime vs regulation games, and games decided by one goal vs by three or more."
-                    >
-                        <SplitTable rows={p.splits.type} />
-                    </Card>
-                    <Card
-                        title="By map"
-                        icon={<MapIcon />}
-                        tone="cyan"
-                        className="md:col-span-2 xl:col-span-2"
-                    >
-                        <SplitTable rows={p.splits.map} />
-                    </Card>
-                    <Card
-                        title="By weekday"
-                        icon={<CalendarDays />}
-                        tone="green"
-                        info="Win rate on each day of the week, in your local timezone."
-                    >
-                        <Weekdays games={p.splits.days} />
-                    </Card>
-                </div>
-            </section>
-
-            {/* Teammates & opponents */}
-            <section id="teammates-opponents" className="scroll-mt-28">
-                <SectionTitle
-                    icon={<HeartHandshake />}
-                    tone="yellow"
-                    title="Teammates & opponents"
-                    sub="Their record with and against everyone"
-                />
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                    <Card
-                        title="With"
-                        icon={<HeartHandshake />}
-                        tone="green"
-                        aside={
-                            bestMate && p.mates.length > 1 ? (
-                                <>
-                                    Best partner:{' '}
-                                    <span className="text-fg-2">{bestMate.who.name}</span>
-                                </>
-                            ) : undefined
-                        }
-                    >
-                        <MateList rows={sortedMates} />
-                    </Card>
-                    <Card
-                        title="Against"
-                        icon={<Swords />}
-                        tone="red"
-                        aside={
-                            toughest && p.opponents.length > 1 ? (
-                                <>
-                                    Toughest: <span className="text-fg-2">{toughest.who.name}</span>
-                                </>
-                            ) : undefined
-                        }
-                    >
-                        <MateList rows={sortedOpps} against />
-                    </Card>
-                </div>
-            </section>
+            <ScoringSection p={p} profile={goals} groupShare={groupShare} />
+            <DefenseSection p={p} />
+            <KickoffControlSection p={p} />
+            <DuosSection p={p} pairings={pairings} />
+            <SeriesSection p={p} career={career} sessions={sessions} />
 
             {/* Career highs */}
             <section id="career-highs" className="scroll-mt-28">
@@ -443,6 +414,48 @@ function Profile({ p }: { p: PlayerProfile }): React.ReactElement {
                         tone="violet"
                         high={p.highs.aerials}
                     />
+                </div>
+            </section>
+
+            {/* Splits */}
+            <section id="splits" className="scroll-mt-28">
+                <SectionTitle
+                    icon={<CalendarDays />}
+                    tone="blue"
+                    title="Splits"
+                    sub="How results change with the setting"
+                />
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    <Card title="By mode" icon={<Users />} tone="blue">
+                        <SplitTable rows={p.splits.mode} empty="No 2v2 or 3v3 games yet" />
+                    </Card>
+                    <Card title="By team colour" icon={<Activity />} tone="orange">
+                        <SplitTable rows={p.splits.color} />
+                    </Card>
+                    <Card
+                        title="Game situation"
+                        icon={<Swords />}
+                        tone="pink"
+                        info="Overtime vs regulation games, and games decided by one goal vs by three or more."
+                    >
+                        <SplitTable rows={p.splits.type} />
+                    </Card>
+                    <Card
+                        title="By map"
+                        icon={<MapIcon />}
+                        tone="cyan"
+                        className="md:col-span-2 xl:col-span-2"
+                    >
+                        <SplitTable rows={p.splits.map} />
+                    </Card>
+                    <Card
+                        title="By weekday"
+                        icon={<CalendarDays />}
+                        tone="green"
+                        info="Win rate on each day of the week, in your local timezone."
+                    >
+                        <Weekdays games={p.splits.days} />
+                    </Card>
                 </div>
             </section>
 
@@ -610,25 +623,6 @@ function Profile({ p }: { p: PlayerProfile }): React.ReactElement {
                                     { label: 'Won', value: t.fiftyWins, color: GREEN },
                                     { label: 'Neutral', value: t.fiftyNeutral, color: '#80808b' },
                                     { label: 'Lost', value: t.fiftyLosses, color: 'var(--loss)' }
-                                ]}
-                            />
-                        </div>
-                        <div className="flex flex-col gap-1.5">
-                            <span className="text-fg-3 text-[12px]">
-                                Kickoffs <span className="num text-fg-4">· {kickTotal}</span>
-                            </span>
-                            <ShareBar
-                                parts={[
-                                    { label: 'Won', value: t.kickoffWins, color: GREEN },
-                                    {
-                                        label: 'Neutral',
-                                        value: Math.max(
-                                            0,
-                                            kickTotal - t.kickoffWins - t.kickoffLosses
-                                        ),
-                                        color: '#80808b'
-                                    },
-                                    { label: 'Lost', value: t.kickoffLosses, color: 'var(--loss)' }
                                 ]}
                             />
                         </div>
@@ -899,6 +893,8 @@ function Profile({ p }: { p: PlayerProfile }): React.ReactElement {
                     </Card>
                 </div>
             </section>
+
+            <GearSection p={p} />
 
             {/* Game log */}
             <section id="game-log" className="scroll-mt-28">

@@ -117,3 +117,63 @@ export function ContribTrend({ points }: { points: TrendPoint[] }): React.ReactE
         </svg>
     );
 }
+
+export interface RatingPoint {
+    gameId: string;
+    rating: number;
+    won: boolean;
+}
+
+/** Rating per game with a 1.00 baseline and a 5-game rolling average; dots coloured by result. */
+export function RatingTrend({ points }: { points: RatingPoint[] }): React.ReactElement {
+    const vals = points.map((p) => p.rating);
+    const lo = Math.min(0.5, ...vals);
+    const hi = Math.max(1.5, ...vals);
+    const x = scaleLinear()
+        .domain([0, Math.max(1, points.length - 1)])
+        .range(points.length === 1 ? [(W + M.left) / 2, (W + M.left) / 2] : [M.left + 8, W - M.right - 8]);
+    const y = scaleLinear().domain([lo, hi]).nice(4).range([H - M.bottom, M.top]);
+    const avg = rolling(vals, 5);
+    const smooth = line<number>()
+        .x((_, i) => x(i))
+        .y((v) => y(v))
+        .curve(curveMonotoneX)(avg);
+    const raw = line<number>()
+        .x((_, i) => x(i))
+        .y((v) => y(v))
+        .curve(curveMonotoneX)(vals);
+    const ticks = y.ticks(4);
+    return (
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Rating per game">
+            <g>
+                {ticks.map((t) => (
+                    <g key={t}>
+                        <line x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} stroke="var(--line)" />
+                        <text x={M.left - 6} y={y(t) + 3.5} textAnchor="end" fontSize={10} className="num fill-fg-4">
+                            {t.toFixed(1)}
+                        </text>
+                    </g>
+                ))}
+            </g>
+            <line x1={M.left} x2={W - M.right} y1={y(1)} y2={y(1)} stroke="var(--fg-3)" strokeDasharray="4 4" />
+            <text x={W - M.right} y={y(1) - 4} textAnchor="end" fontSize={10} className="fill-fg-3">
+                Average game
+            </text>
+            {points.length > 1 && <path d={raw ?? ''} fill="none" stroke="var(--fg-4)" strokeWidth={1.25} />}
+            {points.length > 2 && <path d={smooth ?? ''} fill="none" stroke="var(--signal)" strokeWidth={2.25} />}
+            {points.map((p, i) => (
+                <Link key={p.gameId} href={`/games/${p.gameId}`}>
+                    <circle cx={x(i)} cy={y(p.rating)} r={4} fill={p.won ? '#34d399' : 'var(--loss)'} stroke="var(--ink-1)" strokeWidth={1.5}>
+                        <title>{`Rating ${p.rating.toFixed(2)} · ${p.won ? 'win' : 'loss'}`}</title>
+                    </circle>
+                </Link>
+            ))}
+            <text x={M.left} y={H - 3} fontSize={10} className="fill-fg-4">
+                Older
+            </text>
+            <text x={W - M.right} y={H - 3} fontSize={10} textAnchor="end" className="fill-fg-4">
+                Latest
+            </text>
+        </svg>
+    );
+}

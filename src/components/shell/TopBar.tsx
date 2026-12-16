@@ -11,8 +11,8 @@ import { CommandPalette } from './CommandPalette';
 const NAV = [
     { href: '/', label: 'Overview' },
     { href: '/games', label: 'Games' },
-    { href: '/players', label: 'Players' },
-    { href: '/leaders', label: 'Leaders' }
+    { href: '/sessions', label: 'Sessions' },
+    { href: '/players', label: 'Players' }
 ];
 
 function Logo(): React.ReactElement {

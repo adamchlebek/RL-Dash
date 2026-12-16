@@ -1,9 +1,9 @@
 import Link from 'next/link';
-import { ArrowLeft, Box, Calendar, Clock, Map } from 'lucide-react';
+import { ArrowLeft, Box, Calendar, Clock, Map, TrendingUp } from 'lucide-react';
 import type { GameDetail } from '@/lib/queries';
 import { fmtClock } from '@/lib/format';
 import { LocalTime } from '@/components/ui/local-time';
-import { Face, Pill, watchHref } from './ui';
+import { Face, Pill, TipPill, watchHref } from './ui';
 import { cn } from '@/lib/utils';
 
 function Roster({ game, team }: { game: GameDetail; team: 0 | 1 }): React.ReactElement {
@@ -60,6 +60,17 @@ export function ScoreBug({ game }: { game: GameDetail }): React.ReactElement {
                             <Pill>{game.teamSize}v{game.teamSize}</Pill>
                             {game.overtime && <Pill tone="violet">Overtime +{fmtClock(game.overtimeSeconds ?? 0)}</Pill>}
                             {game.forfeit && <Pill tone="red">Forfeit</Pill>}
+                            {game.comeback && (
+                                <TipPill
+                                    tone="green"
+                                    align="center"
+                                    name="Comeback"
+                                    tip={`${game.winner === 0 ? 'Blue' : 'Orange'} were ${game.maxDeficit} goals down at one point and still won.`}
+                                >
+                                    <TrendingUp className="h-3 w-3" />
+                                    Comeback from {game.maxDeficit} down
+                                </TipPill>
+                            )}
                         </div>
                         <Link
                             href={watchHref(game.id)}
