@@ -27,6 +27,7 @@ import {
 import { getSession, getSessionDetail, getSessions, type LiteGame, type NightGoal, type NightLine, type Series, type Session, type SessionPlayer } from '@/lib/insights';
 import { safeTimeZone } from '@/lib/leaderQueries';
 import { RATING_INFO } from '@/lib/rating';
+import { RatingPill } from '@/components/overview/RatingPill';
 import { plural } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { TimeZoneSync } from '@/components/leaders/TimeZoneSync';
@@ -181,7 +182,7 @@ function PlayerNightTable({ players }: { players: SessionPlayer[] }): React.Reac
                                     </td>
                                 ))}
                                 <td className="py-2 pr-4 pl-2 text-right">
-                                    <RatingPill r={p.rating} />
+                                    <RatingPill value={p.rating} />
                                 </td>
                             </tr>
                         ))}
@@ -189,20 +190,6 @@ function PlayerNightTable({ players }: { players: SessionPlayer[] }): React.Reac
                 </table>
             </div>
         </div>
-    );
-}
-
-function RatingPill({ r }: { r: number | null }): React.ReactElement {
-    if (r == null) return <span className="text-fg-4">–</span>;
-    return (
-        <span
-            className={cn(
-                'num inline-flex min-w-11 justify-center rounded-md px-1.5 py-0.5 text-[12px] font-semibold',
-                r >= 1.15 ? 'bg-[#34d399]/12 text-[#34d399]' : r < 0.85 ? 'bg-loss/12 text-loss' : 'bg-ink-3 text-fg-2'
-            )}
-        >
-            {r.toFixed(2)}
-        </span>
     );
 }
 
@@ -257,12 +244,12 @@ function buildAwards(s: Session, lines: NightLine[], goals: NightGoal[]): AwardD
             label: 'Best average rating',
             icon: <Trophy />,
             tone: 'yellow',
-            info: `Average performance rating over tonight's games (at least ${minGames}). ${RATING_INFO}`,
+            info: `Average match rating out of 10 over tonight's games (at least ${minGames}). ${RATING_INFO}`,
             rows: s.players
                 .filter((p) => p.games >= minGames && p.rating != null)
                 .sort((a, b) => b.rating! - a.rating!)
                 .slice(0, 3)
-                .map((p) => ({ who: who(p), value: p.rating!, display: p.rating!.toFixed(2), sub: gamesOf(p) }))
+                .map((p) => ({ who: who(p), value: p.rating!, display: p.rating!.toFixed(1), sub: gamesOf(p) }))
         },
         {
             label: 'Ice in the veins',
@@ -409,7 +396,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pa
                                         Game {gameNo.get(s.star.gameId)}
                                     </span>
                                 </span>
-                                <span className="num ml-auto text-[24px] font-semibold tracking-tight">{s.star.rating.toFixed(2)}</span>
+                                <RatingPill value={s.star.rating} size="lg" className="ml-auto" />
                             </Link>
                         </div>
                     )}

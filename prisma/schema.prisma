@@ -290,3 +290,42 @@ model GameEvent {
   @@index([playerId, type])
   @@map("game_events")
 }
+
+/// Small key/value store for app-wide settings (e.g. the rating calibration).
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("app_settings")
+}
+
+/// Claude-written text (night recaps, scouting reports, group insights), cached
+/// until the data behind it changes (`version`).
+model AiNote {
+  id        String   @id @default(uuid())
+  kind      String
+  key       String
+  version   String
+  content   String
+  model     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([kind, key])
+  @@map("ai_notes")
+}
+
+/// One row per AI request, for rate limiting and cost tracking.
+model AiUsage {
+  id           BigInt   @id @default(autoincrement())
+  client       String
+  kind         String
+  inputTokens  Int      @default(0) @map("input_tokens")
+  outputTokens Int      @default(0) @map("output_tokens")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([client, createdAt])
+  @@index([createdAt])
+  @@map("ai_usage")
+}

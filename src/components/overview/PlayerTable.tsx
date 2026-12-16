@@ -7,6 +7,7 @@ import type { PlayerAgg } from '@/lib/aggregate';
 import { Avatar } from '@/components/ui/primitives';
 import { RATING_INFO } from '@/lib/rating';
 import { InfoTip } from './InfoTip';
+import { RatingPill } from './RatingPill';
 import { cn } from '@/lib/utils';
 
 type Row = PlayerAgg;
@@ -39,10 +40,10 @@ const COLS: Col[] = [
     {
         key: 'rating',
         label: 'Rating',
-        hint: 'Average performance rating (1.00 = an average game)',
+        hint: 'Average match rating out of 10 (about 7.0 is an ordinary game)',
         info: RATING_INFO,
         value: (p) => (p.ratingGames ? p.ratingSum / p.ratingGames : 0),
-        fmt: (v) => (v ? v.toFixed(2) : '–'),
+        fmt: (v) => (v ? v.toFixed(1) : '–'),
         fixed: true
     },
     { key: 'mvps', label: 'MVP', value: (p, g) => per(p.mvps, p, g), fmt: count },
@@ -207,6 +208,7 @@ export function PlayerTable({ players }: { players: PlayerAgg[] }): React.ReactE
                                     )(v, perGame && !c.fixed);
                                     if (c.key === 'record') content = `${p.wins}–${p.losses}`;
                                     if (c.key === 'xgDiff' && !p.xgGames) content = '–';
+                                    if (c.key === 'rating') content = <RatingPill value={v ? v : null} size="sm" />;
                                     if (c.key === 'streak')
                                         content = p.streak ? (
                                             <span
@@ -237,10 +239,7 @@ export function PlayerTable({ players }: { players: PlayerAgg[] }): React.ReactE
                                                     ? 'text-fg font-semibold'
                                                     : 'text-fg-2',
                                                 c.key === 'winRate' &&
-                                                    (v >= 50 ? 'text-[#34d399]' : 'text-loss'),
-                                                c.key === 'rating' &&
-                                                    v > 0 &&
-                                                    (v >= 1.1 ? 'text-[#34d399]' : v < 0.9 ? 'text-loss' : '')
+                                                    (v >= 50 ? 'text-[#34d399]' : 'text-loss')
                                             )}
                                         >
                                             {content}

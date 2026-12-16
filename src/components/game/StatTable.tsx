@@ -8,7 +8,8 @@ import { InfoTip } from '@/components/overview/Cards';
 import { watchHref } from './ui';
 import { cn } from '@/lib/utils';
 import { mph } from '@/lib/format';
-import { RATING_INFO } from '@/lib/rating';
+import { RATING_INFO, type RatingResult } from '@/lib/rating';
+import { RatingPopover } from './RatingPopover';
 
 export interface StatRow {
     id: string;
@@ -17,6 +18,8 @@ export interface StatRow {
     team: number;
     img?: string | null;
     s: Record<string, number | null>;
+    /** How this line's rating was built (rateGame), for the breakdown popover. */
+    breakdown?: RatingResult | null;
 }
 
 interface Col {
@@ -48,7 +51,7 @@ export const GROUPS: { id: string; label: string; about: string; cols: Col[] }[]
         label: 'Core',
         about: 'The scoreboard numbers, plus expected goals.',
         cols: [
-            { key: 'rating', label: 'Rating', info: RATING_INFO, fmt: (v) => v.toFixed(2) },
+            { key: 'rating', label: 'Rating', info: `${RATING_INFO} Tap or hover a rating to see how it was built.`, fmt: (v) => v.toFixed(1) },
             { key: 'score', label: 'Score', fmt: int },
             { key: 'goals', label: 'G', hint: 'Goals', fmt: int },
             { key: 'assists', label: 'A', hint: 'Assists', fmt: int },
@@ -188,7 +191,7 @@ export const GROUPS: { id: string; label: string; about: string; cols: Col[] }[]
     }
 ];
 
-export function StatTable({ rows, gameId }: { rows: StatRow[]; gameId: string }): React.ReactElement {
+export function StatTable({ rows, gameId, duration }: { rows: StatRow[]; gameId: string; duration: number }): React.ReactElement {
     const [group, setGroup] = useState(GROUPS[0].id);
     const g = GROUPS.find((x) => x.id === group)!;
     const visible = g.cols.filter(
@@ -266,7 +269,7 @@ export function StatTable({ rows, gameId }: { rows: StatRow[]; gameId: string })
                                                 {r.name}
                                             </Link>
                                             {topRating != null && r.s.rating === topRating && (
-                                                <span title={`Top rating this game (${topRating.toFixed(2)})`} className="-ml-1 shrink-0 text-gold">
+                                                <span title={`Top rating this game (${topRating.toFixed(1)})`} className="-ml-1 shrink-0 text-gold">
                                                     <Star className="h-3 w-3 fill-current" />
                                                 </span>
                                             )}
@@ -287,18 +290,13 @@ export function StatTable({ rows, gameId }: { rows: StatRow[]; gameId: string })
                                         if (c.key === 'rating')
                                             return (
                                                 <td key={c.key} className="px-3 py-2 text-right">
-                                                    <span
-                                                        className={cn(
-                                                            'num inline-block rounded-md px-1.5 py-0.5 text-[13.5px] font-semibold',
-                                                            v != null && v === topRating
-                                                                ? 'bg-gold/14 text-gold'
-                                                                : v != null && v >= 1
-                                                                  ? 'text-fg'
-                                                                  : 'text-fg-3'
-                                                        )}
-                                                    >
-                                                        {text}
-                                                    </span>
+                                                    <RatingPopover
+                                                        value={v}
+                                                        breakdown={r.breakdown ?? null}
+                                                        name={r.name}
+                                                        duration={duration}
+                                                        top={v != null && v === topRating}
+                                                    />
                                                 </td>
                                             );
                                         return (
@@ -320,7 +318,7 @@ export function StatTable({ rows, gameId }: { rows: StatRow[]; gameId: string })
                 </table>
             </div>
             <p className="border-t border-line px-4 py-2 text-[12px] text-fg-4">
-                {hasBlame ? 'Most blame in the game in red (ties are left out), best in violet.' : 'Best in the game highlighted in violet.'} Gold star is the game’s top rating. Hover a column for what it means.
+                {hasBlame ? 'Most blame in the game in red (ties are left out), best in violet.' : 'Best in the game highlighted in violet.'} Gold star and ring mark the game’s top rating; tap a rating for its breakdown. Hover a column for what it means.
             </p>
         </div>
     );

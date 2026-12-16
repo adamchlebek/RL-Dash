@@ -10,7 +10,8 @@
 import { cache } from 'react';
 import { prisma } from './prisma';
 import { GOAL_STYLES, type GoalStyle } from './goalStyle';
-import { RATING_BASELINE, ratingParts, type RatingPart } from './rating';
+import { rateGame } from './rating';
+import { getRatingCalibration } from './ratingCalibration';
 
 /** A gap longer than this between games starts a new session. */
 export const SESSION_GAP_MIN = 60;
@@ -630,64 +631,71 @@ export interface RatingRow {
     name: string;
     img: string | null;
     games: number;
+    /** Average match rating out of 10. */
     rating: number;
-    /** Average contribution of each part per game; sums to `rating`. */
-    parts: Record<RatingPart, number>;
-    /** Share of games rated above 1.00. */
-    aboveAvg: number;
+    /** Average points per game each event added or cost, by RATING_EVENTS key. */
+    events: Record<string, number>;
+    /** Average total of the positives / negatives per game. */
+    plus: number;
+    minus: number;
     best: { gameId: string; rating: number } | null;
+    worst: { gameId: string; rating: number } | null;
+    /** Last five ratings, oldest first. */
+    form: number[];
 }
 
-/** Every player's average rating and what it's made of. `teamSize` filters by mode. */
+/** Every player's average rating out of 10 and what pushed it up or down. `teamSize` filters by mode. */
 export async function getRatingBreakdown(teamSize?: number): Promise<RatingRow[]> {
+    const cal = await getRatingCalibration();
     const lines = await prisma.gamePlayer.findMany({
         where: teamSize ? { game: { teamSize } } : {},
+        orderBy: { game: { playedAt: 'asc' } },
         select: {
             gameId: true,
             playerId: true,
-            rating: true,
+            won: true,
             goals: true,
-            xg: true,
             assists: true,
             saves: true,
             shots: true,
+            xg: true,
             passes: true,
             fiftyWins: true,
+            fiftyLosses: true,
             demos: true,
+            demosTaken: true,
+            winningGoals: true,
+            equalizers: true,
+            concededLastBack: true,
+            caughtAhead: true,
+            concededLowBoost: true,
+            whiffs: true,
             game: { select: { duration: true } },
             player: { select: { name: true, imageUrl: true } }
         }
     });
-    const map = new Map<string, RatingRow & { n: number; above: number }>();
+    type Acc = RatingRow & { n: number; sum: number; ratings: number[] };
+    const map = new Map<string, Acc>();
     for (const l of lines) {
-        if (l.rating == null) continue;
+        const res = rateGame(l, l.game.duration, cal);
         let r = map.get(l.playerId);
         if (!r) {
-            r = {
-                playerId: l.playerId,
-                name: l.player.name,
-                img: l.player.imageUrl,
-                games: 0,
-                rating: 0,
-                parts: Object.fromEntries(Object.keys(RATING_BASELINE).map((k) => [k, 0])) as Record<RatingPart, number>,
-                aboveAvg: 0,
-                best: null,
-                n: 0,
-                above: 0
-            };
+            r = { playerId: l.playerId, name: l.player.name, img: l.player.imageUrl, games: 0, rating: 0, events: {}, plus: 0, minus: 0, best: null, worst: null, form: [], n: 0, sum: 0, ratings: [] };
             map.set(l.playerId, r);
         }
-        const parts = ratingParts(l, l.game.duration);
-        for (const k of Object.keys(parts) as RatingPart[]) r.parts[k] += parts[k];
-        r.rating += l.rating;
         r.n++;
-        if (l.rating > 1) r.above++;
-        if (!r.best || l.rating > r.best.rating) r.best = { gameId: l.gameId, rating: l.rating };
+        r.sum += res.rating;
+        r.ratings.push(res.rating);
+        for (const x of [...res.plus, ...res.minus]) r.events[x.key] = (r.events[x.key] ?? 0) + x.points;
+        r.plus += res.plus.reduce((t, x) => t + x.points, 0);
+        r.minus += res.minus.reduce((t, x) => t + x.points, 0);
+        if (!r.best || res.rating > r.best.rating) r.best = { gameId: l.gameId, rating: res.rating };
+        if (!r.worst || res.rating < r.worst.rating) r.worst = { gameId: l.gameId, rating: res.rating };
     }
     return [...map.values()]
-        .map(({ n, above, ...r }) => {
-            for (const k of Object.keys(r.parts) as RatingPart[]) r.parts[k] /= n;
-            return { ...r, games: n, rating: r.rating / n, aboveAvg: above / n };
+        .map(({ n, sum, ratings, ...r }) => {
+            for (const k of Object.keys(r.events)) r.events[k] /= n;
+            return { ...r, games: n, rating: sum / n, plus: r.plus / n, minus: r.minus / n, form: ratings.slice(-5) };
         })
         .sort((a, b) => b.rating - a.rating);
 }

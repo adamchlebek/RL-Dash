@@ -2,6 +2,8 @@ import { cache } from 'react';
 import { prisma } from './prisma';
 import { BOOST_PADS, nearestPad } from './field';
 import type { GameRef, StatRecord, Who } from './aggregate';
+import { RATING_TYPICAL, rateGame } from './rating';
+import { getRatingCalibration } from './ratingCalibration';
 
 /**
  * Reads for /players and /players/[id]. Everything is computed in JS from a
@@ -322,7 +324,7 @@ export interface GearInfo {
 }
 
 export const getPlayerProfile = cache(async (id: string) => {
-    const [lines, mine, comebackGames] = await Promise.all([
+    const [lines, mine, comebackGames, cal] = await Promise.all([
         loadLines(),
         prisma.gamePlayer.findMany({
             where: { playerId: id },
@@ -337,7 +339,8 @@ export const getPlayerProfile = cache(async (id: string) => {
                 select: { id: true, maxDeficit: true },
                 orderBy: { playedAt: 'desc' }
             })
-            .catch(() => [] as { id: string; maxDeficit: number }[])
+            .catch(() => [] as { id: string; maxDeficit: number }[]),
+        getRatingCalibration()
     ]);
     if (!mine.length) {
         const player = await prisma.player.findUnique({ where: { id }, select: { id: true, name: true, imageUrl: true } });
@@ -697,12 +700,38 @@ export const getPlayerProfile = cache(async (id: string) => {
         .filter((l) => l.rating != null)
         .map((l) => ({ gameId: l.gameId, gp: l.id, at: l.game.playedAt.toISOString(), rating: l.rating!, won: l.won, score: l.score, goals: l.goals, assists: l.assists, saves: l.saves }));
     const byRating = [...ratedGames].sort((a, b) => b.rating - a.rating);
+    // What adds to and takes away from the rating, per game: theirs and the group's
+    // (the group figure is the mean of each qualifying player's own average).
+    const eventSums = new Map<string, { n: number; ev: Record<string, number> }>();
+    for (const l of lines) {
+        const res = rateGame(l, l.game.duration, cal);
+        const x = eventSums.get(l.playerId) ?? { n: 0, ev: {} };
+        x.n++;
+        for (const e of [...res.plus, ...res.minus]) x.ev[e.key] = (x.ev[e.key] ?? 0) + e.points;
+        eventSums.set(l.playerId, x);
+    }
+    const avgEvents = (pid: string): Record<string, number> => {
+        const x = eventSums.get(pid);
+        return x ? Object.fromEntries(Object.entries(x.ev).map(([k, v]) => [k, v / x.n])) : {};
+    };
+    const myEvents = avgEvents(id);
+    const groupEvents: Record<string, number> = {};
+    for (const a of pool) for (const [k, v] of Object.entries(avgEvents(a.id))) groupEvents[k] = (groupEvents[k] ?? 0) + v / pool.length;
+    const totalOf = (ev: Record<string, number>, sign: 1 | -1) => Object.values(ev).reduce((t, v) => (Math.sign(v) === sign ? t + v : t), 0);
     const rating = {
-        stat: vs('rating', 'Rating', (a) => ratingMean(a.id), n2),
+        stat: vs('rating', 'Rating', (a) => ratingMean(a.id), (v) => v.toFixed(1)),
         games: ratedGames,
         best: byRating[0] ? { ...byRating[0], game: ref(byRating[0].gameId) } : null,
         worst: byRating.length > 1 ? { ...byRating.at(-1)!, game: ref(byRating.at(-1)!.gameId) } : null,
-        above: ratedGames.filter((r) => r.rating >= 1).length
+        /** Games rated at or above an ordinary game (RATING_TYPICAL). */
+        above: ratedGames.filter((r) => Math.round(r.rating * 10) / 10 >= RATING_TYPICAL).length,
+        /** The calibrated starting base every game begins on. */
+        start: cal.start,
+        /** Average points per game each RATING_EVENTS key added (+) or cost (−). */
+        events: myEvents,
+        groupEvents,
+        plus: totalOf(myEvents, 1),
+        minus: totalOf(myEvents, -1)
     };
 
     const myGpByGame = new Map(myLines.map((l) => [l.gameId, l.id]));

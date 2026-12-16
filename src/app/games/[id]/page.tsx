@@ -19,6 +19,8 @@ import { getGame, type GameDetail } from '@/lib/queries';
 import { ScoreBug } from '@/components/game/ScoreBug';
 import { GoalCard, HeatmapGrid, PadMap, ShotMap, type Names } from '@/components/game/FieldViews';
 import { StatTable, type StatRow } from '@/components/game/StatTable';
+import { rateGame } from '@/lib/rating';
+import { getRatingCalibration } from '@/lib/ratingCalibration';
 import { MatchFlow, type FlowEvent, type FlowType } from '@/components/game/MatchFlow';
 import { TouchMap, type TouchPoint } from '@/components/game/TouchMap';
 import { Setups, readSetups } from '@/components/game/Setups';
@@ -184,7 +186,7 @@ export default async function GamePage({
 }: {
     params: Promise<{ id: string }>;
 }): Promise<React.ReactElement> {
-    const game = await getGame((await params).id);
+    const [game, cal] = await Promise.all([params.then((p) => getGame(p.id)), getRatingCalibration()]);
     if (!game) notFound();
 
     const names: Names = new Map(
@@ -281,7 +283,8 @@ export default async function GamePage({
         name: p.name,
         team: p.team,
         img: p.player.imageUrl,
-        s: Object.fromEntries(STAT_COLUMNS.map((k) => [k, (p[k] as number | null) ?? null]))
+        s: Object.fromEntries(STAT_COLUMNS.map((k) => [k, (p[k] as number | null) ?? null])),
+        breakdown: p.rating != null ? rateGame(p, game.duration, cal) : null
     }));
 
     const setups = readSetups(
@@ -476,9 +479,9 @@ export default async function GamePage({
                     icon={<Table2 />}
                     tone="violet"
                     title="Player stats"
-                    info="Every tracked stat by player, grouped into tabs. The best value in the game for each column is highlighted (blame stats mark the most in red), and the gold star marks the game’s top rating. Hover a column header for its definition."
+                    info="Every tracked stat by player, grouped into tabs. The best value in the game for each column is highlighted (blame stats mark the most in red), and the gold star marks the game’s top rating. Tap or hover a rating to see what added to it and took away from it. Hover a column header for its definition."
                 />
-                <StatTable rows={rows} gameId={game.id} />
+                <StatTable rows={rows} gameId={game.id} duration={game.duration} />
             </section>
 
             {setups.length > 0 && (

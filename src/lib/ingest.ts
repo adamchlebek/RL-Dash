@@ -6,6 +6,7 @@ import { MIN_YEAR } from './replayHeader';
 import { nearestPad } from './field';
 import { annotateGoals } from './goalStyle';
 import { performanceRating } from './rating';
+import { getRatingCalibration } from './ratingCalibration';
 import { namedLoadout, productName } from './parser/products';
 import type { Analysis, AnalysisModule, MetaPlayer, RemoteId, Stats } from './parser/types';
 
@@ -370,6 +371,7 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
     const lineByKey = new Map(lines.map((l) => [l._key, l.id]));
     const pid = (id: unknown) => (id == null ? null : (lineByKey.get(keyOf(id)) ?? null));
     const { rows: events, strike } = buildEvents(analysis, gameId, pid);
+    const ratingCal = await getRatingCalibration();
     const notes = annotateGoals(events, { winner, overtime, strikeTime: strike });
     for (const l of lines) {
         const t = notes.perPlayer.get(l.id);
@@ -382,7 +384,7 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
             l.concededLowBoost = t.lowBoost;
         }
         l.mustyFlicks = events.filter((e) => e.type === 'flick' && e.playerId === l.id && e.tags.includes('musty')).length;
-        l.rating = performanceRating(l, duration);
+        l.rating = performanceRating(l, duration, ratingCal);
     }
 
     const teamStats = (team: 0 | 1) => {

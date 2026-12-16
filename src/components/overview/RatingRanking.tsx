@@ -1,174 +1,218 @@
 import Link from 'next/link';
 import type { RatingRow } from '@/lib/insights';
-import { RATING_BASELINE, RATING_PARTS, RATING_WEIGHTS, type RatingPart } from '@/lib/rating';
+import { DEFAULT_CALIBRATION, RATING_EVENTS, RATING_SCALE, ratingBand, type RatingCalibration } from '@/lib/rating';
 import { Avatar } from '@/components/ui/primitives';
 import { InfoTip } from './InfoTip';
+import { RatingPill } from './RatingPill';
 import { cn } from '@/lib/utils';
 
-const TIERS = [
-    { min: 1.3, label: 'Took over', tone: 'text-[#ffcf4a]', range: '1.30+' },
-    { min: 1.1, label: 'Great', tone: 'text-[#34d399]', range: '1.10–1.29' },
-    { min: 0.9, label: 'Solid', tone: 'text-fg', range: '0.90–1.09' },
-    { min: 0.75, label: 'Quiet', tone: 'text-fg-2', range: '0.75–0.89' },
-    { min: -Infinity, label: 'Rough night', tone: 'text-loss', range: 'under 0.75' }
-];
-// Tier by the rating as shown (two decimals), so 0.749 → "0.75" reads as Quiet.
-const tierOf = (r: number) => TIERS.find((t) => Math.round(r * 100) / 100 >= t.min)!;
+const EVENT = new Map(RATING_EVENTS.map((e) => [e.key, e]));
+const PLUS = RATING_EVENTS.filter((e) => e.points > 0);
+const MINUS = RATING_EVENTS.filter((e) => e.points < 0);
 
-const ONE: Record<RatingPart, string> = {
-    goals: '1 goal',
-    saves: '1 save',
-    assists: '1 assist',
-    xg: '1.0 xG',
-    fiftyWins: '1 50/50 won',
-    passes: '1 pass',
-    shots: '1 shot',
-    demos: '1 demo'
-};
-
-/** What one more of each stat adds to a single game's rating. */
-const PER_ONE = RATING_PARTS.map((p) => ({ ...p, add: RATING_WEIGHTS[p.key] / RATING_BASELINE[p.key] }));
-
-const sign = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`;
+const signed = (v: number, d = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(d)}`;
 
 /**
- * The player ranking by average rating, with how the rating is built and a
- * per-player breakdown of where their number comes from.
+ * Everyone ranked by average match rating out of 10, with what pushed it up
+ * and dragged it down, plus how the rating is worked out.
  */
-export function RatingRanking({ rows, minGames }: { rows: RatingRow[]; minGames: number }): React.ReactElement {
+export function RatingRanking({
+    rows,
+    minGames,
+    calibration = DEFAULT_CALIBRATION
+}: {
+    rows: RatingRow[];
+    minGames: number;
+    /** The live calibration: where games start and how much each event is worth. */
+    calibration?: RatingCalibration;
+}): React.ReactElement {
+    const start = calibration.start;
     const ranked = rows.filter((r) => r.games >= minGames);
     const unranked = rows.filter((r) => r.games < minGames);
-    const max = Math.max(1.4, ...rows.map((r) => r.rating));
-
-    // Group average contribution of each part, weighted by games, to find strengths.
-    const totalGames = ranked.reduce((s, r) => s + r.games, 0) || 1;
-    const groupPart = Object.fromEntries(
-        RATING_PARTS.map((p) => [p.key, ranked.reduce((s, r) => s + r.parts[p.key] * r.games, 0) / totalGames])
-    ) as Record<RatingPart, number>;
-    const edge = (r: RatingRow) => {
-        const diffs = RATING_PARTS.map((p) => ({ ...p, d: r.parts[p.key] - groupPart[p.key] })).sort((a, b) => b.d - a.d);
-        return { best: diffs[0], worst: diffs.at(-1)! };
-    };
+    // Shared scale for the plus / minus bars.
+    const span = Math.max(1, ...rows.map((r) => Math.max(r.plus, -r.minus)));
 
     return (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-            {/* Ranking */}
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_23rem]">
             <div className="panel overflow-hidden">
-                <div className="border-line flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3">
-                    <span className="text-fg-3 text-[13px]">Average rating per game · at least {minGames} games to rank</span>
-                    <div className="ml-auto flex flex-wrap gap-x-3 gap-y-1">
-                        {RATING_PARTS.map((p) => (
-                            <span key={p.key} className="text-fg-3 inline-flex items-center gap-1.5 text-[11.5px]">
-                                <span className="h-2 w-2 rounded-sm" style={{ background: p.color }} />
-                                {p.label}
-                            </span>
-                        ))}
-                    </div>
+                <div className="border-line text-fg-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-3 text-[13px]">
+                    <span>Average match rating out of 10 · at least {minGames} games to rank</span>
+                    <span className="ml-auto flex items-center gap-3 text-[12px]">
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="bg-loss h-2 w-2 rounded-sm" /> took away
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2 w-2 rounded-sm bg-[#34d399]" /> added
+                        </span>
+                    </span>
                 </div>
                 <ol>
                     {[...ranked, ...unranked].map((r, i) => {
                         const isRanked = i < ranked.length;
-                        const tier = tierOf(r.rating);
-                        const { best, worst } = edge(r);
+                        const band = ratingBand(r.rating);
+                        const entries = Object.entries(r.events);
+                        const ups = entries.filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]);
+                        const downs = entries.filter(([, v]) => v < -0.005).sort((a, b) => a[1] - b[1]);
                         return (
                             <li
                                 key={r.playerId}
-                                className={cn('border-line grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-t px-4 py-3 first:border-t-0', !isRanked && 'opacity-50')}
+                                className={cn(
+                                    'border-line grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-3 gap-y-2.5 border-t px-4 py-3.5 first:border-t-0',
+                                    !isRanked && 'opacity-50'
+                                )}
                             >
-                                <span className="num text-fg-4 text-right text-[13px]">{isRanked ? i + 1 : '–'}</span>
-                                <div className="flex min-w-0 flex-col gap-2">
-                                    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                                <span className="num text-fg-3 pt-1.5 text-right text-[13px]">{isRanked ? i + 1 : '–'}</span>
+                                <div className="flex min-w-0 flex-col gap-2.5">
+                                    {/* who + form */}
+                                    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                                         <Link href={`/players/${r.playerId}`} className="group flex min-w-0 items-center gap-2.5">
-                                            <Avatar name={r.name} src={r.img} size={28} className="!rounded-full" />
-                                            <span className="group-hover:text-signal truncate font-medium">{r.name}</span>
+                                            <Avatar name={r.name} src={r.img} size={30} className="!rounded-full" />
+                                            <span className="group-hover:text-signal truncate text-[15px] font-medium">{r.name}</span>
                                         </Link>
-                                        <span className="text-fg-4 basis-full pl-[38px] text-[12px] sm:basis-auto sm:pl-0">
-                                            {r.games} games · {Math.round(r.aboveAvg * 100)}% above 1.00
+                                        <span className="text-fg-3 text-[12px]">{r.games} games</span>
+                                        <span className="flex items-center gap-1" title="Last five games, oldest first">
+                                            {r.form.map((v, j) => (
+                                                <RatingPill key={j} value={v} size="sm" />
+                                            ))}
                                         </span>
                                     </div>
-                                    {/* What the rating is made of */}
-                                    <div className="relative">
-                                        <div className="bg-ink-3 flex h-2.5 overflow-hidden rounded-full" style={{ width: `${(r.rating / max) * 100}%` }}>
-                                            {RATING_PARTS.map((p) => (
-                                                <div
-                                                    key={p.key}
-                                                    title={`${p.label}: ${r.parts[p.key].toFixed(2)}`}
-                                                    style={{ width: `${(r.parts[p.key] / r.rating) * 100}%`, background: p.color }}
-                                                />
-                                            ))}
+
+                                    {/* minus | 6.0 | plus */}
+                                    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+                                        <div className="flex items-center justify-end gap-2">
+                                            <span className="num text-[12px] font-medium text-[#ff9aa4]">{signed(r.minus)}</span>
+                                            <div className="bg-ink-3 flex h-2.5 w-full justify-end overflow-hidden rounded-l-full">
+                                                {downs.map(([k, v]) => (
+                                                    <div
+                                                        key={k}
+                                                        title={`${EVENT.get(k)?.label}: ${signed(v)}`}
+                                                        className="bg-loss h-full border-l border-[#0b0b0d]/60"
+                                                        style={{ width: `${(-v / span) * 100}%` }}
+                                                    />
+                                                ))}
+                                            </div>
                                         </div>
-                                        {/* 1.00 marker */}
-                                        <span className="bg-fg-3 absolute -top-1 -bottom-1 w-px" style={{ left: `${(1 / max) * 100}%` }} title="1.00 = average game" />
+                                        <span className="num text-fg-3 text-[11px]">{start.toFixed(1)}</span>
+                                        <div className="flex items-center gap-2">
+                                            <div className="bg-ink-3 flex h-2.5 w-full overflow-hidden rounded-r-full">
+                                                {ups.map(([k, v]) => (
+                                                    <div
+                                                        key={k}
+                                                        title={`${EVENT.get(k)?.label}: ${signed(v)}`}
+                                                        className="h-full border-r border-[#0b0b0d]/60 bg-[#34d399]"
+                                                        style={{ width: `${(v / span) * 100}%` }}
+                                                    />
+                                                ))}
+                                            </div>
+                                            <span className="num text-[12px] font-medium text-[#6ee7b7]">{signed(r.plus)}</span>
+                                        </div>
                                     </div>
-                                    {isRanked && (
-                                        <div className="text-fg-3 flex flex-wrap gap-x-4 gap-y-0.5 text-[12px]">
-                                            <span>
-                                                Strength <span className="font-medium" style={{ color: best.color }}>{best.label}</span>{' '}
-                                                <span className="num text-[#34d399]">{sign(best.d)}</span>
+
+                                    {/* biggest swings */}
+                                    <div className="flex flex-wrap gap-1.5 text-[12px]">
+                                        {ups.slice(0, 3).map(([k, v]) => (
+                                            <span key={k} className="rounded-md bg-[#34d399]/10 px-1.5 py-0.5 text-[#6ee7b7]">
+                                                {EVENT.get(k)?.label} <span className="num font-semibold">{signed(v)}</span>
                                             </span>
-                                            <span>
-                                                Weakest <span className="font-medium" style={{ color: worst.color }}>{worst.label}</span>{' '}
-                                                <span className="num text-loss">{sign(worst.d)}</span>
+                                        ))}
+                                        {downs.slice(0, 2).map(([k, v]) => (
+                                            <span key={k} className="bg-loss/10 rounded-md px-1.5 py-0.5 text-[#ff9aa4]">
+                                                {EVENT.get(k)?.label} <span className="num font-semibold">{signed(v)}</span>
                                             </span>
-                                        </div>
-                                    )}
+                                        ))}
+                                    </div>
                                 </div>
-                                <div className="flex flex-col items-end">
-                                    <span className="num text-[22px] leading-none font-semibold tracking-tight">{r.rating.toFixed(2)}</span>
-                                    <span className={cn('mt-1 text-[11.5px] font-medium', tier.tone)}>{tier.label}</span>
+                                <div className="flex flex-col items-end gap-1 pt-0.5">
+                                    <RatingPill value={r.rating} size="lg" />
+                                    <span className="text-[11.5px] font-medium" style={{ color: band.color }}>
+                                        {band.label}
+                                    </span>
+                                    {r.best && (
+                                        <Link href={`/games/${r.best.gameId}`} className="text-fg-3 hover:text-fg text-[11px]">
+                                            best <span className="num">{r.best.rating.toFixed(1)}</span>
+                                        </Link>
+                                    )}
                                 </div>
                             </li>
                         );
                     })}
                 </ol>
-                <p className="border-line text-fg-4 border-t px-4 py-2.5 text-[12px]">
-                    The bar is the rating split into its parts; the line marks 1.00. Strength and weakest compare each part with the group average.
+                <p className="border-line text-fg-3 border-t px-4 py-2.5 text-[12px]">
+                    Bars show average points per game added (right) and taken away (left) from the starting base. Chips are the biggest swings; pills are
+                    the last five games.
                 </p>
             </div>
 
-            {/* How it works */}
             <div className="panel flex flex-col gap-5 p-4">
                 <div>
                     <h3 className="text-[15px] font-semibold">How the rating works</h3>
                     <p className="text-fg-2 mt-1.5 text-[13px] leading-relaxed">
-                        One number per game that sums up how much you did. <span className="text-fg font-medium">1.00 is an average game for this group</span>.
-                        Each stat is compared with the group&apos;s average per game, weighted, and added up. A player&apos;s ranking is the average over all their games.
+                        A match rating out of 10, like football apps. <span className="text-fg font-medium">Everyone starts every game on {start.toFixed(1)}</span>. Good
+                        moments add to it and mistakes take away. Your ranking is your average over all your games.
                     </p>
                 </div>
 
-                <div>
-                    <div className="text-fg-3 mb-2 text-[12px]">What one more of each adds to a game</div>
-                    <ul className="flex flex-col gap-1.5">
-                        {PER_ONE.map((p) => (
-                            <li key={p.key} className="flex items-center gap-2 text-[13px]">
-                                <span className="h-2 w-2 shrink-0 rounded-sm" style={{ background: p.color }} />
-                                <span className="text-fg-2">{ONE[p.key]}</span>
-                                <InfoTip text={`${p.info} Weight ${Math.round(RATING_WEIGHTS[p.key] * 100)}% of the rating; the group averages ${RATING_BASELINE[p.key]} per game.`} />
-                                <span className="text-fg-4 ml-auto text-[11.5px]">{Math.round(RATING_WEIGHTS[p.key] * 100)}%</span>
-                                <span className="num text-fg w-12 text-right font-medium">+{p.add.toFixed(2)}</span>
-                            </li>
-                        ))}
-                    </ul>
-                </div>
+                <EventList title="Adds" events={PLUS} tone="plus" scale={calibration.scale} />
+                <EventList title="Takes away" events={MINUS} tone="minus" scale={calibration.scale} />
 
                 <div>
                     <div className="text-fg-3 mb-2 text-[12px]">Reading a rating</div>
-                    <ul className="flex flex-col gap-1">
-                        {TIERS.map((t) => (
-                            <li key={t.label} className="flex items-center justify-between text-[13px]">
-                                <span className={cn('font-medium', t.tone)}>{t.label}</span>
-                                <span className="num text-fg-3">{t.range}</span>
+                    <ul className="flex flex-col gap-1.5">
+                        {RATING_SCALE.map((b, i) => (
+                            <li key={b.label} className="flex items-center gap-2.5 text-[13px]">
+                                <span className="h-3 w-3 rounded-sm" style={{ background: b.color }} />
+                                <span className="font-medium" style={{ color: b.color }}>
+                                    {b.label}
+                                </span>
+                                <span className="num text-fg-3 ml-auto">
+                                    {i === 0
+                                        ? `${b.min.toFixed(1)}+`
+                                        : Number.isFinite(b.min)
+                                          ? `${b.min.toFixed(1)}–${(RATING_SCALE[i - 1].min - 0.1).toFixed(1)}`
+                                          : `under ${RATING_SCALE[i - 1].min.toFixed(1)}`}
+                                </span>
                             </li>
                         ))}
                     </ul>
                 </div>
 
                 <ul className="text-fg-3 border-line flex flex-col gap-1.5 border-t pt-3 text-[12px] leading-relaxed">
-                    <li>Overtime games are scaled back to five minutes, so a long game doesn&apos;t inflate it.</li>
-                    <li>Winning or losing isn&apos;t part of it: a great game in a loss still rates well.</li>
-                    <li>Averages are fixed from this group&apos;s games, so ratings don&apos;t shift as more games are added.</li>
+                    <li>
+                        It calibrates itself from all {calibration.n ? `${calibration.n} player-games` : 'games'} in the group, so an ordinary game stays
+                        around 7.0 as players and games are added.
+                    </li>
+                    <li>Overtime is scaled back to five minutes, so long games aren&apos;t inflated.</li>
+                    <li>Ratings stay between 1.0 and 10.0.</li>
                 </ul>
             </div>
+        </div>
+    );
+}
+
+function EventList({
+    title,
+    events,
+    tone,
+    scale
+}: {
+    title: string;
+    events: typeof RATING_EVENTS;
+    tone: 'plus' | 'minus';
+    scale: number;
+}): React.ReactElement {
+    return (
+        <div>
+            <div className="text-fg-3 mb-2 text-[12px]">{title}</div>
+            <ul className="flex flex-col gap-1.5">
+                {events.map((e) => (
+                    <li key={e.key} className="flex items-center gap-2 text-[13px]">
+                        <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', tone === 'plus' ? 'bg-[#34d399]' : 'bg-loss')} />
+                        <span className="text-fg-2 min-w-0 truncate">Each {e.one}</span>
+                        <InfoTip text={e.info} />
+                        <span className={cn('num ml-auto font-medium', tone === 'plus' ? 'text-[#6ee7b7]' : 'text-[#ff9aa4]')}>{signed(e.points * scale)}</span>
+                    </li>
+                ))}
+            </ul>
         </div>
     );
 }

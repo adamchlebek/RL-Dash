@@ -1,4 +1,5 @@
 import { prisma } from './prisma';
+import { recalibrateRatings } from './ratingCalibration';
 import { refreshSteamAvatars, type AvatarRefreshResult } from './avatars';
 import { analyzeReplay } from './parser/analyze';
 import { guidOf, ingestAnalysis } from './ingest';
@@ -20,10 +21,15 @@ export async function afterIngest(gameId: string): Promise<void> {
             where: { gameId, player: { platform: 'steam', imageUrl: null } },
             select: { playerId: true }
         });
-        if (lines.length === 0) return;
-        await refreshSteamAvatars({ playerIds: lines.map((l) => l.playerId) });
+        if (lines.length > 0) await refreshSteamAvatars({ playerIds: lines.map((l) => l.playerId) });
     } catch (error) {
         console.warn(`afterIngest ${gameId}: avatar refresh failed`, error);
+    }
+    // Keep the 10-point rating calibrated to the whole group (cheap when nothing moved).
+    try {
+        await recalibrateRatings();
+    } catch (error) {
+        console.warn(`afterIngest ${gameId}: rating recalibration failed`, error);
     }
 }
 

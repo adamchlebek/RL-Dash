@@ -24,7 +24,8 @@ import {
 import type { PlayerProfile } from '@/lib/playerQueries';
 import type { GoalProfile, Pairing, SeriesCareer, Session } from '@/lib/insights';
 import { CLUTCH, GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
-import { RATING_INFO } from '@/lib/rating';
+import { RATING_EVENTS, RATING_INFO, RATING_SCALE, RATING_TYPICAL, ratingBand } from '@/lib/rating';
+import { RatingPill } from '@/components/overview/RatingPill';
 import { InfoTip, SectionTitle } from '@/components/overview/Cards';
 import { Card, GREEN, Mini, MiniGrid, ShareBar } from '@/components/player/Parts';
 import { RatingTrend } from '@/components/player/TrendChart';
@@ -53,25 +54,33 @@ const S = 'scroll-mt-28';
 export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement | null {
     const r = p.rating;
     if (!r.games.length) return null;
-    const v = r.stat.value ?? 0;
+    const v = r.stat.value;
+    const band = v != null ? ratingBand(v) : null;
+    const bands = RATING_SCALE.map((b) => ({
+        label: b.label,
+        color: b.color,
+        value: r.games.filter((g) => ratingBand(g.rating).label === b.label).length
+    })).filter((b) => b.value > 0);
     return (
         <section id="rating" className={S}>
             <SectionTitle
                 icon={<Activity />}
                 tone="violet"
                 title="Rating"
-                sub={`${plural(r.games.length, 'rated game')} · 1.00 is an average game in this group`}
+                sub={`${plural(r.games.length, 'rated game')} · match rating out of 10 · about ${RATING_TYPICAL.toFixed(1)} is an ordinary game here`}
                 info={RATING_INFO}
             />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
                 <Card title="Average rating" icon={<Activity />} tone="violet" info={RATING_INFO}>
                     <div className="flex items-end gap-3">
-                        <span
-                            className="num text-[44px] leading-none font-semibold tracking-tight"
-                            style={{ color: v >= 1 ? GREEN : 'var(--loss)' }}
-                        >
-                            {r.stat.display}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                            <RatingPill value={v} size="lg" />
+                            {band && (
+                                <span className="text-[11.5px] font-medium" style={{ color: band.color }}>
+                                    {band.label}
+                                </span>
+                            )}
+                        </div>
                         <div className="text-fg-3 pb-1 text-[12.5px] leading-snug">
                             {r.stat.rank != null && r.stat.of > 1 && (
                                 <div>
@@ -88,18 +97,13 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
                     </div>
                     <div className="flex flex-col gap-1.5">
                         <span className="text-fg-3 text-[12px]">
-                            Above 1.00 in{' '}
+                            <span className="num text-fg-2">{RATING_TYPICAL.toFixed(1)}+</span> in{' '}
                             <span className="num text-fg-2">
                                 {r.above} of {r.games.length}
                             </span>{' '}
                             games
                         </span>
-                        <ShareBar
-                            parts={[
-                                { label: 'Above average', value: r.above, color: GREEN },
-                                { label: 'Below', value: r.games.length - r.above, color: 'var(--loss)' }
-                            ]}
-                        />
+                        <ShareBar parts={bands} />
                     </div>
                     <div className="border-line mt-auto flex flex-col border-t pt-1">
                         {r.best && <RatedGameRow label="Best game" g={r.best} me={p.player.id} />}
@@ -111,12 +115,111 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
                     icon={<Activity />}
                     tone="violet"
                     className="lg:col-span-2"
-                    info="Their rating in every game, oldest to newest. Dots are green for wins and red for losses; the violet line is a 5-game rolling average and the dashed line is an average game (1.00). Click a dot to open that game."
+                    info={`Their rating out of 10 in every game, oldest to newest. Dots are coloured by rating band; the violet line is a 5-game rolling average and the dashed line is an ordinary game (${RATING_TYPICAL.toFixed(1)}). Click a dot to open that game.`}
                 >
                     <RatingTrend points={r.games} />
                 </Card>
+                <RatingSwings r={r} />
             </div>
         </section>
+    );
+}
+
+const RATING_EVENT = new Map(RATING_EVENTS.map((e) => [e.key, e]));
+const signedPts = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`;
+
+/** What adds to and takes away from their rating on average, per game, next to the group. */
+function RatingSwings({ r }: { r: PlayerProfile['rating'] }): React.ReactElement {
+    const rows = (sign: 1 | -1) =>
+        RATING_EVENTS.filter((e) => Math.sign(e.points) === sign)
+            .map((e) => ({ key: e.key, label: e.label, v: r.events[e.key] ?? 0, g: r.groupEvents[e.key] ?? 0 }))
+            .filter((x) => Math.abs(x.v) > 0.005 || Math.abs(x.g) > 0.005)
+            .sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+    const ups = rows(1);
+    const downs = rows(-1);
+    const span = Math.max(0.01, ...[...ups, ...downs].flatMap((x) => [Math.abs(x.v), Math.abs(x.g)]));
+    const net = r.start + r.plus + r.minus;
+    return (
+        <Card
+            title="What makes their rating"
+            icon={<Activity />}
+            tone="violet"
+            className="lg:col-span-3"
+            info={`Average points per game each thing added to or took away from their rating, starting from ${r.start.toFixed(1)}. The tick on each bar is the group average for comparison. Ratings are capped at 1.0–10.0, so the sum can differ slightly from the average rating.`}
+            aside={
+                <span className="num">
+                    {r.start.toFixed(1)} <span className="text-[#6ee7b7]">{signedPts(r.plus)}</span>{' '}
+                    <span className="text-[#ff9aa4]">{signedPts(r.minus)}</span> ≈ <span className="text-fg-2">{net.toFixed(1)}</span>
+                </span>
+            }
+        >
+            <div className="flex flex-wrap gap-1.5 text-[12px]">
+                {ups.slice(0, 3).map((x) => (
+                    <span key={x.key} className="rounded-md bg-[#34d399]/10 px-1.5 py-0.5 text-[#6ee7b7]">
+                        {x.label} <span className="num font-semibold">{signedPts(x.v)}</span>
+                    </span>
+                ))}
+                {downs.slice(0, 3).map((x) => (
+                    <span key={x.key} className="bg-loss/10 rounded-md px-1.5 py-0.5 text-[#ff9aa4]">
+                        {x.label} <span className="num font-semibold">{signedPts(x.v)}</span>
+                    </span>
+                ))}
+            </div>
+            <div className="grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
+                <SwingList title="Adds per game" total={r.plus} rows={ups} span={span} tone="plus" />
+                <SwingList title="Takes away per game" total={r.minus} rows={downs} span={span} tone="minus" />
+            </div>
+        </Card>
+    );
+}
+
+function SwingList({
+    title,
+    total,
+    rows,
+    span,
+    tone
+}: {
+    title: string;
+    total: number;
+    rows: { key: string; label: string; v: number; g: number }[];
+    span: number;
+    tone: 'plus' | 'minus';
+}): React.ReactElement {
+    const text = tone === 'plus' ? 'text-[#6ee7b7]' : 'text-[#ff9aa4]';
+    return (
+        <div>
+            <div className="text-fg-3 mb-2 flex items-center text-[12px]">
+                {title}
+                <span className={cn('num ml-auto font-semibold', text)}>{signedPts(total)}</span>
+            </div>
+            <ul className="flex flex-col gap-2">
+                {rows.map((x) => {
+                    const diff = x.v - x.g;
+                    const better = diff > 0;
+                    return (
+                        <li key={x.key} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_3.25rem] items-center gap-2.5 text-[12.5px]">
+                            <span className="text-fg-2 flex min-w-0 items-center gap-1">
+                                <span className="truncate">{x.label}</span>
+                                <InfoTip text={RATING_EVENT.get(x.key)?.info ?? ''} />
+                            </span>
+                            <div
+                                className="bg-ink-3 relative h-2 overflow-hidden rounded-full"
+                                title={`Group average ${signedPts(x.g)} · ${better ? 'better' : 'worse'} than the group by ${Math.abs(diff).toFixed(2)}`}
+                            >
+                                <div
+                                    className={cn('h-full rounded-full', tone === 'plus' ? 'bg-[#34d399]' : 'bg-loss')}
+                                    style={{ width: `${(Math.abs(x.v) / span) * 100}%` }}
+                                />
+                                <div className="bg-fg absolute top-0 h-full w-0.5 opacity-70" style={{ left: `calc(${(Math.abs(x.g) / span) * 100}% - 1px)` }} />
+                            </div>
+                            <span className={cn('num text-right font-medium', text)}>{signedPts(x.v)}</span>
+                        </li>
+                    );
+                })}
+                {!rows.length && <li className="text-fg-3 text-[12.5px]">Nothing yet.</li>}
+            </ul>
+        </div>
     );
 }
 
@@ -135,12 +238,7 @@ function RatedGameRow({
         <div className="border-line flex items-center gap-3 border-t py-2 text-[12.5px] first:border-t-0">
             <span className="text-fg-3 w-20 shrink-0">{label}</span>
             <Link href={`/games/${g.gameId}`} className="group flex min-w-0 flex-1 items-center gap-2">
-                <span
-                    className="num text-[15px] font-semibold"
-                    style={{ color: g.rating >= 1 ? GREEN : 'var(--loss)' }}
-                >
-                    {g.rating.toFixed(2)}
-                </span>
+                <RatingPill value={g.rating} size="md" />
                 <span className={cn('font-semibold', g.won ? 'text-[#34d399]' : 'text-loss')}>{g.won ? 'W' : 'L'}</span>
                 <span className="text-fg-3 group-hover:text-fg-2 truncate">vs {opp}</span>
             </Link>
@@ -514,7 +612,7 @@ export function DuosSection({ p, pairings }: { p: PlayerProfile; pairings: { tog
                 tone="yellow"
                 title="Duos & rivals"
                 sub="Their record with and against everyone"
-                info="Rating is how their own performance rating changes in games with (or against) that player, compared with their overall average. +0.10 means they play better than usual with them. Best and worst need at least a few games together."
+                info="Rating is how their own match rating (out of 10) changes in games with (or against) that player, compared with their overall average. +0.3 means they rate 0.3 higher than usual with them. Best and worst need at least a few games together."
             />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <Card title="Partners" icon={<HeartHandshake />} tone="green" aside={`${plural(partners.length, 'teammate')}`}>

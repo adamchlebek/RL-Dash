@@ -17,6 +17,7 @@ import { analysisKeyFor, getJsonGz, getObject, putJsonGz, putObject, rawKeyFor, 
 import { parseReplayHeader, rejectReason } from '../src/lib/replayHeader';
 import { prisma } from '../src/lib/prisma';
 import { afterIngest } from '../src/lib/admin';
+import { recalibrateRatings } from '../src/lib/ratingCalibration';
 
 const args = process.argv.slice(2);
 const flag = (f: string) => args.includes(f);
@@ -88,6 +89,10 @@ async function main() {
 }
 
 main()
+    .then(async () => {
+        const { calibration, updated } = await recalibrateRatings({ force: flag('--reingest') || flag('--reanalyze') });
+        console.log(`rating calibration: start ${calibration.start}, scale ${calibration.scale} (${calibration.n} player-games) · ${updated} ratings updated`);
+    })
     .catch((e) => {
         console.error(e);
         process.exitCode = 1;

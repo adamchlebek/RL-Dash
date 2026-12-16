@@ -615,11 +615,11 @@ export async function getOverview(mode: Mode = 'all') {
         ),
         rating: lineRecord(
             (l) => l.rating,
-            (v) => v.toFixed(2)
+            (v) => v.toFixed(1)
         ),
         lowRating: lineRecord(
             (l) => l.rating,
-            (v) => v.toFixed(2),
+            (v) => v.toFixed(1),
             true
         ),
         boostUsed: lineRecord((l) => l.boostUsed, int),
@@ -743,8 +743,8 @@ export async function getOverview(mode: Mode = 'all') {
             mostDemos: gameRecord((ls) => sum(ls, 'demos'), int),
             mostTouches: gameRecord((ls) => sum(ls, 'touches'), int),
             mostPasses: gameRecord((ls) => sum(ls, 'passes'), int),
-            bestPlayed: gameRecord(avgRating, (v) => v.toFixed(2)),
-            worstPlayed: gameRecord(avgRating, (v) => v.toFixed(2), true),
+            bestPlayed: gameRecord(avgRating, (v) => v.toFixed(1)),
+            worstPlayed: gameRecord(avgRating, (v) => v.toFixed(1), true),
             mostEqualizers: gameRecord((ls) => sum(ls, 'equalizers'), (v) => `${v} equalizer${v === 1 ? '' : 's'}`),
             biggestComeback: (() => {
                 const r = gameRecord(

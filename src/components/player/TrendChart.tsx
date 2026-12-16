@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { scaleBand, scaleLinear } from 'd3-scale';
 import { curveMonotoneX, line } from 'd3-shape';
+import { RATING_TYPICAL, ratingBand } from '@/lib/rating';
 
 export interface TrendPoint {
     gameId: string;
@@ -124,15 +125,16 @@ export interface RatingPoint {
     won: boolean;
 }
 
-/** Rating per game with a 1.00 baseline and a 5-game rolling average; dots coloured by result. */
+/** Rating out of 10 per game with a 7.0 "ordinary game" line and a 5-game rolling average; dots coloured by rating band. */
 export function RatingTrend({ points }: { points: RatingPoint[] }): React.ReactElement {
     const vals = points.map((p) => p.rating);
-    const lo = Math.min(0.5, ...vals);
-    const hi = Math.max(1.5, ...vals);
+    // Whole numbers that always show 5–9 and stretch to fit outliers, within 1–10.
+    const lo = Math.max(1, Math.floor(Math.min(5, ...vals)));
+    const hi = Math.min(10, Math.ceil(Math.max(9, ...vals)));
     const x = scaleLinear()
         .domain([0, Math.max(1, points.length - 1)])
         .range(points.length === 1 ? [(W + M.left) / 2, (W + M.left) / 2] : [M.left + 8, W - M.right - 8]);
-    const y = scaleLinear().domain([lo, hi]).nice(4).range([H - M.bottom, M.top]);
+    const y = scaleLinear().domain([lo, hi]).range([H - M.bottom, M.top]);
     const avg = rolling(vals, 5);
     const smooth = line<number>()
         .x((_, i) => x(i))
@@ -142,9 +144,10 @@ export function RatingTrend({ points }: { points: RatingPoint[] }): React.ReactE
         .x((_, i) => x(i))
         .y((v) => y(v))
         .curve(curveMonotoneX)(vals);
-    const ticks = y.ticks(4);
+    const step = hi - lo > 6 ? 2 : 1;
+    const ticks = Array.from({ length: Math.floor((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
     return (
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Rating per game">
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Rating out of 10 per game">
             <g>
                 {ticks.map((t) => (
                     <g key={t}>
@@ -155,16 +158,16 @@ export function RatingTrend({ points }: { points: RatingPoint[] }): React.ReactE
                     </g>
                 ))}
             </g>
-            <line x1={M.left} x2={W - M.right} y1={y(1)} y2={y(1)} stroke="var(--fg-3)" strokeDasharray="4 4" />
-            <text x={W - M.right} y={y(1) - 4} textAnchor="end" fontSize={10} className="fill-fg-3">
-                Average game
+            <line x1={M.left} x2={W - M.right} y1={y(RATING_TYPICAL)} y2={y(RATING_TYPICAL)} stroke="var(--fg-3)" strokeDasharray="4 4" />
+            <text x={W - M.right} y={y(RATING_TYPICAL) - 4} textAnchor="end" fontSize={10} className="fill-fg-3">
+                Ordinary game {RATING_TYPICAL.toFixed(1)}
             </text>
             {points.length > 1 && <path d={raw ?? ''} fill="none" stroke="var(--fg-4)" strokeWidth={1.25} />}
             {points.length > 2 && <path d={smooth ?? ''} fill="none" stroke="var(--signal)" strokeWidth={2.25} />}
             {points.map((p, i) => (
                 <Link key={p.gameId} href={`/games/${p.gameId}`}>
-                    <circle cx={x(i)} cy={y(p.rating)} r={4} fill={p.won ? '#34d399' : 'var(--loss)'} stroke="var(--ink-1)" strokeWidth={1.5}>
-                        <title>{`Rating ${p.rating.toFixed(2)} · ${p.won ? 'win' : 'loss'}`}</title>
+                    <circle cx={x(i)} cy={y(p.rating)} r={4} fill={ratingBand(p.rating).color} stroke="var(--ink-1)" strokeWidth={1.5}>
+                        <title>{`Rating ${p.rating.toFixed(1)} (${ratingBand(p.rating).label}) · ${p.won ? 'win' : 'loss'}`}</title>
                     </circle>
                 </Link>
             ))}

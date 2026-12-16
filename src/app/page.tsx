@@ -71,6 +71,7 @@ import { getLeaderData, safeTimeZone } from '@/lib/leaderQueries';
 import { getRecentGames } from '@/lib/queries';
 import { getGoalProfiles, getRatingBreakdown, getSeriesCareers, getSessions } from '@/lib/insights';
 import { RatingRanking } from '@/components/overview/RatingRanking';
+import { getRatingCalibration } from '@/lib/ratingCalibration';
 import { RATING_INFO } from '@/lib/rating';
 import { miles } from '@/lib/format';
 import { SeriesCareerTable } from '@/components/sessions/SeriesCareerTable';
@@ -234,7 +235,7 @@ export default async function Home({
     const mode: Mode = MODES.some((m) => m.id === sp.mode) ? (sp.mode as Mode) : 'all';
     const tzParam = typeof sp.tz === 'string' ? sp.tz : null;
     const tz = safeTimeZone(tzParam ?? undefined);
-    const [o, recent, profiles, careers, sessions, social, insight, ratings] = await Promise.all([
+    const [o, recent, profiles, careers, sessions, social, insight, ratings, ratingCal] = await Promise.all([
         getOverview(mode),
         getRecentGames(8),
         getGoalProfiles(),
@@ -242,7 +243,8 @@ export default async function Home({
         getSessions(),
         getLeaderData(mode, tz),
         getInsightSums(mode),
-        getRatingBreakdown(mode === 'all' ? undefined : Number(mode))
+        getRatingBreakdown(mode === 'all' ? undefined : Number(mode)),
+        getRatingCalibration()
     ]);
     const latest = sessions[0];
     const P = o.players;
@@ -384,7 +386,7 @@ export default async function Home({
                             sub="Everyone ranked by average rating, and what their number is made of"
                             info={RATING_INFO}
                         />
-                        <RatingRanking rows={ratings} minGames={rateMin} />
+                        <RatingRanking rows={ratings} minGames={rateMin} calibration={ratingCal} />
                     </section>
 
                     {/* Career leaders: per-game rates so playing more doesn't make you "better" */}
@@ -402,7 +404,7 @@ export default async function Home({
                                     label="Rating"
                                     icon={<Star />}
                                     tone="violet"
-                                    {...rate((p) => (p.ratingGames ? p.ratingSum / p.ratingGames : NaN), d2)}
+                                    {...rate((p) => (p.ratingGames ? p.ratingSum / p.ratingGames : NaN), d1)}
                                     info={RATING_INFO}
                                 />
                                 <LeaderCard

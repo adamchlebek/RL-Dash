@@ -7,6 +7,7 @@ import type { GoalProfile } from '@/lib/insights';
 import { CLUTCH, GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
 import { InfoTip } from '@/components/overview/Cards';
 import { Avatar } from '@/components/ui/primitives';
+import { RatingPill } from '@/components/overview/RatingPill';
 import { LocalTime } from '@/components/ui/local-time';
 import { watchHref } from '@/components/viewer/links';
 import { mph } from '@/lib/format';
@@ -243,9 +244,10 @@ const TAG: Record<NonNullable<PairRow['tag']>, { label: string; cls: string }> =
     favourite: { label: 'Favourite opponent', cls: 'bg-[#34d399]/12 text-[#34d399]' }
 };
 
-export function Delta({ v, digits = 2 }: { v: number | null; digits?: number }): React.ReactElement {
+/** A rating change on the /10 scale, e.g. +0.3. */
+export function Delta({ v, digits = 1 }: { v: number | null; digits?: number }): React.ReactElement {
     if (v == null) return <span className="text-fg-4">–</span>;
-    const z = Math.abs(v) < 0.005;
+    const z = Math.abs(v) < 0.5 * 10 ** -digits;
     return (
         <span className={cn('num font-medium', z ? 'text-fg-3' : v > 0 ? 'text-[#34d399]' : 'text-loss')}>
             {z ? '±' : v > 0 ? '+' : '−'}
@@ -380,7 +382,7 @@ export function NightList({ rows }: { rows: NightRow[] }): React.ReactElement {
                     <span className="ml-auto flex shrink-0 items-center gap-1.5">
                         {n.sweeps > 0 && <span className="bg-gold/12 text-gold rounded px-1.5 py-px text-[10.5px] font-semibold">Sweep</span>}
                         {n.swept > 0 && <span className="bg-loss/12 text-loss rounded px-1.5 py-px text-[10.5px] font-semibold">Swept</span>}
-                        {n.rating != null && <span className="num text-fg-3 w-9 text-right text-[12px]">{n.rating.toFixed(2)}</span>}
+                        {n.rating != null && <RatingPill value={n.rating} size="sm" />}
                     </span>
                 </Link>
             ))}
