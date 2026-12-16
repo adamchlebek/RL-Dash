@@ -44,6 +44,7 @@ import { StackedBars } from '@/components/overview/Playstyle';
 import { GameRow } from '@/components/game/GameRow';
 import { Avatar } from '@/components/ui/primitives';
 import { cn } from '@/lib/utils';
+import { LocalTime } from '@/components/ui/local-time';
 
 export const dynamic = 'force-dynamic';
 
@@ -159,10 +160,7 @@ export default async function Home({
                                 <>
                                     {' '}
                                     · last game{' '}
-                                    {o.totals.lastPlayed.toLocaleDateString(undefined, {
-                                        month: 'short',
-                                        day: 'numeric'
-                                    })}
+                                    <LocalTime date={o.totals.lastPlayed} format="date" />
                                 </>
                             )}
                         </p>

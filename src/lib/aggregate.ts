@@ -381,7 +381,7 @@ export async function getOverview(mode: Mode = 'all') {
         return { value: bestV, display: fmt(bestV), who: [...r.blue, ...r.orange], game: r, watch: watchLink(bestId) };
     };
     const sum = (ls: Line[], k: keyof Line) => ls.reduce((s, l) => s + (Number(l[k]) || 0), 0);
-    const int = (v: number) => v.toLocaleString();
+    const int = (v: number) => Math.round(v).toLocaleString();
     const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
     const playerList = [...players.values()];
