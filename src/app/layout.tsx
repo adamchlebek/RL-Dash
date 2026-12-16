@@ -13,8 +13,7 @@ const geistMono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin']
 
 export const metadata: Metadata = {
     title: { default: 'RL Dash', template: '%s · RL Dash' },
-    description: 'Every private match we play, taken apart frame by frame.',
-    icons: { icon: '/favicon.ico' }
+    description: 'Every private match we play, taken apart frame by frame.'
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }): React.ReactElement {
