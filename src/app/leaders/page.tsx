@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { parseTeamSize } from '@/lib/modes';
 
 /** Leaders now live on the overview; keep old links (and their mode) working. */
 export default async function LeadersPage({
@@ -8,5 +9,5 @@ export default async function LeadersPage({
 }): Promise<never> {
     const raw = (await searchParams).mode;
     const mode = Array.isArray(raw) ? raw[0] : raw;
-    redirect(mode === '2' || mode === '3' ? `/?mode=${mode}#leaders` : '/#leaders');
+    redirect(parseTeamSize(mode) ? `/?mode=${mode}#leaders` : '/#leaders');
 }

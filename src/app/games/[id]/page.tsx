@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { PrefetchGame } from '@/components/viewer/WatchPrefetch';
 import { notFound } from 'next/navigation';
 import {
     Activity,
@@ -304,6 +305,7 @@ export default async function GamePage({
 
     return (
         <div className="flex flex-col gap-12 pt-2">
+            <PrefetchGame gameId={game.id} />
             <ScoreBug game={game} />
 
             <SectionNav
@@ -330,13 +332,13 @@ export default async function GamePage({
                     title="Match flow"
                     sub={
                         hasMomentum
-                            ? 'Pressure and key moments, on the match clock'
+                            ? 'Momentum and key moments, on the match clock'
                             : 'Key moments, on the match clock'
                     }
                     info={
                         hasMomentum
-                            ? 'The shaded river is each team’s chance of scoring in the next few seconds, from a model trained on ball and car positions (blue above the line, orange below). The markers underneath are key moments: hover one for details, click it to watch it in 3D. Time between a goal and the next kickoff is removed.'
-                            : 'Key moments on the match clock: hover one for details, click it to watch it in 3D. Big hits are hard bumps on opponents. Time between a goal and the next kickoff is removed. (The pressure curve is only available for 2v2 games.)'
+                            ? 'Which team was on top: bars show who was more dangerous (blue up, orange down). Pressure shows each team’s chance of scoring next. Click a marker below to watch that moment.'
+                            : 'Key moments on the match clock: hover one for details, click it to watch in 3D. Big hits are hard bumps. (The pressure curve is 2v2 only.)'
                     }
                 />
                 <div className="panel p-4 sm:p-5">
@@ -361,7 +363,7 @@ export default async function GamePage({
                         icon={<BarChart3 />}
                         tone="blue"
                         title="Team comparison"
-                        info="Blue on the left, orange on the right; the bar shows each team's share. Possession is time the team last controlled the ball. Expected goals (xG) adds up how likely each shot was to score, so it shows who made the better chances regardless of the result."
+                        info="Each bar splits blue (left) vs orange (right). Expected goals (xG) adds up how likely each shot was to score: who made the better chances, whatever the result."
                     />
                     <div className="panel px-4 py-2 sm:px-5">
                         {comparison(game).map((r) => (
@@ -374,7 +376,7 @@ export default async function GamePage({
                         icon={<Zap />}
                         tone="yellow"
                         title="Kickoffs"
-                        info="Who went for each kickoff and what came of it. Possession means that team came away with the ball; pressure means they pushed the ball into the other half without clearly owning it. Exit speed is how fast the ball left the kickoff. Click a row to watch it."
+                        info="Who went for each kickoff and what came of it: possession (came away with it) or pressure (pushed it into their half). Click a row to watch it."
                     />
                     <div className="panel p-4 sm:p-5">
                         <Kickoffs game={game} clock={clock} names={names} />
@@ -389,7 +391,7 @@ export default async function GamePage({
                         tone="orange"
                         title="Goals"
                         sub="Everyone’s position and boost the moment it went in"
-                        info="Each card freezes the field when the ball crossed the line. The dashed line runs from the scorer’s shot to where the ball went in; the dashed ring marks each team’s last player back; the bar under each car is their boost (red when a defender had under 10). Gold tags say what the goal meant (game winner, equalizer…), violet ones how it was scored, and the team-coloured one how the attack built up. Hover any tag for details. Last back is the defender closest to their own goal when it went in."
+                        info="The field the moment each goal went in: the shot’s path, each team’s last player back (dashed ring) and everyone’s boost. Hover a tag for what it means."
                     />
                     <div className="scrollbar-none -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
                         {goals.map((g, i) => (
@@ -424,7 +426,7 @@ export default async function GamePage({
                         icon={<Hand />}
                         tone="cyan"
                         title="Touch map"
-                        info="Every touch of the ball, placed where the ball was. Hard hits (big changes in ball speed) are drawn larger with a white ring; click one to watch it. Pick a player to see just their touches."
+                        info="Every touch of the ball, where it happened. Hard hits are bigger with a white ring; click one to watch it. Pick a player to filter."
                     />
                     <div className="panel p-4 sm:p-5">
                         <TouchMap touches={touches} players={players} />
@@ -435,7 +437,7 @@ export default async function GamePage({
                         icon={<Network />}
                         tone="blue"
                         title="Passing network"
-                        info="Each player sits at their average position for the game (from their heatmap); bigger circles were more involved in passing. Lines join teammates who passed to each other, thicker for more passes. A pass is a touch that a teammate touched next."
+                        info="Who passed to whom: bigger circles made more passes, thicker arrows carried more. A pass is a touch a teammate touched next. Click a row below to watch them."
                     />
                     <div className="panel p-4 sm:p-5">
                         <PassNetwork game={game} names={names} />
@@ -446,7 +448,7 @@ export default async function GamePage({
                         icon={<Rocket />}
                         tone="orange"
                         title="Boost pads"
-                        info="Every boost pad on the field. Circle size is how often it was picked up; the pie split shows how much of that was blue vs orange. Taking pads in the opponent's half is stealing boost."
+                        info="Every boost pad: bigger circles were picked up more, split blue vs orange. Taking pads in their half is stealing boost."
                     />
                     <div className="panel p-4 sm:p-5">
                         <PadMap game={game} />
@@ -457,7 +459,7 @@ export default async function GamePage({
                         icon={<Swords />}
                         tone="pink"
                         title="50/50s"
-                        info="A 50/50 is when players from both teams hit the ball at almost the same time. The winner is the team that came away with it; neutral means nobody clearly did. Dots show where they happened; click one to watch."
+                        info="50/50s: both teams hitting the ball at almost the same time. The winner is whoever came away with it. Click a dot to watch."
                     />
                     <div className="panel p-4 sm:p-5">
                         <Fifties game={game} names={names} />
@@ -481,7 +483,7 @@ export default async function GamePage({
                     icon={<Table2 />}
                     tone="violet"
                     title="Player stats"
-                    info="Every tracked stat by player, grouped into tabs. The best value in the game for each column is highlighted (blame stats mark the most in red), and the gold star marks the game’s top rating. Tap or hover a rating to see what added to it and took away from it. Hover a column header for its definition."
+                    info="Every stat by player. The game’s best in each column is highlighted (blame stats in red), the star marks the top rating. Tap a rating or header for details."
                 />
                 <StatTable rows={rows} gameId={game.id} duration={game.duration} />
             </section>
@@ -493,7 +495,7 @@ export default async function GamePage({
                         tone="cyan"
                         title="Cars & camera"
                         sub="What everyone drove and how they see the game"
-                        info="Read from the replay: each player’s car and hitbox, cosmetics, camera settings and their ping to the server. Older replays and some platforms don’t record all of it, so missing parts are left out."
+                        info="Each player’s car, hitbox, cosmetics, camera settings and ping, read from the replay. Older replays and some platforms don’t record all of it."
                     />
                     <Setups setups={setups} />
                 </section>

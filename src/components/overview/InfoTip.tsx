@@ -4,10 +4,15 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { floatStyle, type FloatPos } from './RatingFloat';
 
 const GAP = 6;
 const EDGE = 8;
 const WIDTH = 256;
+/** A little wider once the "More" detail is showing, so long explanations aren't a narrow column. */
+const WIDTH_MORE = 320;
+/** Grace period for moving the mouse from the icon into the bubble (no flicker across the gap). */
+const CLOSE_DELAY = 140;
 
 /**
  * ⓘ with an explanation. Hover or keyboard focus shows it on desktop; a tap or
@@ -18,13 +23,19 @@ const WIDTH = 256;
  * never clipped by a scrolling table or an overflow-hidden panel.
  *
  * Clicks never reach a parent link or card.
+ *
+ * `text` is the short version (and the accessible label). Pass `more` for the
+ * few tips that need depth: a "More" toggle inside the bubble reveals it below.
  */
 export function InfoTip({
     text,
+    more,
     className,
     children
 }: {
     text: string;
+    /** Optional longer detail, hidden behind a "More" / "Less" toggle inside the bubble. */
+    more?: React.ReactNode | string;
     className?: string;
     /** Custom trigger (e.g. a label) instead of the ⓘ icon: hovering or tapping it shows the tip. */
     children?: React.ReactNode;
@@ -35,8 +46,20 @@ export function InfoTip({
     const [pinned, setPinned] = useState(false);
     const [hover, setHover] = useState(false);
     const [focus, setFocus] = useState(false);
-    const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null);
+    const [pos, setPos] = useState<FloatPos | null>(null);
+    const [expanded, setExpanded] = useState(false);
     const open = pinned || hover || focus;
+    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const enter = () => {
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = null;
+        setHover(true);
+    };
+    const leave = () => {
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => setHover(false), CLOSE_DELAY);
+    };
+    useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
 
     const place = useCallback(() => {
         const b = btn.current;
@@ -44,19 +67,27 @@ export function InfoTip({
         const r = b.getBoundingClientRect();
         const vw = document.documentElement.clientWidth;
         const vh = window.innerHeight;
-        const width = Math.min(WIDTH, vw - EDGE * 2);
+        const width = Math.min(expanded ? WIDTH_MORE : WIDTH, vw - EDGE * 2);
         // Right-align to the icon (it usually sits at a card's right edge), then clamp.
         const left = Math.max(EDGE, Math.min(r.right - width, vw - width - EDGE));
-        const h = tip.current?.offsetHeight ?? 0;
-        const below = r.bottom + GAP;
-        const top = below + h > vh - EDGE && r.top - GAP - h >= EDGE ? r.top - GAP - h : below;
-        setPos({ left, top, width });
-    }, []);
+        const el = tip.current;
+        // Measure at the width it's about to get, and its full content height (not the
+        // max-height-clamped box), so an expanded "More" can still flip above the icon.
+        if (el) el.style.width = `${width}px`;
+        const h = el ? el.scrollHeight + el.offsetHeight - el.clientHeight : 0;
+        // Below when it fits, else above pinned by its bottom edge (so it never shifts if it reflows).
+        if (r.bottom + GAP + h <= vh - EDGE || r.top - GAP - h < EDGE) setPos({ left, top: r.bottom + GAP, width });
+        else setPos({ left, bottom: vh - r.top + GAP, width });
+    }, [expanded]);
 
-    // Measure after the bubble renders so we know its height for flipping.
+    // Measure after the bubble renders so we know its height for flipping (and again
+    // after "More" expands it, so it re-clamps / flips). Closing collapses it again.
     useLayoutEffect(() => {
         if (open) place();
-        else setPos(null);
+        else {
+            setPos(null);
+            setExpanded(false);
+        }
     }, [open, place, text]);
 
     useEffect(() => {
@@ -105,8 +136,8 @@ export function InfoTip({
                     setPinned((p) => !p);
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
-                onPointerEnter={(e) => e.pointerType === 'mouse' && setHover(true)}
-                onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(false)}
+                onPointerEnter={(e) => e.pointerType === 'mouse' && enter()}
+                onPointerLeave={(e) => e.pointerType === 'mouse' && leave()}
                 onFocus={(e) => e.currentTarget.matches(':focus-visible') && setFocus(true)}
                 onBlur={() => setFocus(false)}
                 className={
@@ -132,17 +163,35 @@ export function InfoTip({
                         id={id}
                         role="tooltip"
                         onClick={stop}
-                        onPointerEnter={(e) => e.pointerType === 'mouse' && setHover(true)}
-                        onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(false)}
+                        onPointerEnter={(e) => e.pointerType === 'mouse' && enter()}
+                        onPointerLeave={(e) => e.pointerType === 'mouse' && leave()}
                         style={{
-                            left: pos?.left ?? 0,
-                            top: pos?.top ?? 0,
-                            width: pos?.width ?? WIDTH,
-                            visibility: pos ? 'visible' : 'hidden'
+                            // Rendered hidden at its final width, measured and placed before paint, then faded in.
+                            ...floatStyle(pos, WIDTH),
+                            visibility: pos ? 'visible' : 'hidden',
+                            opacity: pos ? 1 : 0,
+                            transform: pos ? 'none' : 'scale(0.98)'
                         }}
-                        className="border-line-2 bg-ink-2 text-fg-2 fixed z-[80] block rounded-lg border px-3 py-2 text-left text-[12px] leading-snug font-normal tracking-normal normal-case shadow-xl shadow-black/40"
+                        className="transition-[opacity,transform] duration-100 ease-out border-line-2 bg-ink-2 text-fg-2 fixed z-[80] block overflow-y-auto overscroll-contain rounded-lg border px-3 py-2 text-left text-[12px] leading-snug font-normal tracking-normal normal-case shadow-xl shadow-black/40"
                     >
                         {text}
+                        {more != null && (
+                            <>
+                                {expanded && <span className="border-line text-fg-3 mt-2 block border-t pt-2">{more}</span>}
+                                <button
+                                    type="button"
+                                    aria-expanded={expanded}
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onClick={(e) => {
+                                        stop(e);
+                                        setExpanded((x) => !x);
+                                    }}
+                                    className="text-fg-3 hover:text-fg focus-visible:text-fg mt-1.5 block text-[11.5px] font-medium underline decoration-dotted underline-offset-2 transition-colors"
+                                >
+                                    {expanded ? 'Less' : 'More'}
+                                </button>
+                            </>
+                        )}
                     </span>,
                     document.body
                 )}

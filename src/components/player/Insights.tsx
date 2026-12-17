@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { withSharedWho } from '@/lib/intern';
 import { Play } from 'lucide-react';
 import { RankBadge } from './RankBadge';
 import { rankTone } from './rankTone';
@@ -55,7 +56,7 @@ export function VsGroupGrid({
                             {s.rank != null && s.of > 1 && (
                                 <RankBadge
                                     label={s.label}
-                                    board={s.board}
+                                    board={withSharedWho(s.board)}
                                     info={info[s.key]}
                                     asc={s.lowerBetter === true}
                                     className={cn(
@@ -107,7 +108,7 @@ export function VsGroupGrid({
 // ───────────────────────── goal profile ─────────────────────────
 
 export const BUILDUP_INFO =
-    'How the attack that led to the goal started. Counter-attack: the ball was won back and taken up the field quickly. Sustained pressure: the team held the ball in the attacking half for a while first. Other: everything in between.';
+    'How the attack started: a counter-attack (won it back and broke quickly), sustained pressure (camped in their half first), or something in between.';
 
 /** One row per goal style they've scored: their share, with the group's share as a tick. */
 export function StyleBreakdown({

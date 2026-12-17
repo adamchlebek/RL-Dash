@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Metadata } from 'next';
 import { GAMES_PAGE_SIZE, gamesHref, getGamesList, parseGameFilters } from '@/lib/leaderQueries';
 import { GameFiltersBar } from '@/components/games-list/Filters';
+import { getModeOptions } from '@/lib/modeQueries';
 import { GameListRow } from '@/components/games-list/GameListRow';
 import { Avatar } from '@/components/ui/primitives';
 import { fmtClock, plural } from '@/lib/format';
@@ -14,7 +15,7 @@ export const metadata: Metadata = { title: 'Games' };
 
 export default async function GamesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }): Promise<React.ReactElement> {
     const filters = parseGameFilters(await searchParams);
-    const data = await getGamesList(filters);
+    const [data, modes] = await Promise.all([getGamesList(filters), getModeOptions()]);
     // Drop unknown player ids from the URL rather than showing an empty "Player" record.
     const known = filters.players.filter((id) => data.players.some((p) => p.id === id));
     if (known.length !== filters.players.length) redirect(gamesHref(filters, { players: known, result: known.length ? filters.result : null }));
@@ -37,7 +38,7 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
                 <p className="text-fg-3">Every private match, newest first</p>
             </header>
 
-            <GameFiltersBar filters={filters} players={data.players} maps={data.maps} />
+            <GameFiltersBar filters={filters} players={data.players} maps={data.maps} modes={modes} />
 
             <div className="flex flex-wrap gap-px overflow-hidden rounded-[14px] border border-line bg-line">
                 {kpis.map((k) => (

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { minGamesFor } from '@/lib/minGames';
 import { GoalNet } from '@/components/player/GoalNet';
 import { FinishBreakdown, VictimBoard, type GroupFinish } from '@/components/player/GoalFinish';
 import { RankBadge } from '@/components/player/RankBadge';
@@ -22,12 +23,15 @@ import {
     Wifi,
     Crosshair
 } from 'lucide-react';
-import type { PlayerProfile } from '@/lib/playerQueries';
+import type { BoardRow, PlayerProfile } from '@/lib/playerQueries';
 import type { GoalProfile, Pairing, SeriesCareer, Session, StyleVictim } from '@/lib/insights';
-import { CHEMISTRY_INFO } from '@/lib/chemistry';
+import { CHEM_MIN_GAMES } from '@/lib/chemistry';
 import { CLUTCH, GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
-import { RATING_EVENTS, RATING_INFO, RATING_SCALE, RATING_SHRINK_INFO, RATING_TYPICAL, RATING_UNCERTAINTY_INFO, ratingBand } from '@/lib/rating';
-import { RatingPill } from '@/components/overview/RatingPill';
+import { RATING_EVENTS, RATING_MORE, RATING_SCALE, RATING_AVG_INFO, RATING_TYPICAL, RATING_UNCERTAINTY_INFO, ratingBand } from '@/lib/rating';
+import { RatingRange } from '@/components/overview/RatingRange';
+import { RatingPopover } from '@/components/game/RatingPopover';
+import { PowerPill } from '@/components/overview/PowerPill';
+import { POWER_APM_INFO, POWER_INFO, POWER_MORE, powerTier, type PowerCell } from '@/lib/power';
 import { InfoTip, SectionTitle } from '@/components/overview/Cards';
 import { Card, GREEN, Mini, MiniGrid, ShareBar } from '@/components/player/Parts';
 import { RatingTrend } from '@/components/player/TrendChart';
@@ -53,7 +57,15 @@ const S = 'scroll-mt-28';
 
 // ───────────────────────── rating ─────────────────────────
 
-export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement | null {
+export function RatingSection({
+    p,
+    power
+}: {
+    p: PlayerProfile;
+    /** Power across every mode (power.ts) and the full board for the rank badge. */
+    power?: { cell: PowerCell | null; board: BoardRow[] };
+}): React.ReactElement | null {
+    const pc = power?.cell ?? null;
     const r = p.rating;
     if (!r.games.length) return null;
     const v = r.stat.value;
@@ -68,15 +80,59 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
             <SectionTitle
                 icon={<Activity />}
                 tone="violet"
-                title="Rating"
-                sub={`${plural(r.games.length, 'rated game')} · match rating out of 10 · about ${RATING_TYPICAL.toFixed(1)} is an ordinary game here`}
-                info={RATING_INFO}
+                title="Power & rating"
+                sub={`${plural(r.games.length, 'rated game')} · Power is a 1–99 overall for this group · match rating out of 10, about ${RATING_TYPICAL.toFixed(1)} is an ordinary game here`}
+                info={POWER_INFO}
+                more={POWER_MORE}
             />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                <Card title="Average rating" icon={<Activity />} tone="violet" info={`${RATING_INFO} ${RATING_SHRINK_INFO}`}>
+                <Card title="Power & average rating" icon={<Activity />} tone="violet" info={RATING_AVG_INFO} more={RATING_MORE}>
+                    {pc && (
+                        <div className="border-line flex items-center gap-3 border-b pb-3">
+                            {pc.power != null ? (
+                                <PowerPill value={pc.power} size="lg" early={pc.early} />
+                            ) : (
+                                <span className="bg-ink-3 text-fg-3 num flex h-10 min-w-[3.25rem] items-center justify-center rounded-md text-[18px] font-bold">–</span>
+                            )}
+                            <div className="text-fg-3 min-w-0 text-[12.5px] leading-snug">
+                                <div className="flex items-center gap-1.5">
+                                    <span className="text-fg text-[13px] font-medium">Power</span>
+                                    {pc.power != null && (
+                                        <span className="font-medium" style={{ color: powerTier(pc.power).color }}>
+                                            {pc.early ? 'Early · ' : ''}
+                                            {powerTier(pc.power).label}
+                                        </span>
+                                    )}
+                                    <InfoTip text={POWER_INFO} more={POWER_MORE} />
+                                </div>
+                                {pc.power != null && pc.rank != null ? (
+                                    <div>
+                                        <RankBadge label="Power" board={power!.board} info={POWER_INFO}>
+                                            <span className={cn('num font-medium', pc.rank === 1 || pc.rank === pc.of ? rankTone(pc.rank, pc.of) : 'text-fg-2')}>
+                                                #{pc.rank}
+                                            </span>{' '}
+                                            of {pc.of} by Power
+                                        </RankBadge>
+                                    </div>
+                                ) : (
+                                    <div>Needs {plural(pc.needs, 'more game')}</div>
+                                )}
+                                <div title={POWER_APM_INFO}>
+                                    Team does{' '}
+                                    <span className={cn('num', pc.apm >= 0.05 ? 'text-[#6ee7b7]' : pc.apm <= -0.05 ? 'text-[#ff9aa4]' : 'text-fg-2')}>
+                                        {pc.apm >= 0 ? '+' : '−'}
+                                        {Math.abs(pc.apm).toFixed(2)}
+                                    </span>{' '}
+                                    goals a game with them
+                                </div>
+                            </div>
+                        </div>
+                    )}
                     <div className="flex items-end gap-3">
                         <div className="flex flex-col items-start gap-1">
-                            <RatingPill value={v} size="lg" />
+                            {v != null && (
+                                <RatingRange rating={{ ...r.avg, avg: v }} playerId={p.player.id} name={p.player.name} size="lg" showLink={false} />
+                            )}
                             {band && (
                                 <span className="text-[11.5px] font-medium" style={{ color: band.color }}>
                                     {band.label}
@@ -86,24 +142,19 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
                         <div className="text-fg-3 pb-1 text-[12.5px] leading-snug">
                             {v != null && r.games.length > 0 && (
                                 <div className="flex items-center gap-1.5">
-                                    <span className="num text-fg-2" title={`Likely range ${(v - 1.96 * r.se).toFixed(1)}–${(v + 1.96 * r.se).toFixed(1)}`}>
-                                        {v.toFixed(1)} ± {r.se.toFixed(1)}
+                                    <span className="num text-fg-2">
+                                        likely {r.avg.low.toFixed(1)}–{r.avg.high.toFixed(1)} · {plural(r.avg.games, 'game')}
                                     </span>
                                     <InfoTip text={RATING_UNCERTAINTY_INFO} />
                                 </div>
                             )}
-                            {r.plain != null && (
-                                <div className="num" title={RATING_SHRINK_INFO}>
-                                    Plain average {r.plain.toFixed(2)} · adjusted for {plural(r.games.length, 'game')}
-                                </div>
-                            )}
                             {r.stat.rank != null && r.stat.of > 1 && (
                                 <div>
-                                    <RankBadge label="Rating" board={r.stat.board} info={RATING_INFO}>
+                                    <RankBadge label="Average rating" board={r.stat.board} info={RATING_AVG_INFO}>
                                         <span className={cn('num font-medium', r.stat.rank === 1 || r.stat.rank === r.stat.of ? rankTone(r.stat.rank, r.stat.of) : 'text-fg-2')}>
                                             #{r.stat.rank}
                                         </span>{' '}
-                                        of {r.stat.of} players
+                                        of {r.stat.of} by average rating
                                     </RankBadge>
                                 </div>
                             )}
@@ -121,8 +172,8 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
                         <ShareBar parts={bands} />
                     </div>
                     <div className="border-line mt-auto flex flex-col border-t pt-1">
-                        {r.best && <RatedGameRow label="Best game" g={r.best} me={p.player.id} />}
-                        {r.worst && <RatedGameRow label="Worst game" g={r.worst} me={p.player.id} />}
+                        {r.best && <RatedGameRow label="Best game" g={r.best} me={p.player.id} name={p.player.name} />}
+                        {r.worst && <RatedGameRow label="Worst game" g={r.worst} me={p.player.id} name={p.player.name} />}
                     </div>
                 </Card>
                 <Card
@@ -130,7 +181,7 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
                     icon={<Activity />}
                     tone="violet"
                     className="lg:col-span-2"
-                    info={`Their rating out of 10 in every game, oldest to newest. Dots are coloured by rating band; the violet line is a 5-game rolling average and the dashed line is an ordinary game (${RATING_TYPICAL.toFixed(1)}). Click a dot to open that game.`}
+                    info={`Their rating in every game, oldest to newest. The violet line is a rolling average; the dashed line is an ordinary game (${RATING_TYPICAL.toFixed(1)}). Click a dot to open that game.`}
                 >
                     <RatingTrend points={r.games} />
                 </Card>
@@ -161,7 +212,7 @@ function RatingSwings({ r }: { r: PlayerProfile['rating'] }): React.ReactElement
             icon={<Activity />}
             tone="violet"
             className="lg:col-span-3"
-            info={`Average points per game each thing added to or took away from their rating, starting from ${r.start.toFixed(1)}. The tick on each bar is the group average for comparison. Ratings are capped at 1.0–10.0, so the sum can differ slightly from the average rating.`}
+            info={`What added to or took away from their rating per game, starting from ${r.start.toFixed(1)}. The tick on each bar is the group average.`}
             aside={
                 <span className="num">
                     {r.start.toFixed(1)} <span className="text-[#6ee7b7]">{signedPts(r.plus)}</span>{' '}
@@ -217,7 +268,7 @@ function SwingList({
                         <li key={x.key} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_3.25rem] items-center gap-2.5 text-[12.5px]">
                             <span className="text-fg-2 flex min-w-0 items-center gap-1">
                                 <span className="truncate">{x.label}</span>
-                                <InfoTip text={RATING_EVENT.get(x.key)?.info ?? ''} />
+                                <InfoTip text={RATING_EVENT.get(x.key)?.info ?? ''} more={RATING_EVENT.get(x.key)?.more} />
                             </span>
                             <div
                                 className="bg-ink-3 relative h-2 overflow-hidden rounded-full"
@@ -242,9 +293,11 @@ function SwingList({
 function RatedGameRow({
     label,
     g,
-    me
+    me,
+    name
 }: {
     label: string;
+    name: string;
     g: NonNullable<PlayerProfile['rating']['best']>;
     me: string;
 }): React.ReactElement {
@@ -253,8 +306,8 @@ function RatedGameRow({
     return (
         <div className="border-line flex items-center gap-3 border-t py-2 text-[12.5px] first:border-t-0">
             <span className="text-fg-3 w-20 shrink-0">{label}</span>
+            <RatingPopover value={g.rating} size="md" name={name} gameId={g.gameId} playerId={me} />
             <Link href={`/games/${g.gameId}`} className="group flex min-w-0 flex-1 items-center gap-2">
-                <RatingPill value={g.rating} size="md" />
                 <span className={cn('font-semibold', g.won ? 'text-[#34d399]' : 'text-loss')}>{g.won ? 'W' : 'L'}</span>
                 <span className="text-fg-3 group-hover:text-fg-2 truncate">vs {opp}</span>
             </Link>
@@ -279,7 +332,7 @@ const CLUTCH_INFO: Record<keyof GoalProfile['clutch'], string> = {
     ot: 'Overtime winners.'
 };
 
-const VICTIM_INFO = `The goals that embarrass a defender, and who was on the wrong end. ${GOAL_STYLES.submarine.info} ${GOAL_STYLES.bounce.info} ${GOAL_STYLES.poop.info}`;
+const VICTIM_INFO = 'Goals that embarrass a defender, and who was on the wrong end: subs (under them), bounce shots (over them) and poop shots (soft ones they flew past).';
 
 const styleName = (s: GoalStyle) => GOAL_STYLES[s].label.toLowerCase();
 const pluralStyle = (s: GoalStyle) => {
@@ -337,7 +390,7 @@ export function ScoringSection({
                 tone="orange"
                 title="Goal profile"
                 sub={profile ? `How their ${plural(profile.goals, 'goal')} went in` : 'How they score'}
-                info="Every goal is classified from the replay's ball and car tracking: how it was scored (the style), how they finished it (height, side, power, range, strike, build-up, defence), how the attack started and what it meant for the game (clutch). Signature is the style they score far more often than the rest of the group."
+                info="Every goal broken down: how it was scored, how they finished it, how the attack started and what it meant. Signature is what they do far more than the group."
             />
             {!profile ? (
                 <div className="flex flex-col gap-4">
@@ -411,7 +464,7 @@ export function ScoringSection({
                         title="How they finish"
                         icon={<Crosshair />}
                         tone="blue"
-                        info="Each goal measured from the replay's ball and car tracking: where it crossed the line, how hard it was struck, from where, how the ball reached them and what the defence looked like. Bars are their share; the tick is the group's share, and orange marks a habit they show clearly more than the group (2+ goals, 1.3×)."
+                        info="How their goals go in: where in the net, how hard, from where, and against what defence. The tick is the group's share; orange is clearly more than the group."
                     >
                         <FinishBreakdown profile={profile} group={groupFinish} gpByGame={gpByGame} />
                     </Card>
@@ -422,7 +475,7 @@ export function ScoringSection({
                         title="Where their goals go"
                         icon={<Crosshair />}
                         tone="orange"
-                        info="Every goal at the spot it crossed the line, drawn from behind the shooter so left and right mean the same for both teams. The goal mouth is split into thirds across and up; the shading and percentages show which zones they finish into most. Dots are coloured by goal type; click one to watch it."
+                        info="Every goal where it crossed the line, seen from behind the shooter. Shading shows which parts of the net they finish into most; click a dot to watch it."
                     >
                         <GoalNet goals={profile.list} gpByGame={gpByGame} />
                     </Card>
@@ -520,7 +573,7 @@ const DEFENSE_INFO: Record<string, string> = {
     lowBoost: 'Goals let in while they were defending with under 10 boost. Lower is better.',
     demolished: 'Seconds per game spent blown up and waiting to respawn. Lower is better.',
     shadow:
-        'Seconds per game spent shadow defending: retreating goal-side of an attacker while facing them, instead of diving in. Not good or bad by itself; it shows how patient they defend.'
+        'Seconds per game shadow defending: backing off goal-side of an attacker instead of diving in. Not good or bad by itself; it shows how patiently they defend.'
 };
 
 export function DefenseSection({ p }: { p: PlayerProfile }): React.ReactElement {
@@ -531,7 +584,7 @@ export function DefenseSection({ p }: { p: PlayerProfile }): React.ReactElement 
                 tone="cyan"
                 title="Defense & blame"
                 sub={`Per game, against the group · at least ${plural(p.rateMin, 'game')} to rank`}
-                info="Who was out of position when goals went in. Each tile is their per-game figure; the bar is scaled to the highest in the group and the tick marks the group average. Green means better than average (for most of these, fewer is better)."
+                info="Who was out of position when goals went in, per game. The tick is the group average; green means better than average (usually fewer)."
             />
             <VsGroupGrid stats={p.defense} info={DEFENSE_INFO} />
         </section>
@@ -630,7 +683,7 @@ export function DuosSection({ p, pairings }: { p: PlayerProfile; pairings: { tog
         .map((x) => ({ who: x.b, games: x.games, wins: x.wins, goalsFor: x.goalsFor, goalsAgainst: x.goalsAgainst, delta: x.ratingDeltaA }));
 
     const pick = (rows: PairRow[]) => {
-        const min = Math.min(3, Math.max(1, ...rows.map((r) => r.games)));
+        const min = minGamesFor(rows.map((r) => r.games));
         const ok = rows.filter((r) => r.games >= min);
         const wr = (r: PairRow) => r.wins / r.games;
         const sorted = [...ok].sort((a, b) => wr(b) - wr(a) || (b.delta ?? 0) - (a.delta ?? 0) || b.games - a.games);
@@ -655,7 +708,7 @@ export function DuosSection({ p, pairings }: { p: PlayerProfile; pairings: { tog
                 tone="yellow"
                 title="Duos & rivals"
                 sub="Their record with and against everyone"
-                info={`Rating is how their own match rating (out of 10) changes in games with (or against) that player, compared with their overall average. +0.3 means they rate 0.3 higher than usual with them. Best and worst partner go by chemistry once a pairing has 5 games (see Teams), by win rate before that. ${CHEMISTRY_INFO}`}
+                info={`Rating: how their match rating changes with (or against) that player vs their usual (+0.3 = 0.3 higher). Best and worst partner go by chemistry from ${CHEM_MIN_GAMES} games together, win rate before.`}
             />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <Card title="Partners" icon={<HeartHandshake />} tone="green" aside={`${plural(partners.length, 'teammate')}`}>
@@ -718,7 +771,7 @@ export function SeriesSection({
                 tone="blue"
                 title="Series & nights"
                 sub="A night is a run of games with under an hour between them"
-                info="A series is back-to-back games with the same teams. Winning a series means winning more of its games; a sweep is winning every game of a series of two or more. Swept is the opposite."
+                info="A series is back-to-back games with the same teams; you win it by winning more of its games. A sweep is winning every game of a 2+ game series."
             />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
                 <Card title="Series record" icon={<Trophy />} tone="blue">

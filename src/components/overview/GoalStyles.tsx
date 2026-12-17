@@ -54,10 +54,10 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const sum = (o: Partial<Record<string, number>>) => Object.values(o).reduce<number>((a, b) => a + (b ?? 0), 0);
 
 export const SIGNATURE_INFO =
-    'What sets this player apart from the group: the goal type or finishing habit (height, side, power, range, build-up…) they show far more often than everyone else. Needs at least 2 goals of it and 1.2× the group’s rate for a goal type, or 1.3× and a third of their goals for a finishing habit.';
+    'Their signature: the goal type or finishing habit they show far more often than the rest of the group.';
 
 export const FINISH_INFO =
-    'How their goals go in. Low / high: which third of the goal height it crossed the line. Near / far post: the side of the net nearest the shooter vs across goal. Strike: average ball speed straight off the scoring touch. First-time: scored with their first touch rather than after settling it. From range: struck from more than 3,000 uu out.';
+    'How their goals go in: low or high in the net, near or far post, how hard they hit it, first-time or settled, and from how far out.';
 
 /** Label for a finish trait, e.g. "Top third" / "Far post". */
 export function traitLabel(t: Pick<FinishTrait, 'dim' | 'value'>): { label: string; info: string } {
@@ -196,7 +196,7 @@ function VictimLine({ p }: { p: GoalProfile }): React.ReactElement | null {
             ))}
             <InfoTip
                 className="-my-0.5"
-                text={`${GOAL_STYLES.submarine.info} ${GOAL_STYLES.bounce.info} ${GOAL_STYLES.poop.info} Coloured counts are ones they scored; grey ones happened to them as the defender.`}
+                text="Subs (under the defender), bounce shots (over them) and poop shots (soft ones they flew past). Coloured: ones they scored; grey: ones that happened to them."
             />
         </div>
     );
@@ -335,7 +335,7 @@ function ProfileCard({ p }: { p: GoalProfile }): React.ReactElement {
 }
 
 const BUILDUP_INFO =
-    'Assisted: a teammate got the assist. On the counter: scored on a quick break after winning the ball back. From pressure: scored after a long spell camped in the attacking half. Game winners put the winning team ahead for good; equalizers tied it; go-aheads broke a tie; last minute means the final minute of regulation with the game within a goal.';
+    'How their goals came (assisted, on the counter, after sustained pressure) and what they meant: game winners, equalizers, go-aheads and last-minute goals.';
 
 /** Every scorer: the goal type they mostly score, how they finish, their signature vs the group, and the full mix. */
 export function GoalStyles({ profiles }: { profiles: GoalProfile[] }): React.ReactElement {

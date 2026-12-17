@@ -101,7 +101,7 @@ export function UploadRow({ item }: { item: UploadItem }): React.ReactElement {
     );
 }
 
-/** Non-private / pre-2026 replays collapse into one line instead of filling the list. */
+/** Non-private / pre-MIN_YEAR replays collapse into one line instead of filling the list. */
 export function SkippedSummary({ items }: { items: UploadItem[] }): React.ReactElement | null {
     const skipped = items.filter((i) => i.status === 'skipped');
     if (skipped.length === 0) return null;

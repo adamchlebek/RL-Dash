@@ -7,9 +7,10 @@ import type { Prisma } from '@prisma/client';
 import type { Analysis } from '../parser/types';
 import { analyzePlays, type Moment } from './plays';
 import type { PairStats, TeamClip } from './teamplay';
+import type { TeamPillars } from './pillars';
 
-/** Version of the `teamplay` event row's data (bump when PairStats changes meaning). */
-export const TEAMPLAY_ROW_VERSION = 1;
+/** Version of the `teamplay` event row's data (bump when PairStats changes meaning). 2: + chemistry v2 pillar counts. */
+export const TEAMPLAY_ROW_VERSION = 2;
 
 /** `teamplay` GameEvent data: one per team per game, player ids are GamePlayer ids. */
 export interface TeamPlayRow {
@@ -18,6 +19,8 @@ export interface TeamPlayRow {
     pairs: (PairStats & { a: string; b: string })[];
     trio: { frames: number; lastMan: number } | null;
     clips: (TeamClip & { keys: string[] })[];
+    /** v2+: the seven pillars' counts (rating/pillars.ts), player keys as GamePlayer ids. */
+    pillars?: TeamPillars | null;
 }
 import type { StoredMoment } from '../rating';
 
@@ -100,7 +103,8 @@ export function playsForIngest(analysis: Analysis, winner: number, idOf: (key: s
         for (const k of Object.keys(parts)) parts[k] = r3(parts[k]);
         const moments: StoredMoment[] = mine
             // Waived blame (bumped just before) is listed at 0 so the breakdown can say why.
-            .filter((m) => Math.abs(m.d) >= LIST_MIN || !!m.why?.endsWith('bumped'))
+            // So are zero-point info lines (away from the controls).
+            .filter((m) => Math.abs(m.d) >= LIST_MIN || !!m.why?.endsWith('bumped') || m.why === 'away' || m.k === 'afk')
             .map((m): StoredMoment => {
                 const out: StoredMoment = { t: m.t, k: m.k, d: m.d };
                 for (const f of ['why', 'v', 'dur', 'x', 'y', 'bx', 'by'] as const) if (m[f] != null) (out as unknown as Record<string, unknown>)[f] = m[f];
@@ -179,7 +183,15 @@ export function playsForIngest(analysis: Analysis, winner: number, idOf: (key: s
             const pairs = tp.pairs.map((p) => ({ ...p, a: idOf(p.a), b: idOf(p.b) })).filter((p) => p.a && p.b);
             if (!pairs.length) return [];
             const clips = tp.clips.map((c) => ({ ...c, keys: c.keys.map(idOf).filter(Boolean) })).filter((c) => c.keys.length >= 2);
-            const data: TeamPlayRow = { v: TEAMPLAY_ROW_VERSION, seconds: tp.seconds, pairs: pairs as TeamPlayRow['pairs'], trio: tp.trio ?? null, clips: clips as TeamPlayRow['clips'] };
+            const pl = tp.pillars;
+            const pillars: TeamPillars | null = pl
+                ? {
+                      ...pl,
+                      roles: Object.fromEntries(Object.entries(pl.roles).flatMap(([k, r]) => (idOf(k) ? [[idOf(k)!, r]] : []))),
+                      clips: pl.clips.map((c) => ({ ...c, keys: c.keys.map(idOf).filter((k): k is string => !!k) }))
+                  }
+                : null;
+            const data: TeamPlayRow = { v: TEAMPLAY_ROW_VERSION, seconds: tp.seconds, pairs: pairs as TeamPlayRow['pairs'], trio: tp.trio ?? null, clips: clips as TeamPlayRow['clips'], pillars };
             return [{ gameId, type: 'teamplay', time: 0, frame: 0, team: tp.team, tags: [], data: data as unknown as Json }];
         });
 

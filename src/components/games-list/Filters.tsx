@@ -1,5 +1,6 @@
 'use client';
 
+import type { ModeOption } from '@/lib/modes';
 import { useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, ChevronDown, Loader2, X } from 'lucide-react';
@@ -42,7 +43,7 @@ function Seg<T extends string>({ value, options, onChange, disabled }: { value: 
     );
 }
 
-export function GameFiltersBar({ filters, players, maps }: { filters: GameFilters; players: PlayerOpt[]; maps: { name: string; games: number }[] }): React.ReactElement {
+export function GameFiltersBar({ filters, players, maps, modes }: { filters: GameFilters; players: PlayerOpt[]; maps: { name: string; games: number }[]; modes: ModeOption[] }): React.ReactElement {
     const router = useRouter();
     const [pending, start] = useTransition();
     const go = (patch: Partial<GameFilters>) => start(() => router.push(href({ ...filters, ...patch, page: 1 }), { scroll: false }));
@@ -58,11 +59,7 @@ export function GameFiltersBar({ filters, players, maps }: { filters: GameFilter
             <div className="flex flex-wrap items-center gap-2.5">
                 <Seg
                     value={filters.mode ?? 'all'}
-                    options={[
-                        { id: 'all', label: 'All modes' },
-                        { id: '2', label: '2v2' },
-                        { id: '3', label: '3v3' }
-                    ]}
+                    options={modes}
                     onChange={(v) => go({ mode: v === 'all' ? null : (v as GameFilters['mode']) })}
                 />
 

@@ -1,12 +1,16 @@
 import { prisma } from './prisma';
+import { playerRating, pooledSdFromSums, type PlayerRating } from './rating';
 import { watchHref as sharedWatchHref, type MomentType } from '@/components/viewer/links';
+import { cache } from 'react';
+import { cached } from './cache';
 
 /**
  * Everything the overview page shows, computed in one pass over every player
  * line (≈6 rows per game, so thousands of games stay cheap).
  */
 
-export type Mode = 'all' | '2' | '3';
+export type { Mode } from './modes';
+import type { Mode } from './modes';
 
 /** A "nuke": a game with at least this many points. */
 export const NUKE_POINTS = 1000;
@@ -178,12 +182,18 @@ export interface PlayerAgg {
     boostTime: number;
     bpmTime: number;
     stolen: number;
-    /** Sum of per-game ratings and how many games had one. */
+    /** Sum (and sum of squares) of per-game ratings and how many games had one. */
     ratingSum: number;
+    ratingSq: number;
     ratingGames: number;
+    /** Their average rating as shown everywhere (playerRating: plain average, ±, early). */
+    rating: PlayerRating;
     /** Their best and worst single-game rating (NaN until rated). */
     ratingMax: number;
     ratingMin: number;
+    /** The games those came from (for the rating breakdown popover). */
+    ratingMaxGame: string | null;
+    ratingMinGame: string | null;
     /** Games with 1000+ points. */
     nukes: number;
     concededLastBack: number;
@@ -278,9 +288,13 @@ const emptyPlayer = (id: string, name: string, img: string | null): PlayerAgg =>
     bpmTime: 0,
     stolen: 0,
     ratingSum: 0,
+    ratingSq: 0,
     ratingGames: 0,
+    rating: { avg: null, games: 0, se: 0, low: 0, high: 0, early: false },
     ratingMax: NaN,
     ratingMin: NaN,
+    ratingMaxGame: null,
+    ratingMinGame: null,
     nukes: 0,
     concededLastBack: 0,
     caughtAhead: 0,
@@ -332,7 +346,7 @@ const emptyPlayer = (id: string, name: string, img: string | null): PlayerAgg =>
 
 const mph = (uu: number) => uu * 0.0223694;
 
-export async function getOverview(mode: Mode = 'all') {
+async function getOverviewUncached(mode: Mode = 'all') {
     const lines = await prisma.gamePlayer.findMany({
         where: mode === 'all' ? {} : { game: { teamSize: Number(mode) } },
         select: LINE,
@@ -409,9 +423,16 @@ export async function getOverview(mode: Mode = 'all') {
         if (l.score >= NUKE_POINTS) p.nukes++;
         if (l.rating != null) {
             p.ratingSum += l.rating;
+            p.ratingSq += l.rating * l.rating;
             p.ratingGames++;
-            p.ratingMax = Number.isNaN(p.ratingMax) ? l.rating : Math.max(p.ratingMax, l.rating);
-            p.ratingMin = Number.isNaN(p.ratingMin) ? l.rating : Math.min(p.ratingMin, l.rating);
+            if (Number.isNaN(p.ratingMax) || l.rating > p.ratingMax) {
+                p.ratingMax = l.rating;
+                p.ratingMaxGame = l.gameId;
+            }
+            if (Number.isNaN(p.ratingMin) || l.rating < p.ratingMin) {
+                p.ratingMin = l.rating;
+                p.ratingMinGame = l.gameId;
+            }
         }
         p.concededLastBack += l.concededLastBack;
         p.caughtAhead += l.caughtAhead;
@@ -562,6 +583,8 @@ export async function getOverview(mode: Mode = 'all') {
         `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
     const playerList = [...players.values()];
+    const ratingSd = pooledSdFromSums(playerList.map((p) => ({ sum: p.ratingSum, sq: p.ratingSq, games: p.ratingGames })));
+    for (const p of playerList) p.rating = playerRating({ sum: p.ratingSum, sq: p.ratingSq, games: p.ratingGames }, ratingSd);
     const best = <T>(list: T[], v: (x: T) => number) => [...list].sort((a, b) => v(b) - v(a))[0];
     const streakRecord = (key: 'bestWinStreak' | 'worstLossStreak'): StatRecord | null => {
         const p =
@@ -878,7 +901,7 @@ export const emptyInsightSums = (): InsightSums => ({
 });
 
 /** playerId → sums of the defense / clutch / kickoff / ball-control columns. */
-export async function getInsightSums(mode: Mode = 'all'): Promise<Map<string, InsightSums>> {
+async function getInsightSumsUncached(mode: Mode = 'all'): Promise<Map<string, InsightSums>> {
     const select = Object.fromEntries(INSIGHT_SUMS.map((k) => [k, true])) as Record<InsightSumKey, true>;
     const lines = await prisma.gamePlayer.findMany({
         where: mode === 'all' ? {} : { game: { teamSize: Number(mode) } },
@@ -914,3 +937,7 @@ export async function getInsightSums(mode: Mode = 'all'): Promise<Map<string, In
     }
     return out;
 }
+
+/** Cached until the data changes (src/lib/cache.ts); React cache() dedupes within a request. */
+export const getOverview = cache(cached('getOverview', getOverviewUncached));
+export const getInsightSums = cache(cached('getInsightSums', getInsightSumsUncached));

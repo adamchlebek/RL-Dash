@@ -7,6 +7,7 @@
  *   npx tsx scripts/ingest.ts --reingest         # rebuild rows from stored analysis JSON (no parsing)
  *   npx tsx scripts/ingest.ts --refit            # just refit the rating calibration and rewrite ratings
  *   npx tsx scripts/ingest.ts --retrain          # retrain the learned rating weights now (ratingRetrain.ts)
+ *   npx tsx scripts/ingest.ts --viewer [--force] # build missing 3D viewer data from stored replays (viewerData.ts)
  *
  * The rating calibration is refitted after --reanalyze / --reingest / --refit,
  * otherwise only when it's due (see ratingCalibration.ts).
@@ -24,6 +25,8 @@ import { prisma } from '../src/lib/prisma';
 import { afterIngest } from '../src/lib/admin';
 import { recalibrateRatings } from '../src/lib/ratingCalibration';
 import { maybeRetrainRatingWeights } from '../src/lib/ratingRetrain';
+import { storeViewerData, VIEWER_DATA_VERSION } from '../src/lib/viewerData';
+import { viewerKeyFor } from '../src/lib/storage';
 
 const args = process.argv.slice(2);
 const flag = (f: string) => args.includes(f);
@@ -52,12 +55,32 @@ async function ingestBytes(bytes: Uint8Array, fileName: string) {
     await putJsonGz(analysisKey, json);
     const res = await ingestAnalysis({ analysis, fileName, rawKey, analysisKey, rawSize: bytes.length, replace });
     if (res.status !== 'duplicate') await afterIngest(res.gameId);
+    await storeViewerData(guid, bytes);
     return `${res.status} ${res.gameId} (${analysis.header.MatchType}, ${(performance.now() - t).toFixed(0)}ms)`;
 }
 
 async function main() {
     console.log(`storage: ${storageBackend} · db: ${new URL(process.env.DATABASE_URL!).searchParams.get('schema') ?? 'public'}`);
     if (flag('--retrain') || flag('--refit')) return;
+    if (flag('--viewer')) {
+        // Viewer data for every stored replay that doesn't have it yet (all of them with --force).
+        const games = await prisma.game.findMany({ where: { rawKey: { not: null } }, select: { rawKey: true, guid: true } });
+        let built = 0;
+        for (const g of games) {
+            if (!flag('--force') && (await getObject(viewerKeyFor(g.guid, VIEWER_DATA_VERSION)).catch(() => null))) continue;
+            const bytes = await getObject(g.rawKey!);
+            if (!bytes) {
+                console.log(`${g.guid}: raw replay missing, skipped`);
+                continue;
+            }
+            const t = performance.now();
+            const ok = await storeViewerData(g.guid, bytes);
+            if (ok) built++;
+            console.log(`${g.guid}: viewer data ${ok ? `built (${(performance.now() - t).toFixed(0)}ms)` : 'FAILED'}`);
+        }
+        console.log(`viewer data: ${built} built, ${games.length - built} already there or skipped`);
+        return;
+    }
     if (flag('--reingest')) {
         const games = await prisma.game.findMany({
             select: { analysisKey: true, rawKey: true, rawSize: true, fileName: true, guid: true }
@@ -97,6 +120,7 @@ async function main() {
 
 main()
     .then(async () => {
+        if (flag('--viewer')) return;
         const { calibration, updated, refitted } = await recalibrateRatings({ refit: flag('--reingest') || flag('--reanalyze') || flag('--refit') });
         console.log(
             `rating calibration${refitted ? ` refitted (${refitted})` : ' kept'}: start ${calibration.start}, scale ${calibration.scale} (${calibration.n} player-games, model v${calibration.model ?? '?'}) · ${updated} ratings updated`

@@ -6,13 +6,15 @@ import { ArrowDown, ArrowUp, Award, Flame, LayoutGrid, List, Search, Snowflake }
 import type { PlayerCard } from '@/lib/playerQueries';
 import { Avatar } from '@/components/ui/primitives';
 import { LocalTime } from '@/components/ui/local-time';
+import { RatingRange } from '@/components/overview/RatingRange';
 import { cn } from '@/lib/utils';
 
-type SortKey = 'games' | 'winRate' | 'lastPlayed' | 'score' | 'goals' | 'assists' | 'saves' | 'mvps' | 'name';
+type SortKey = 'games' | 'rating' | 'winRate' | 'lastPlayed' | 'score' | 'goals' | 'assists' | 'saves' | 'mvps' | 'name';
 
 const SORTS: { key: SortKey; label: string; value: (p: PlayerCard) => number | string }[] = [
     { key: 'games', label: 'Games', value: (p) => p.games },
     { key: 'winRate', label: 'Win %', value: (p) => p.wins / p.games },
+    { key: 'rating', label: 'Rating', value: (p) => p.rating.avg ?? -1 },
     { key: 'lastPlayed', label: 'Last played', value: (p) => p.lastPlayed },
     { key: 'score', label: 'Score / game', value: (p) => p.score / p.games },
     { key: 'goals', label: 'Goals / game', value: (p) => p.goals / p.games },
@@ -138,7 +140,10 @@ export function PlayersBrowser({ players }: { players: PlayerCard[] }): React.Re
                                             Last played <LocalTime date={p.lastPlayed} format="relative" />
                                         </div>
                                     </div>
-                                    <StreakChip streak={p.streak} />
+                                    <div className="flex shrink-0 flex-col items-end gap-1">
+                                        <RatingRange rating={p.rating} playerId={p.id} name={p.name} />
+                                        <StreakChip streak={p.streak} />
+                                    </div>
                                 </div>
                                 <div className="flex flex-col gap-1.5">
                                     <div className="flex items-baseline gap-2">
@@ -188,6 +193,7 @@ export function PlayersBrowser({ players }: { players: PlayerCard[] }): React.Re
                                     <th className="px-2 text-right font-medium">GP</th>
                                     <th className="px-2 text-right font-medium">W–L</th>
                                     <th className="px-2 text-right font-medium">Win %</th>
+                                    <th className="px-2 text-right font-medium">Rating</th>
                                     <th className="px-2 text-left font-medium">Form</th>
                                     <th className="px-2 text-right font-medium">Streak</th>
                                     <th className="px-2 text-right font-medium">MVP</th>
@@ -214,6 +220,9 @@ export function PlayersBrowser({ players }: { players: PlayerCard[] }): React.Re
                                                 {p.wins}–{p.losses}
                                             </td>
                                             <td className={cn('num px-2 text-right font-medium', rate >= 50 ? 'text-[#34d399]' : 'text-loss')}>{rate.toFixed(0)}%</td>
+                                            <td className="px-2 text-right">
+                                                <RatingRange rating={p.rating} playerId={p.id} name={p.name} />
+                                            </td>
                                             <td className="px-2">
                                                 <Form form={p.form} />
                                             </td>

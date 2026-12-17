@@ -8,6 +8,7 @@ import { TopBar } from '@/components/shell/TopBar';
 import { UploadProvider } from '@/components/upload/UploadProvider';
 import { GlobalDropZone } from '@/components/upload/GlobalDropZone';
 import { UploadTray } from '@/components/upload/UploadTray';
+import { WatchPrefetch } from '@/components/viewer/WatchPrefetch';
 
 const geist = Geist({ variable: '--font-geist', subsets: ['latin'] });
 const geistMono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin'] });
@@ -31,6 +32,7 @@ export default function RootLayout({
                 <UploadProvider>
                     <div className="backdrop" aria-hidden />
                     <NavTracker />
+                    <WatchPrefetch />
                     <TopBar />
                     <main className="mx-auto w-full max-w-[96rem] px-4 pt-6 pb-28 sm:px-6 lg:px-10">{children}</main>
                     {/* Own wrapper: with no siblings, Next's scroll-on-navigate skips the fixed

@@ -7,6 +7,11 @@ import type { Prisma } from '@prisma/client';
 
 export type StatColumn = keyof Prisma.GamePlayerSelect & string;
 
+/** Expected goals, short (tooltips) and in full (behind "More"). */
+export const XG_INFO = 'Expected goals: how many goals their shots were worth on average, from where and how they were taken. Only computed for 2v2 games.';
+export const XG_MORE =
+    'Every shot gets a chance of going in, from where it was taken, how fast the ball was going and how close the defenders were. Adding those up gives xG. Scoring more than your xG means clinical finishing (or luck); less means wasted chances (or great keeping).';
+
 export type StatKind =
     /** A count per game (goals, demos…): ranked per game, totals shown. */
     | 'count'

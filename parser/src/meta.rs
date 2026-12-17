@@ -134,7 +134,7 @@ fn field_of(name: &str) -> Option<F> {
 }
 
 /// The game's own per-player counters (newer replays only, ~late 2026 builds).
-fn counter_key(attr: &str) -> Option<String> {
+pub fn counter_key(attr: &str) -> Option<String> {
     let rest = attr.strip_prefix("TAGame.PRI_TA:")?;
     let base = match rest {
         "BallTouches" | "CarTouches" | "BoostPickups" | "Dodges" | "SelfDemolitions" => rest,

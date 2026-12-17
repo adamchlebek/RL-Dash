@@ -9,8 +9,8 @@ import { Avatar } from '@/components/ui/primitives';
 import { SectionNav } from '@/components/ui/SectionNav';
 import { SeriesCareerTable } from '@/components/sessions/SeriesCareerTable';
 import { nightLabel, playerMap, SeriesLine, SeriesRecords, SERIES_RECORD_INFO } from '@/components/sessions/parts';
-import { RATING_INFO } from '@/lib/rating';
-import { RatingPill } from '@/components/overview/RatingPill';
+import { RATING_INFO, RATING_MORE } from '@/lib/rating';
+import { RatingPopover } from '@/components/game/RatingPopover';
 import { plural } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
@@ -46,7 +46,7 @@ function NightCard({ s, tz, q }: { s: Session; tz: string; q: string }): React.R
                             <Avatar name={star.name} src={star.img} size={22} className="!rounded-full" />
                             <Star className="text-gold h-3 w-3 shrink-0 fill-current" />
                             <span className="group-hover:text-signal max-w-[8rem] truncate text-[13px] font-medium">{star.name}</span>
-                            <RatingPill value={s.star.rating} size="sm" />
+                            <RatingPopover value={s.star.rating} size="sm" name={star.name} gameId={s.star.gameId} playerId={s.star.playerId} />
                         </Link>
                     )}
                     <Link href={href} className="text-fg-3 hover:text-fg ml-auto flex shrink-0 items-center gap-1 text-[13px] font-medium transition-colors">
@@ -127,7 +127,7 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
                                 <span className="text-fg-3 flex items-center gap-1 text-[12px]">
                                     <Star className="text-gold h-3 w-3 fill-current" />
                                     Night star: best single-game rating
-                                    <InfoTip text={RATING_INFO} />
+                                    <InfoTip text={RATING_INFO} more={RATING_MORE} />
                                 </span>
                             }
                         />

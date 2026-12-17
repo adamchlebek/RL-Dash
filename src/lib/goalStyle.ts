@@ -52,7 +52,7 @@ export const GOAL_STYLES = {
     aerial: { label: 'Aerial', info: 'Struck with the ball well off the ground (350+ uu).' },
     submarine: {
         label: 'Submarine',
-        info: "Subbed: the ball went UNDER the defender. They were up in the air at the net, and the ball stayed low and slid in beneath their car."
+        info: 'Subbed: the ball slid in low, under a defender who was up in the air at the net.'
     },
     bounce: {
         label: 'Bounce shot',

@@ -1,0 +1,271 @@
+/* Collectible player card: chamfered metal frame, tier finish, 3D flip. */
+
+.stage {
+    --w: 280px;
+    --h: 440px;
+    --cut: 22px;
+    --rx: 0deg;
+    --ry: 0deg;
+    --mx: 50%;
+    --my: 30%;
+    --shine: 0;
+    position: relative;
+    width: var(--w);
+    height: var(--h);
+    perspective: 1100px;
+    flex-shrink: 0;
+}
+
+/* Tier finishes: frame metal, accent ink, glow. */
+.prism {
+    --metal: conic-gradient(from 210deg at 50% 50%, #7cf3ff, #8b7cff, #ff7ad9, #ffd36e, #8affc1, #7cf3ff);
+    --ink: linear-gradient(120deg, #9ff6ff 0%, #b7a8ff 35%, #ffa3e3 65%, #ffe08f 100%);
+    --accent: #c9beff;
+    --glow: rgb(139 124 255 / 0.34);
+    --glow-2: rgb(255 122 217 / 0.16);
+}
+.gold {
+    --metal: linear-gradient(140deg, #fff3c4 0%, #e3ac35 22%, #7d560f 48%, #f5cf63 70%, #a2711a 100%);
+    --ink: linear-gradient(180deg, #fff1bd 0%, #ffcf4a 55%, #d79a22 100%);
+    --accent: #ffcf4a;
+    --glow: rgb(255 190 60 / 0.26);
+    --glow-2: rgb(255 140 40 / 0.1);
+}
+.silver {
+    --metal: linear-gradient(140deg, #ffffff 0%, #b6bdc9 24%, #555c69 50%, #e6eaf0 72%, #8a92a1 100%);
+    --ink: linear-gradient(180deg, #ffffff 0%, #d9dee6 55%, #9aa3b2 100%);
+    --accent: #dfe4ec;
+    --glow: rgb(200 214 235 / 0.2);
+    --glow-2: rgb(120 150 200 / 0.08);
+}
+.steel {
+    --metal: linear-gradient(140deg, #b9c7da 0%, #5b6a80 30%, #262f3c 55%, #8b9bb2 78%, #435065 100%);
+    --ink: linear-gradient(180deg, #d5e0ee 0%, #9fb1c8 60%, #6f8299 100%);
+    --accent: #a9bbd2;
+    --glow: rgb(120 150 190 / 0.2);
+    --glow-2: rgb(80 110 150 / 0.08);
+}
+.bronze {
+    --metal: linear-gradient(140deg, #ffd9b5 0%, #c67c43 26%, #5a2f14 52%, #e7a06a 74%, #8c4e25 100%);
+    --ink: linear-gradient(180deg, #ffe0c4 0%, #eba06a 55%, #b8692f 100%);
+    --accent: #e9a26b;
+    --glow: rgb(230 140 80 / 0.22);
+    --glow-2: rgb(160 80 40 / 0.1);
+}
+.iron {
+    --metal: linear-gradient(140deg, #9b8f87 0%, #574a43 30%, #221b18 55%, #7c6d63 78%, #3c322d 100%);
+    --ink: linear-gradient(180deg, #d4c6bc 0%, #ab9789 60%, #7d6a5e 100%);
+    --accent: #b9a497;
+    --glow: rgb(170 120 95 / 0.16);
+    --glow-2: rgb(110 70 55 / 0.08);
+}
+.blank {
+    --metal: linear-gradient(140deg, #52525c 0%, #2c2c33 45%, #45454e 100%);
+    --ink: linear-gradient(180deg, #d4d4da 0%, #9b9ba6 100%);
+    --accent: #9b9ba6;
+    --glow: rgb(139 124 255 / 0.12);
+    --glow-2: transparent;
+}
+
+/* The flip toggle: a real button under the whole card. */
+.toggle {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: 6px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.toggle:focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 6px;
+}
+
+.tilt {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    transform-style: preserve-3d;
+    transform: rotateX(var(--rx)) rotateY(var(--ry));
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+.stage[data-tilting='true'] .tilt {
+    transition: transform 0.08s linear;
+}
+
+.flipper {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+    transition: transform 0.5s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.stage[data-flipped='true'] .flipper {
+    transform: rotateY(180deg);
+}
+
+.face {
+    position: absolute;
+    inset: 0;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    filter: drop-shadow(0 18px 30px rgb(0 0 0 / 0.55)) drop-shadow(0 0 28px var(--glow));
+}
+.back {
+    transform: rotateY(180deg);
+}
+
+/* Chamfered outline: metal frame, then the dark body inset by the frame width. */
+.frame,
+.body {
+    position: absolute;
+    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
+}
+.frame {
+    inset: 0;
+    background: var(--metal);
+}
+.body {
+    inset: 2px;
+    --cut: 21px;
+    overflow: hidden;
+    background:
+        radial-gradient(120% 70% at 85% 0%, var(--glow), transparent 60%),
+        radial-gradient(90% 60% at 0% 100%, var(--glow-2), transparent 70%),
+        linear-gradient(180deg, #16161b 0%, #0e0e12 55%, #0b0b0e 100%);
+}
+/* Fine diagonal engraving, fading out toward the bottom. */
+.body::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.035) 0 1px, transparent 1px 6px);
+    mask-image: linear-gradient(180deg, #000 0%, transparent 62%);
+    pointer-events: none;
+}
+/* Inner hairline that follows the chamfer. */
+.body::after {
+    content: '';
+    position: absolute;
+    inset: 7px;
+    clip-path: polygon(0 0, calc(100% - 17px) 0, 100% 17px, 100% 100%, 17px 100%, 0 calc(100% - 17px));
+    background: transparent;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+    pointer-events: none;
+}
+
+/* Pointer-following shine (desktop hover only). */
+.shine {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: var(--shine);
+    transition: opacity 0.3s ease;
+    background: radial-gradient(60% 45% at var(--mx) var(--my), rgb(255 255 255 / 0.13), transparent 70%);
+    mix-blend-mode: soft-light;
+    z-index: 5;
+}
+.holo {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    opacity: calc(0.1 + var(--shine) * 0.14);
+    background: linear-gradient(115deg, transparent 20%, #7cf3ff 36%, #b7a8ff 46%, #ff7ad9 56%, #ffe08f 66%, transparent 80%);
+    background-size: 250% 250%;
+    background-position: var(--mx) var(--my);
+    mix-blend-mode: color-dodge;
+    transition: opacity 0.3s ease;
+}
+
+.ink {
+    background: var(--ink);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+.accent {
+    color: var(--accent);
+}
+
+.avatar {
+    position: absolute;
+    top: 18px;
+    right: 18px;
+    width: 148px;
+    height: 148px;
+    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+    background: var(--metal);
+    padding: 1.5px;
+}
+.avatarInner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    clip-path: inherit;
+    background: #1b1b21;
+}
+.avatarInner::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, transparent 55%, rgb(11 11 14 / 0.75) 100%);
+}
+
+/* EARLY sash across the top-right corner. */
+.sash {
+    position: absolute;
+    top: 22px;
+    right: -38px;
+    width: 150px;
+    transform: rotate(45deg);
+    z-index: 6;
+    padding: 3px 0;
+    text-align: center;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    color: var(--accent);
+    background: rgb(11 11 14 / 0.82);
+    border-block: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    backdrop-filter: blur(2px);
+}
+
+.rule {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 55%, transparent) 20%, color-mix(in srgb, var(--accent) 55%, transparent) 80%, transparent);
+}
+
+.hint {
+    animation: nudge 2.6s ease-in-out 1.2s 2;
+}
+@keyframes nudge {
+    0%,
+    100% {
+        transform: none;
+    }
+    50% {
+        transform: rotate(-200deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    /* Crossfade instead of the 3D flip. */
+    .tilt,
+    .flipper,
+    .stage[data-flipped='true'] .flipper,
+    .back {
+        transform: none !important;
+    }
+    .face {
+        transition: opacity 0.2s ease;
+    }
+    .back,
+    .stage[data-flipped='true'] .front {
+        opacity: 0;
+    }
+    .stage[data-flipped='true'] .back {
+        opacity: 1;
+    }
+}

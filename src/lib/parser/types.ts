@@ -120,6 +120,24 @@ export interface PlayerMeta {
      * Only in newer replays (seen from build 261031); null otherwise.
      */
     game_stats: Record<string, number> | null;
+    /** v5+: how the player's steer/throttle replicated (keyboard vs analog). Absent on older analyses. */
+    input?: PlayerInput;
+}
+
+/**
+ * v5+: raw `Vehicle_TA:ReplicatedSteer` / `ReplicatedThrottle` byte changes. A keyboard only
+ * ever sends 0 / 128 / 255 ("digital"); a controller sends the whole 0–255 range.
+ * `device`: "keyboard" (≤ 5 distinct steer values, ≥ 98 % digital), "analog", or "unknown"
+ * (< 100 steer changes).
+ */
+export interface PlayerInput {
+    device: 'keyboard' | 'analog' | 'unknown';
+    steer_changes: number;
+    steer_distinct: number;
+    steer_digital_pct: number;
+    throttle_changes: number;
+    throttle_distinct: number;
+    throttle_digital_pct: number;
 }
 
 export interface Analysis {
@@ -156,6 +174,10 @@ export interface Analysis {
     car_events?: CarEvents;
     /** v3+: per-goal shot physics (parser/src/goals.rs). */
     goal_detail?: GoalDetail[] | null;
+    /** v5+: events read straight from the replay's attribute stream (parser/src/stream.rs); decode with ./events `gameEvents`. */
+    game_events?: GameEvents;
+    /** v5+: ball state and predictions around every touch (parser/src/touches.rs); decode with ./events `ballTouches`. */
+    ball_touches?: BallTouches;
 }
 
 /**
@@ -274,4 +296,48 @@ export interface CarEvents {
     }[];
     /** [player index, t, ball_cam (1/0/−1 unknown), behind_view (1/0/−1)]. */
     camera: number[][];
+}
+
+/**
+ * v5+: events straight from the replay's attribute stream (parser/src/stream.rs has the full
+ * column docs). Each list is rows of numbers named by `columns[list]`; player columns are roster
+ * indices (same order as `track.players` / `players_meta`), −1 = unknown. Use ./events
+ * `gameEvents()` for typed objects instead of indexing rows.
+ */
+export interface GameEvents {
+    columns: Record<GameEventList, string[]>;
+    /** Counter names for `counters[].kind` (snake_case, as in `players_meta[].game_stats`). */
+    counter_kinds: string[];
+    counters: number[][];
+    score: number[][];
+    possession: number[][];
+    goals: number[][];
+    bumps: number[][];
+    air_resets: number[][];
+    double_jumps: number[][];
+    kickoffs: number[][];
+    distracted: number[][];
+    demos: number[][];
+    flip_resets: number[][];
+}
+
+export type GameEventList =
+    | 'counters'
+    | 'score'
+    | 'possession'
+    | 'goals'
+    | 'bumps'
+    | 'air_resets'
+    | 'double_jumps'
+    | 'kickoffs'
+    | 'distracted'
+    | 'demos'
+    | 'flip_resets';
+
+/** v5+: one row per attributed touch (parser/src/touches.rs); use ./events `ballTouches()`. */
+export interface BallTouches {
+    columns: string[];
+    /** Names for the `region` column: unknown, nose, roof, side, underside, back, corner. */
+    regions: string[];
+    rows: number[][];
 }

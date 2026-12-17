@@ -4,6 +4,7 @@
  * best silhouette among 2 … ⌊players / 2⌋ (so every archetype can hold two
  * people), and each cluster is named from the traits its centroid leans on.
  */
+import { minGamesFor } from '../minGames';
 import type { Dataset } from './data';
 import { FEATURE, FEATURES } from './features';
 import { evidence, kmeans, mean, sd, silhouette, welch, zscores, type Evidence } from './stats';
@@ -95,8 +96,7 @@ function nameCluster(c: number[], used: Set<string>): { name: string; traits: Tr
 }
 
 export function computeArchetypes(ds: Dataset): ArchetypeResult {
-    const maxGames = Math.max(0, ...[...ds.players.values()].map((p) => p.games));
-    const minGames = Math.min(3, Math.max(1, maxGames));
+    const minGames = minGamesFor([...ds.players.values()].map((p) => p.games));
     const lines = ds.games.flatMap((g) => g.lines);
     const byPlayer = new Map<string, typeof lines>();
     for (const l of lines) (byPlayer.get(l.playerId) ?? byPlayer.set(l.playerId, []).get(l.playerId)!).push(l);

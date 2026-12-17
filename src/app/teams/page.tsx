@@ -4,13 +4,16 @@ import { FileText, HeartHandshake, Link2, ThumbsDown, Trophy, Users, Users2 } fr
 import { getAnalysis } from '@/lib/analysis';
 import { aiConfigured } from '@/lib/analysis/ai/config';
 import { readNotes } from '@/lib/analysis/ai/notes';
-import { CHEM_MIN_GAMES, CHEM_TRIO_MIN_GAMES, CHEMISTRY_INFO, type Lineup } from '@/lib/chemistry';
+import { CHEM_MIN_GAMES, CHEM_TRIO_MIN_GAMES, CHEMISTRY_INFO, CHEMISTRY_MORE, type Lineup } from '@/lib/chemistry';
 import { AiNote } from '@/components/analysis/AiNote';
 import { InfoTip, RecordCard, SectionTitle } from '@/components/overview/Cards';
 import { SectionNav } from '@/components/ui/SectionNav';
 import { Avatar } from '@/components/ui/primitives';
 import { LineupTable } from '@/components/teams/LineupTable';
 import { ChemChip, ChemScore } from '@/components/teams/ChemBar';
+
+/** Pairings need this many games together before they get a written analysis. */
+const WRITEUP_MIN_GAMES = 3;
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Teams' };
@@ -82,7 +85,7 @@ export default async function TeamsPage(): Promise<React.ReactElement> {
     const rated = chem.duos.filter((d) => d.score != null);
     const chains = chem.duos.reduce((s, d) => s + d.counts.chains, 0);
     const pinches = chem.duos.reduce((s, d) => s + d.counts.pinches, 0);
-    const writeups = [...chem.duos, ...chem.trios].filter((l) => l.games >= 3).sort((x, y) => (y.score ?? -1) - (x.score ?? -1) || y.games - x.games);
+    const writeups = [...chem.duos, ...chem.trios].filter((l) => l.games >= WRITEUP_MIN_GAMES).sort((x, y) => (y.score ?? -1) - (x.score ?? -1) || y.games - x.games);
 
     const nav = [
         { id: 'claude', label: 'Claude' },
@@ -134,13 +137,13 @@ export default async function TeamsPage(): Promise<React.ReactElement> {
                             tone="violet"
                             title="Claude's take"
                             sub="The group's teamwork in three sentences"
-                            info="Claude is given the chemistry numbers on this page as JSON and told not to invent any. Cached, and only rewritten when new games come in. The tables below are the source of truth."
+                            info="Written by Claude from the chemistry numbers on this page, told not to invent any. The tables below are the source of truth."
                         />
                         <div className="panel p-5">{note ? <AiNote initial={note} enabled={ai} /> : <p className="text-fg-4 text-[13px]">Nothing to write about yet.</p>}</div>
                     </section>
 
                     <section id="lineups" className="scroll-mt-28">
-                        <SectionTitle icon={<Trophy />} tone="yellow" title="Lineups" sub="Best and worst teams by chemistry" info={CHEMISTRY_INFO} />
+                        <SectionTitle icon={<Trophy />} tone="yellow" title="Lineups" sub="Best and worst teams by chemistry" info={CHEMISTRY_INFO} more={CHEMISTRY_MORE} />
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             <LineupCard label="Best 2s team" info={`Highest chemistry of any 2v2 duo with ${CHEM_MIN_GAMES}+ games together.`} l={best2} tone="green" icon={<Trophy />} />
                             <LineupCard label="Worst 2s team" info={`Lowest chemistry of any 2v2 duo with ${CHEM_MIN_GAMES}+ games together.`} l={worst2} tone="red" icon={<ThumbsDown />} />
@@ -150,13 +153,13 @@ export default async function TeamsPage(): Promise<React.ReactElement> {
                     </section>
 
                     <section id="duos" className="scroll-mt-28">
-                        <SectionTitle icon={<HeartHandshake />} tone="green" title="Duo chemistry" sub="Every 2v2 pairing · tap a row for the breakdown and clips" info={CHEMISTRY_INFO} />
+                        <SectionTitle icon={<HeartHandshake />} tone="green" title="Duo chemistry" sub="Every 2v2 pairing · Team play and Chemistry · tap a row for pillars, roles and clips" info={CHEMISTRY_INFO} more={CHEMISTRY_MORE} />
                         <LineupTable rows={duos2} min={CHEM_MIN_GAMES} empty="No 2v2 duos yet." />
                     </section>
 
                     {pairs3.length > 0 && (
                         <section id="pairs-3s" className="scroll-mt-28">
-                            <SectionTitle icon={<Link2 />} tone="cyan" title="Pairs inside 3s teams" sub="The same chemistry, for two teammates in 3v3 games" info={CHEMISTRY_INFO} />
+                            <SectionTitle icon={<Link2 />} tone="cyan" title="Pairs inside 3s teams" sub="The same chemistry, for two teammates in 3v3 games" info={CHEMISTRY_INFO} more={CHEMISTRY_MORE} />
                             <LineupTable rows={pairs3} min={CHEM_MIN_GAMES} empty="No 3v3 games yet." />
                         </section>
                     )}
@@ -168,7 +171,7 @@ export default async function TeamsPage(): Promise<React.ReactElement> {
                                 tone="blue"
                                 title="Trio chemistry"
                                 sub={`Exact 3v3 lineups · rated from ${CHEM_TRIO_MIN_GAMES} games`}
-                                info={`A trio's chemistry is half its three pairs' play together, a quarter the third-man check (how often the last player is 2,000+ uu goal-side of the ball, compared with other trios), and a quarter its results vs what the three players' levels predict. Pulled toward 50 until they've played plenty together.`}
+                                info="Trios are scored on the same seven pillars as duos (3v3 weights), plus a share from their three pairs' chemistry. Pulled toward 50 until they've played plenty together."
                             />
                             <LineupTable rows={trios} min={CHEM_TRIO_MIN_GAMES} empty="No 3v3 lineups yet." />
                         </section>
@@ -179,7 +182,7 @@ export default async function TeamsPage(): Promise<React.ReactElement> {
                             icon={<Users />}
                             tone="orange"
                             title="Team analysis"
-                            sub="Every pairing with 3+ games, in plain words"
+                            sub={`Every pairing with ${WRITEUP_MIN_GAMES}+ games, in plain words`}
                             info="Written from the chemistry components: what this pairing does better or worse than the group's average pairing, with the numbers behind it."
                         />
                         {writeups.length ? (

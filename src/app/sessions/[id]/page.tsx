@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { minGamesFor } from '@/lib/minGames';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import {
@@ -26,8 +27,9 @@ import {
 } from 'lucide-react';
 import { getSession, getSessionDetail, getSessions, type LiteGame, type NightGoal, type NightLine, type Series, type Session, type SessionPlayer } from '@/lib/insights';
 import { safeTimeZone } from '@/lib/leaderQueries';
-import { RATING_INFO } from '@/lib/rating';
+import { RATING_INFO, RATING_MORE } from '@/lib/rating';
 import { RatingPill } from '@/components/overview/RatingPill';
+import { RatingPopover } from '@/components/game/RatingPopover';
 import { plural } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { TimeZoneSync } from '@/components/leaders/TimeZoneSync';
@@ -203,8 +205,7 @@ interface AwardDef {
 
 /** Night awards from the per-game lines of this night. */
 function buildAwards(s: Session, lines: NightLine[], goals: NightGoal[]): AwardDef[] {
-    const maxGames = Math.max(1, ...s.players.map((p) => p.games));
-    const minGames = Math.min(3, maxGames);
+    const minGames = minGamesFor(s.players.map((p) => p.games));
     const byPlayer = new Map<string, NightLine[]>();
     for (const l of lines) byPlayer.set(l.playerId, [...(byPlayer.get(l.playerId) ?? []), l]);
     const who = (p: SessionPlayer) => ({ id: p.playerId, name: p.name, img: p.img });
@@ -244,7 +245,7 @@ function buildAwards(s: Session, lines: NightLine[], goals: NightGoal[]): AwardD
             label: 'Best average rating',
             icon: <Trophy />,
             tone: 'yellow',
-            info: `Average match rating out of 10 over tonight's games (at least ${minGames}). ${RATING_INFO}`,
+            info: `Average match rating over tonight's games (at least ${minGames}). ${RATING_INFO}`,
             rows: s.players
                 .filter((p) => p.games >= minGames && p.rating != null)
                 .sort((a, b) => b.rating! - a.rating!)
@@ -382,7 +383,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pa
                         <div className="flex flex-col gap-2">
                             <div className="text-fg-3 flex items-center gap-1 text-[13px] font-medium">
                                 Night star
-                                <InfoTip text={`The best single-game rating of the night. ${RATING_INFO}`} />
+                                <InfoTip text={`The best single-game rating of the night. ${RATING_INFO}`} more={RATING_MORE} />
                             </div>
                             <Link
                                 href={`/games/${s.star.gameId}`}
@@ -396,7 +397,9 @@ export default async function SessionPage({ params, searchParams }: { params: Pa
                                         Game {gameNo.get(s.star.gameId)}
                                     </span>
                                 </span>
-                                <RatingPill value={s.star.rating} size="lg" className="ml-auto" />
+                                <span className="ml-auto">
+                                    <RatingPopover value={s.star.rating} size="lg" name={star.name} gameId={s.star.gameId} playerId={s.star.playerId} />
+                                </span>
                             </Link>
                         </div>
                     )}
@@ -413,7 +416,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pa
             />
 
             <section id="series" className="scroll-mt-28">
-                <SectionTitle icon={<Swords />} tone="violet" title="Series" sub="In the order they were played" info="A series is a run of back-to-back games with the same two lineups. A sweep is winning every game of a 2+ game series. A comeback is a game the winners won after being 2+ goals down." />
+                <SectionTitle icon={<Swords />} tone="violet" title="Series" sub="In the order they were played" info="A series is back-to-back games with the same two lineups. A sweep wins every game of a 2+ game series; a comeback is a win from 2+ goals down." />
                 <div className="grid items-start gap-4 lg:grid-cols-2">
                     {s.series.map((sr) => (
                         <SeriesBlock key={sr.index} sr={sr} players={players} detail={detail} gameNo={gameNo} tz={tz} />
@@ -432,7 +435,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pa
             </section>
 
             <section id="awards" className="scroll-mt-28">
-                <SectionTitle icon={<Award />} tone="yellow" title="Night awards" sub={`Per game, for players with ${s.players.some((p) => p.games < Math.min(3, Math.max(...s.players.map((x) => x.games)))) ? `at least ${Math.min(3, Math.max(...s.players.map((x) => x.games)))} games tonight` : 'everyone tonight'}`} />
+                <SectionTitle icon={<Award />} tone="yellow" title="Night awards" sub={`Per game, for players with ${s.players.some((p) => p.games < minGamesFor(s.players.map((x) => x.games))) ? `at least ${minGamesFor(s.players.map((x) => x.games))} games tonight` : 'everyone tonight'}`} />
                 {awards.length === 0 ? (
                     <div className="panel text-fg-3 px-6 py-10 text-center text-[13px]">Not enough data for awards tonight.</div>
                 ) : (

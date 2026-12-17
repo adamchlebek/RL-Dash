@@ -31,8 +31,14 @@ export interface DuoChem {
     mode: number;
     games: number;
     wins: number;
-    /** Chemistry 0–100 (50 = an ordinary pairing here); null under the minimum games. */
+    /** Chemistry 0–100 (50 = an ordinary pairing here; what's about this pairing); null under the minimum games. */
     score: number | null;
+    /** Team play 0–100 (raw level of the seven pillars), and the ± of both. */
+    teamPlay: number | null;
+    pm: number | null;
+    teamPlayPm: number | null;
+    /** Team-play pillars (shrunk z, 0 = the group's average pairing). */
+    pillars: { key: string; label: string; z: number }[];
     early: boolean;
     /** Goals a game above (+) / below what their individual levels predict. */
     vsExpected: number | null;
@@ -57,6 +63,10 @@ export function chemistryDuos(chem: ChemistryResult): DuoChem[] {
         games: d.games,
         wins: d.wins,
         score: d.score,
+        teamPlay: d.teamPlay,
+        pm: d.scorePm,
+        teamPlayPm: d.teamPlayPm,
+        pillars: d.pillars.map((p) => ({ key: p.key, label: p.label, z: Math.round(p.z * 100) / 100 })),
         early: d.early,
         vsExpected: d.vsExpected,
         strength: d.strength?.text ?? null,

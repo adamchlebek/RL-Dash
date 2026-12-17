@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { withSharedWho } from '@/lib/intern';
 import { Play } from 'lucide-react';
 import { RankBadge } from './RankBadge';
 import { rankTone } from './rankTone';
@@ -18,6 +19,7 @@ export function Card({
     icon,
     tone,
     info,
+    more,
     aside,
     children,
     className
@@ -26,6 +28,8 @@ export function Card({
     icon: React.ReactNode;
     tone: Tone;
     info?: string;
+    /** Longer detail behind "More" in the info tip. */
+    more?: React.ReactNode;
     aside?: React.ReactNode;
     children: React.ReactNode;
     className?: string;
@@ -35,7 +39,7 @@ export function Card({
             <div className="flex items-center gap-2.5">
                 <IconChip icon={icon} tone={tone} />
                 <span className="text-[14px] font-medium text-fg">{title}</span>
-                {info && <InfoTip text={info} />}
+                {info && <InfoTip text={info} more={more} />}
                 {aside && <div className="ml-auto text-[12px] text-fg-3">{aside}</div>}
             </div>
             {children}
@@ -120,7 +124,7 @@ export function CompareGrid({ stats }: { stats: CompareStat[] }): React.ReactEle
                             {COMPARE_INFO[s.key] && <InfoTip text={COMPARE_INFO[s.key]} />}
                             <RankBadge
                                 label={s.label}
-                                board={s.board}
+                                board={withSharedWho(s.board)}
                                 info={COMPARE_INFO[s.key]}
                                 asc={s.lowerBetter}
                                 className={cn('num ml-auto shrink-0 text-[11px] font-medium', rankTone(s.rank, s.of))}

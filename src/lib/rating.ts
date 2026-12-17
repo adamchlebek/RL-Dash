@@ -27,6 +27,7 @@
  * (counted stats with fixed weights), with its own calibration.
  */
 import { LEGACY_KINDS, RATING_WEIGHTS as W, type LegacyKind, type MomentKind } from './rating/plays';
+import { TEAMPLAY } from './rating/teamplay';
 
 /** Target average rating and spread the calibration aims for. */
 export const RATING_TARGET_MEAN = 7.0;
@@ -62,50 +63,100 @@ export const RATING_TARGET_SD = 1.0;
  *     boost-grab is no longer blamed for a kickoff goal; the Boost line's
  *     charges are capped per game; shadows and recoveries need real
  *     orientation (v4+ tracks).
+ *  7: parser v5 (ball prediction per touch, the game's own event feed, time to
+ *     ball): true saves (on target without the touch) + PSxG; the finish of
+ *     goals and shots by PSxG, off-frame shots lose the on-target bonus; clear
+ *     quality (where it lands, who's first) replaces wide/central clears;
+ *     last-back softness from the real crossing point and the defender's
+ *     reach; deflections into danger count as errors; near misses halve a big
+ *     chance missed; build-up credit; controlled first touches; first to the
+ *     ball (charges only); 50/50 winners by who collected it, halved when the
+ *     time-to-ball favourite lost; bumps that mattered; demos × victim boost;
+ *     double commits blamed on the later arrival (within 0.3 s, else not a
+ *     double commit); support spacing by time to the loose ball; landing
+ *     signal for recoveries; wasted aerials; kickoff support race and reaction
+ *     time; away-from-controls spells suspend positional charges.
  */
-export const RATING_MODEL_VERSION = 6;
+export const RATING_MODEL_VERSION = 7;
 
 /**
- * Rankings by average rating shrink small samples toward an ordinary game:
- * (sum of ratings + K × 7.0) / (games + K), as if everyone also played K
- * ordinary games. Game-to-game swings are large next to the real differences
- * between players here (one game tells you little), so a 9.0 in a player's
- * only game ranks as 7.3, while 20 games averaging 7.6 still rank as 7.5.
- * K = 5 is deliberately mild: the variance split on our games would justify
- * more, but that estimate is itself noisy with so few players.
+ * A player's average rating, the one number shown everywhere (overview
+ * ranking, leaderboard, career leaders, player page, players list, stat page,
+ * analysis, Claude): the plain average over their games, with one standard
+ * error (sdWithin / √games, sdWithin = how much one player's ratings swing
+ * game to game, pooled over the group) and "early" up to RATING_EARLY_GAMES
+ * games. No shrinkage here: fair small-sample ranking is Power's job
+ * (power.ts), which pulls its own copy toward the group average.
  */
-export const RATING_PRIOR_GAMES = 5;
+export const RATING_EARLY_GAMES = 5;
 
-/** Average rating adjusted for sample size (see RATING_PRIOR_GAMES); used for ranking. */
-export const shrunkRating = (sum: number, games: number, prior = RATING_TARGET_MEAN, k = RATING_PRIOR_GAMES): number =>
-    games + k > 0 ? (sum + k * prior) / (games + k) : prior;
+export interface PlayerRating {
+    /** Plain average (null with no rated games). */
+    avg: number | null;
+    games: number;
+    /** One standard error and the 95% range (avg ± 1.96 SE). */
+    se: number;
+    low: number;
+    high: number;
+    early: boolean;
+}
 
-/**
- * Uncertainty of a player's adjusted average: one standard error,
- * sdWithin / √(games + K), where sdWithin is how much one player's ratings
- * vary game to game (pooled over the group) and K = RATING_PRIOR_GAMES (the
- * shrinkage's pseudo-games). With a few games it's about ±0.4; it halves only
- * with four times the games.
- */
-export const ratingStdError = (games: number, sdWithin = RATING_TARGET_SD, k = RATING_PRIOR_GAMES): number => sdWithin / Math.sqrt(Math.max(0, games) + k);
+/** Running sums for one player's ratings (what playerRating and pooledSdFromSums read). */
+export interface RatingSums {
+    sum: number;
+    /** Sum of squares, for the pooled game-to-game SD. */
+    sq: number;
+    games: number;
+}
 
-/** Pooled within-player SD of game ratings (each player's ratings around their own mean). */
-export function pooledWithinSd(byPlayer: number[][], fallback = RATING_TARGET_SD): number {
+export const emptyRatingSums = (): RatingSums => ({ sum: 0, sq: 0, games: 0 });
+export const addRating = (s: RatingSums, r: number): void => {
+    s.sum += r;
+    s.sq += r * r;
+    s.games++;
+};
+
+/** The one place a player's displayed average rating is worked out. */
+export function playerRating(s: RatingSums, sdWithin: number): PlayerRating {
+    if (!s.games) return { avg: null, games: 0, se: 0, low: 0, high: 0, early: false };
+    const avg = s.sum / s.games;
+    const se = sdWithin / Math.sqrt(s.games);
+    return { avg, games: s.games, se, low: avg - 1.96 * se, high: avg + 1.96 * se, early: s.games <= RATING_EARLY_GAMES };
+}
+
+/** Pooled within-player SD of game ratings (each player's ratings around their own mean), from running sums. */
+export function pooledSdFromSums(players: Iterable<RatingSums>, fallback = RATING_TARGET_SD): number {
     let ss = 0;
     let df = 0;
-    for (const r of byPlayer) {
-        if (r.length < 2) continue;
-        const m = r.reduce((a, b) => a + b, 0) / r.length;
-        ss += r.reduce((a, b) => a + (b - m) ** 2, 0);
-        df += r.length - 1;
+    for (const p of players) {
+        if (p.games < 2) continue;
+        ss += Math.max(0, p.sq - (p.sum * p.sum) / p.games);
+        df += p.games - 1;
     }
     return df >= 5 ? Math.sqrt(ss / df) : fallback;
 }
 
-export const RATING_UNCERTAINTY_INFO =
-    'The ± is one standard error: how far this average could plausibly be from the player’s true level, given how much a single game’s rating swings. With a handful of games most gaps between players are within each other’s ± and are mostly noise; it narrows as more games are added (four times the games halves it).';
+/** Every player's average rating from rated lines, with the group's pooled SD (one call, one consistent number). */
+export function playerRatings(lines: Iterable<{ playerId: string; rating: number | null | undefined }>): Map<string, PlayerRating> {
+    const sums = new Map<string, RatingSums>();
+    for (const l of lines) {
+        if (l.rating == null || !Number.isFinite(l.rating)) continue;
+        const s = sums.get(l.playerId) ?? emptyRatingSums();
+        addRating(s, l.rating);
+        sums.set(l.playerId, s);
+    }
+    const sd = pooledSdFromSums(sums.values());
+    return new Map([...sums].map(([id, s]) => [id, playerRating(s, sd)]));
+}
 
-export const RATING_SHRINK_INFO = `Ranked on an adjusted average: every player is counted as if they'd also played ${RATING_PRIOR_GAMES} ordinary (${RATING_TARGET_MEAN.toFixed(1)}) games, so a couple of big games can't top the table on their own. The more games someone plays, the closer it gets to their plain average, which is shown underneath.`;
+/** "7.3 ± 0.2" (plus " · early"), the way an average rating reads in text. */
+export const ratingText = (r: PlayerRating, withEarly = true): string =>
+    r.avg == null ? '–' : `${r.avg.toFixed(1)} ± ${r.se.toFixed(1)}${withEarly && r.early ? ' · early' : ''}`;
+
+export const RATING_UNCERTAINTY_INFO =
+    'The ± is how far this average could be from their true level. It shrinks as games are added; if two players’ ranges overlap, the gap is probably noise.';
+
+export const RATING_AVG_INFO = `The plain average of every game’s match rating out of 10 (about ${RATING_TARGET_MEAN.toFixed(1)} is an ordinary game). The ± is how sure we are; tagged early up to ${RATING_EARLY_GAMES} games.`;
 
 export interface RatingCalibration {
     /** Where every game starts. */
@@ -164,6 +215,10 @@ export interface RatingInput {
     ratingParts?: unknown;
 }
 
+/** The groups the explainer lists rating lines under, in order. */
+export const RATING_CATEGORIES = ['Attacking', 'Defending', 'Possession', 'Duels', 'Positioning', 'Movement & recovery', 'Kickoffs', 'Discipline', 'Result'] as const;
+export type RatingCategory = (typeof RATING_CATEGORIES)[number];
+
 /** A rating category: one line in every breakdown. */
 export interface RatingEvent {
     key: MomentKind;
@@ -172,9 +227,16 @@ export interface RatingEvent {
     one: string;
     /** +1 for things that add, −1 for things that take away, 0 if either. */
     sign: 1 | -1 | 0;
+    /** Explainer group. */
+    category: RatingCategory;
+    /** New and still being checked against results: true for the whole line, or which part of it. */
+    experimental?: true | string;
     /** How the points are worked out, in raw goal-equivalents (×calibration scale on screen). */
     rule: (scale: number) => string;
+    /** Short plain-language explanation (the tooltip). */
     info: string;
+    /** The full detail, behind "More" in the tooltip. */
+    more?: string;
     color: string;
 }
 
@@ -192,8 +254,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Goals',
         one: 'goal',
         sign: 1,
+        category: 'Attacking',
         rule: (s) => `${pts(W.goalBase, s)} + up to ${pts(W.goalChance, s)} for the chance + up to ${pts(W.goalFinish, s)} for the finish`,
-        info: 'Every goal earns a fixed amount for scoring it, plus credit for the chance you got (how likely a goal was before you hit it, like football xG) and for the finish (how much your strike itself raised that chance: placement, power, beating the defender). What’s left over (a keeper misjudging it, a lucky bounce) earns nothing extra, so lucky goals and great goals differ by less than a goal and a miss.',
+        info: 'Every goal earns a fixed amount, plus credit for how good the chance was and how good the finish was. Lucky bounces earn nothing extra.',
+        more: 'Every goal earns a fixed amount for scoring it, plus credit for the chance you got (how likely a goal was before you hit it, like football xG) and for the finish: how much your strike itself raised it. The finish is judged on post-shot xG (PSxG): where the ball was headed in the frame, how fast, and how far the nearest defender was from being able to reach it before it crossed the line. What’s left over (a keeper misjudging it, a lucky bounce) earns nothing extra, so lucky goals and great goals differ by less than a goal and a miss.',
         color: '#ff7a2e'
     },
     {
@@ -201,6 +265,7 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Decisive goals',
         one: 'game winner / equalizer',
         sign: 1,
+        category: 'Attacking',
         rule: (s) => `${pts(W.gameWinner, s)} winner · ${pts(W.equalizer, s)} equalizer`,
         info: 'Bonus for the goal that put your team ahead for good, and for goals that tied the game.',
         color: '#ffcf4a'
@@ -210,6 +275,7 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Assists',
         one: 'assist',
         sign: 1,
+        category: 'Attacking',
         rule: (s) => `${pts(W.assist, s)} each, plus the pass’s own value`,
         info: 'The pass that set up a goal. The pass itself is also valued like any other touch.',
         color: '#34d399'
@@ -219,8 +285,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Chances',
         one: 'shot that didn’t score',
         sign: 1,
-        rule: (s) => `${pts(W.shotBase, s)} + the chance and the finish, up to ${pts(W.shotCap, s)}`,
-        info: 'Shots that were saved or missed, credited like a goal’s chance and finish (how good the chance was, and how much the strike raised it) but without the bonus for scoring, and capped so one near miss can’t count like a goal.',
+        category: 'Attacking',
+        rule: (s) => `${pts(W.shotBase, s)} if on target + the chance and the finish, up to ${pts(W.shotCap, s)}`,
+        info: 'Saved or missed shots earn credit for the chance and the strike, capped below a goal. Shots heading wide get the chance only.',
+        more: 'Shots that were saved or missed, credited like a goal’s chance and finish (how good the chance was, and how much the strike raised it, by post-shot xG) but without the bonus for scoring, and capped so one near miss can’t count like a goal. A strike the ball prediction says was going wide of the frame earns the chance only: no on-target bonus and no finish.',
         color: '#fb7185'
     },
     {
@@ -228,8 +296,11 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Set up chances',
         one: 'chance set up for a teammate',
         sign: 1,
-        rule: (s) => `${pts(W.setup, s)} × the chance’s xG, at most ${pts(W.setupCap, s)} a game`,
-        info: 'The touch that set up a teammate’s shot or goal (the last touch before it, within 3 seconds) shares in how good the chance was, whether or not it went in. Making chances is a repeatable skill; whether they go in is mostly the finisher and luck, so the creator gets credit for the chance itself, on top of any assist.',
+        category: 'Attacking',
+        experimental: 'build-up credit',
+        rule: (s) => `${pts(W.setup, s)} × the chance’s xG · build-up ${W.buildup}× that · at most ${pts(W.setupCap, s)} a game`,
+        info: 'Credit for the touch that set up a teammate’s shot or goal, scored or not: making chances is a repeatable skill. The touch before it gets some too.',
+        more: `The touch that set up a teammate’s shot or goal (the last touch before it, within 3 seconds) shares in how good the chance was, whether or not it went in. Making chances is a repeatable skill; whether they go in is mostly the finisher and luck, so the creator gets credit for the chance itself, on top of any assist. Build-up: the touch before that, in the same possession (the ball never went to the opponents in between, per the game’s own possession feed), gets ${W.buildup}× as much, so the move that started it is seen too.`,
         color: '#34d399'
     },
     {
@@ -237,35 +308,53 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Read the play',
         one: 'pre-jump',
         sign: 1,
+        category: 'Attacking',
         rule: (s) => `${pts(W.read, s)} each, at most ${pts(W.readCap, s)} a game`,
-        info: 'Leaving the ground before the ball arrived because you read the pass, shot or clear coming (a pre-jump), then meeting it within a second with a shot, a pass, or a touch that clearly raised your team’s chances. Only counted when the touch came off; just jumping early earns nothing.',
+        info: 'Jumping early because you read the pass, shot or clear coming, then doing something useful with the touch. Jumping early and missing earns nothing.',
+        more: 'Leaving the ground before the ball arrived because you read the pass, shot or clear coming (a pre-jump), then meeting it within a second with a shot, a pass, or a touch that clearly raised your team’s chances. Only counted when the touch came off; just jumping early earns nothing.',
         color: '#a99dff'
-    },
-    {
-        key: 'save',
-        label: 'Saves',
-        one: 'save',
-        sign: 1,
-        rule: (s) => `${pts(W.saveBase, s)} + the danger it stopped`,
-        info: 'Shots on your goal you stopped, worth more the likelier the shot was to go in.',
-        color: '#22d3ee'
     },
     {
         key: 'created',
         label: 'Created danger',
         one: 'dangerous touch',
         sign: 1,
+        category: 'Attacking',
         rule: () => 'the rise in your team’s scoring chance',
-        info: `Touches that made a goal for your team more likely: passes into space, dribbles past a man, centres, pressure on their goal. Each touch is valued by how much it changed the chance of your team scoring (minus theirs) over the next second, using a threat model trained on thousands of ranked games. Touches that moved it by less than ${Math.round(W.touchDeadband * 100)}% are ignored as noise.`,
+        info: 'Touches that made your team more likely to score: passes into space, dribbles, centres, pressure. Valued by how much each raised your chances.',
+        more: `Touches that made a goal for your team more likely: passes into space, dribbles past a man, centres, pressure on their goal. Each touch is valued by how much it changed the chance of your team scoring (minus theirs) over the next second, using a threat model trained on thousands of ranked games. Touches that moved it by less than ${Math.round(W.touchDeadband * 100)}% are ignored as noise.`,
         color: '#ffcf4a'
+    },
+    {
+        key: 'save',
+        label: 'Saves',
+        one: 'save',
+        sign: 1,
+        category: 'Defending',
+        rule: (s) => `${pts(W.saveBase, s)} + ${pts(W.savePsxg, s)} × the shot’s PSxG (at most ${pts(W.saveCap, s)}) + the danger it stopped`,
+        info: 'Only true saves: the ball was going in without you. Harder shots to stop earn more. Blocking a ball going wide counts like any touch.',
+        more: 'Only true saves count here: the ball was going in without your touch (the parser’s ball prediction crosses your goal frame within 4 seconds, with no teammate in its path). On top of the danger the touch stopped, a save earns more the harder the shot was to stop: its post-shot xG, from where it was headed, how fast, and how far your team was from reaching it in time. Blocking a ball that was going wide is valued like any other touch.',
+        color: '#22d3ee'
     },
     {
         key: 'cleared',
         label: 'Cleared danger',
         one: 'defensive touch',
         sign: 1,
+        category: 'Defending',
         rule: () => 'the drop in their scoring chance',
         info: 'Touches that took the danger away: clears, blocks, challenges that killed an attack. Valued by how much they cut the opponents’ chance of scoring.',
+        color: '#22d3ee'
+    },
+    {
+        key: 'clear',
+        label: 'Clear quality',
+        one: 'clear',
+        sign: 0,
+        category: 'Defending',
+        rule: (s) => `${pts(W.clearGood, s)} safe · ${pts(W.clearBad, s)} through the middle · ${pts(W.clearMouth, s)} across your goal mouth · half after a wall bounce · ${pts(W.clearCap, s)} either way a game`,
+        info: 'Where your clears went: long or wide to safety is good, down the middle to them is bad, across your own goal is worst.',
+        more: `Where your clears went, not just that the ball left your end. For a hit out of your own third with the opponents threatening, the parser predicts where it comes down and works out how fast every car could get there. Long (past halfway) or out wide with your team there first, or none of them within ${W.clearFree} seconds of it, is a good clear; down the middle of your half with them there first just hands it back; across the front of your own goal is the most dangerous. Touches you follow up yourself are control, not clears. Predictions off a wall bounce are rough, so they count half.`,
         color: '#22d3ee'
     },
     {
@@ -273,9 +362,11 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Held attacks up',
         one: 'attack held up',
         sign: 1,
+        category: 'Defending',
         rule: (s) =>
             `${pts(W.stallBase, s)}–${pts(W.stallBase + 2 * W.stallPerSec, s)} per shadow · up to ${pts(W.heldMax, s)} per chance kept from becoming a shot · ${pts(W.fake, s)} per fake that forced a mistake · at most ${pts(W.defenceCap, s)} a game`,
-        info: `Defending without the ball. Faking: closing the attacker down in your half without jumping or flipping in, after which their touch made things worse for them. Shadowing: as your team’s last player, an opponent brings the ball at you in your half and you stay goal-side, on the line to your goal and moving with them for ${W.stallMin}+ seconds, buying time instead of diving in, and it only counts if your teammate got back and no real chance followed. Holding: their chance of scoring climbed past ${Math.round(W.heldDanger * 100)}% and fizzled out without a real shot while you were the goal-side defender nearest goal, and nobody needed to clear it. Good defending often means the shot never happens, which touch-based numbers can’t see.`,
+        info: 'Defending without the ball: faking, shadowing as last back to buy time, and holding up attacks that never became a shot.',
+        more: `Defending without the ball. Faking: closing the attacker down in your half without jumping or flipping in, after which their touch made things worse for them. Shadowing: as your team’s last player, an opponent brings the ball at you in your half and you stay goal-side, on the line to your goal and moving with them for ${W.stallMin}+ seconds, buying time instead of diving in, and it only counts if your teammate got back and no real chance followed. Holding: their chance of scoring climbed past ${Math.round(W.heldDanger * 100)}% and fizzled out without a real shot while you were the goal-side defender nearest goal, and nobody needed to clear it. Good defending often means the shot never happens, which touch-based numbers can’t see.`,
         color: '#22d3ee'
     },
     {
@@ -283,8 +374,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Won the ball',
         one: 'ball won or 50/50',
         sign: 0,
-        rule: (s) => `${pts(W.won.off, s)}–${pts(W.won.def, s)} per ball won · 50/50s ${pts(W.fiftyWin, s)} won, ${pts(W.fiftyLoss, s)} lost`,
-        info: `Taking the ball off the opponents (an interception or tackle after which your team had it), counted only when it swung the scoring chances your way by at least ${Math.round(W.wonMinSwing * 100)}%, so picking up a ball nobody wanted doesn’t count. Also 50/50 challenges: won ones add a little, lost ones cost a little, more in your own third (×${W.fiftyOwnThird}) or when they led to a shot.`,
+        category: 'Duels',
+        rule: (s) => `${pts(W.won.off, s)}–${pts(W.won.def, s)} per ball won · 50/50s ${pts(W.fiftyWin, s)} won, ${pts(W.fiftyLoss, s)} lost, halved when it was a toss-up`,
+        info: 'Taking the ball off them when it swung the chances your way, plus winning or losing 50/50s, which count more in your own third.',
+        more: `Taking the ball off the opponents (an interception or tackle after which your team had it), counted only when it swung the scoring chances your way by at least ${Math.round(W.wonMinSwing * 100)}%, so picking up a ball nobody wanted doesn’t count. Also 50/50 challenges: won ones add a little, lost ones cost a little, more in your own third (×${W.fiftyOwnThird}) or when they led to a shot. A 50/50 is won by the team that collects the loose ball afterwards; when the other team was the one favoured to get there (by time to the ball) the call was close, and both sides’ points are halved.`,
         color: '#60a5fa'
     },
     {
@@ -292,18 +385,47 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'On the ball under pressure',
         one: 'possession play',
         sign: 0,
+        category: 'Possession',
+        experimental: 'controlled first touch',
         rule: (s) =>
-            `up to ${pts(W.passBase + W.keepPressed, s)} per pass under pressure · ${pts(W.freeGiveaway, s)} giving it away with nobody on you · clears ${pts(W.clearWide, s)} wide, ${pts(W.clearCentral, s)} through the middle · ${pts(W.possessionCap, s)} either way a game`,
-        info: 'What you did with the ball depending on how much time you had. Pressure is how soon an opponent could be on the ball (their distance over their speed toward it). Completing a pass with an opponent arriving is a skill and earns a little; giving the ball away when nobody was near you is a choice and costs a little on top of the usual charge. Clearing from your half out wide (toward the corners or side wall) is safe; clearing straight through the middle, where they pick it up, invites the next attack.',
+            `up to ${pts(W.passBase + W.keepPressed, s)} per pass under pressure · ${pts(W.firstTouch, s)} per controlled first touch (at most ${pts(W.firstTouchCap, s)}) · ${pts(W.freeGiveaway, s)} giving it away with nobody on you · ${pts(W.possessionCap, s)} either way a game`,
+        info: 'What you did with the ball under pressure: passes and first touches with an opponent closing earn a little; giving it away when free costs.',
+        more: `What you did with the ball depending on how much time you had. Pressure is how soon an opponent could be on the ball. Completing a pass with an opponent arriving is a skill and earns a little; so is killing a fast ball (${W.firstTouchSpeed.toLocaleString('en')}+ uu/s) with an opponent able to get to it within ${W.firstTouchPress} second, when your team kept it and its chances didn’t drop. Giving the ball away when nobody was near you is a choice and costs a little on top of the usual charge.`,
         color: '#60a5fa'
+    },
+    {
+        key: 'firstToBall',
+        label: 'First to the ball',
+        one: 'loose ball lost',
+        sign: -1,
+        category: 'Duels',
+        experimental: true,
+        rule: (s) => `${pts(W.beaten, s)} beaten to it from ${W.beatenLead}s ahead, ×${W.beatenOwnThird} in your third · at most ${pts(-W.firstCap, s)} a game`,
+        info: 'Loose balls are races. If you were clearly quickest but they still got there first and it hurt you, it costs a little.',
+        more: `Loose balls (nobody touched it for a second or more) are races. The moment it came loose we work out how fast every car could reach it, from speed, boost, facing and height. If you were your team’s quickest and ahead of the nearest opponent by ${W.beatenLead}+ seconds (on our games the quicker side gets there first 84–93% of the time from that lead), but they got there first and it raised their chances, you’re charged a little: hesitating or taking a bad line. Waived after a bump, while away from the controls, or when you were faking or shadowing on purpose. Getting there first from behind isn’t credited yet: on our games it didn’t go with winning.`,
+        color: '#60a5fa'
+    },
+    {
+        key: 'bump',
+        label: 'Bumps that mattered',
+        one: 'useful bump',
+        sign: 1,
+        category: 'Duels',
+        rule: (s) => `${pts(W.bump, s)} each, at most ${pts(W.bumpCap, s)} a game`,
+        info: 'Bumping their last defender or nearest challenger just before a teammate’s shot, clearing the way. Bumps that lead to nothing earn nothing.',
+        more: `Bumping their last defender or the player nearest the ball (from the game’s own car-contact feed) when a teammate struck a shot within ${W.bumpWindow} seconds: clearing the way for a chance. Bumps that led to nothing earn nothing.`,
+        color: '#f472b6'
     },
     {
         key: 'kickoff',
         label: 'Kickoffs',
         one: 'kickoff',
         sign: 0,
-        rule: (s) => `up to ${pts(W.kickoffMax, s)} either way for the taker · ${pts(W.kickoffGoal, s)} for a goal straight off a kickoff`,
-        info: `The kickoff taker is judged on where the kickoff left their team two to three seconds after the first touch (the change in both teams’ chances of scoring). A goal conceded within ${W.kickoffGoalWindow} seconds of a kickoff is charged to whoever lost it: the taker when they were beaten clearly, otherwise a teammate who wasn’t back in position.`,
+        category: 'Kickoffs',
+        experimental: 'kickoff support',
+        rule: (s) => `up to ${pts(W.kickoffMax, s)} either way for the taker · ${pts(W.kickoffSupport, s)} either way for the support race · ${pts(W.kickoffGoal, s)} for a goal straight off a kickoff`,
+        info: 'The taker is judged on where the kickoff left your team, the other player on the race for the ball after. Goals straight off a kickoff are charged.',
+        more: `The kickoff taker is judged on where the kickoff left their team two to three seconds after the first touch (the change in both teams’ chances of scoring). The other player is judged on the race to the ball once the kickoff contact is over: getting it first earns a little, losing a race you were in costs a little. A goal conceded within ${W.kickoffGoalWindow} seconds of a kickoff is charged to whoever lost it: the taker when they were beaten clearly, otherwise a teammate who wasn’t back in position. Each kickoff also shows the taker’s reaction time (from “go” to moving), for information only.`,
         color: '#ffcf4a'
     },
     {
@@ -311,9 +433,11 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Recoveries',
         one: 'recovery',
         sign: 0,
+        category: 'Movement & recovery',
         rule: (s) =>
             `${pts(W.recoveryFast, s)} back within ${W.recoveryFastS}s · ${pts(W.recoverySlow, s)} to ${pts(2 * W.recoverySlow, s)} for ${W.recoverySlowS}s+ · ${pts(W.recoveryCap, s)} either way a game`,
-        info: 'How quickly you were back in the play after an aerial, a flip or a challenge: on your wheels, moving at speed or goal-side, and heading toward the ball or your goal. Only counted when it mattered (the opponents had a chance while you were recovering), and never for driving fast in itself.',
+        info: 'How quickly you got back into the play after an aerial, flip or challenge, only counted when they had a chance meanwhile.',
+        more: `How quickly you were back in the play after an aerial, a flip or a challenge: on your wheels, moving at speed or goal-side, and heading toward the ball or your goal. After a flight, the game’s own landing signal is used: a clean landing (on your wheels, keeping ${Math.round(W.landKeep * 100)}% of your speed half a second later) counts as recovered. Only counted when it mattered (the opponents had a chance while you were recovering), and never for driving fast in itself.`,
         color: '#a3c94a'
     },
     {
@@ -321,8 +445,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Demos',
         one: 'demo',
         sign: 1,
-        rule: (s) => `${pts(W.demo, s)}, up to ${pts(W.demo + W.demoInvolved + W.demoChance, s)} if it led to a chance`,
-        info: 'Opponents demolished. Worth more when you took out someone involved in the play (near the ball or their last defender) and most when your team got a shot from it.',
+        category: 'Duels',
+        rule: (s) => `${pts(W.demo, s)}, up to ${pts(W.demo + W.demoInvolved + W.demoChance, s)} if it led to a chance, ×0.5–1.5 by their boost`,
+        info: 'Demoing opponents. Worth more when they were in the play, when it led to a shot, and the more boost they lost.',
+        more: 'Opponents demolished. Worth more when you took out someone involved in the play (near the ball or their last defender), most when your team got a shot from it, and more the fuller their boost tank was (they respawn with a third of a tank).',
         color: '#f472b6'
     },
     {
@@ -330,9 +456,11 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Boost',
         one: 'boost play',
         sign: 0,
+        category: 'Discipline',
         rule: (s) =>
             `${pts(W.bigSteal, s)} per big pad stolen · ${pts(W.emptyTank * 10, s)} per 10 s last back on empty · ${pts(W.lowBoostGoal, s)} per goal let in on empty · ${pts(W.supersonicBoost, s)} per second boosting at top speed · charges at most ${pts(W.boostCap, s)} a game`,
-        info: 'Boost management, all in one line. Taking the opponents’ big pads starves them. Charges: grabbing a big pad when you already have plenty (wasted boost), defending as your team’s last player with (almost) no boost while the ball is in your half (per second), a goal let in while you had under 10 boost, and holding boost on the ground at top speed where it can’t make you faster. The charges together are capped per game, so boost habits can’t sink a rating on their own.',
+        info: 'Boost habits in one line: stealing their big pads earns a little; wasting boost or defending on empty costs. Capped so boost can’t sink a game.',
+        more: 'Boost management, all in one line. Taking the opponents’ big pads starves them. Charges: grabbing a big pad when you already have plenty (wasted boost), defending as your team’s last player with (almost) no boost while the ball is in your half (per second), a goal let in while you had under 10 boost, and holding boost on the ground at top speed where it can’t make you faster. The charges together are capped per game, so boost habits can’t sink a rating on their own.',
         color: '#ff9f43'
     },
     {
@@ -340,9 +468,21 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Result',
         one: 'result',
         sign: 0,
+        category: 'Result',
         rule: (s) => `${pts(W.win, s)} win · ${pts(W.loss, s)} loss`,
         info: 'A small bonus for winning and deduction for losing, like football ratings give.',
         color: '#34d399'
+    },
+    {
+        key: 'afk',
+        label: 'Away from the controls',
+        one: 'spell away',
+        sign: 0,
+        category: 'Discipline',
+        rule: () => 'no points: shown for information',
+        info: 'Time flagged away from the controls with no inputs. Costs nothing itself, but positional charges are paused for it.',
+        more: `Time the game flagged you as away (in a menu or tabbed out) while play was live and your car had no inputs at all, in spells of ${W.awayMin}+ seconds. It earns and costs nothing itself, but positional charges (out of the play, support spacing, caught upfield) are suspended for those seconds, and the game is left out when the rating’s weights are re-tuned. The game’s flag alone isn’t trusted: on our games it sometimes stayed on for minutes while the player was driving.`,
+        color: '#9ca3af'
     },
     // ── takes away ──
     {
@@ -350,8 +490,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Gave the ball away',
         one: 'ball given away',
         sign: -1,
+        category: 'Possession',
         rule: (s) => `${pts(W.turnover.off, s)} upfield to ${pts(W.turnover.def, s)} in your own third, plus the danger it handed them`,
-        info: 'Your touch after which the opponents won the ball and kept it (not a shot, a save, a 50/50, or a clear that got the ball out of your end). It costs more the closer to your own goal they won it, plus however much danger it handed them.',
+        info: 'Your touch after which they won the ball and kept it. Costs more the closer to your own goal, and the more danger it handed them.',
+        more: 'Your touch after which the opponents won the ball and kept it (not a shot, a save, a 50/50, or a clear that got the ball out of your end). It costs more the closer to your own goal they won it, plus however much danger it handed them.',
         color: '#ff5d6c'
     },
     {
@@ -359,8 +501,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Errors leading to a shot or goal',
         one: 'costly error',
         sign: -1,
+        category: 'Possession',
         rule: (s) => `${pts(W.errorShot, s)} → shot · ${pts(W.errorGoal, s)} → goal`,
-        info: 'Giving the ball away when the opponents then shot or scored before your team got it back, like the "error leading to goal" in football ratings. An error that led to a goal replaces the "beaten as last back" or "caught upfield" charge for that goal rather than adding to it.',
+        info: 'Giving the ball away and they shot or scored before you got it back, or deflecting a ball toward your own goal.',
+        more: `Giving the ball away when the opponents then shot or scored before your team got it back, like the "error leading to goal" in football ratings. Also deflections into danger: a ball that wasn’t going in until your touch sent it at your own goal (crossing within ${W.deflectSoon} seconds, or they shot or scored from it). An error that led to a goal replaces the "beaten as last back" or "caught upfield" charge for that goal rather than adding to it.`,
         color: '#ff3b4f'
     },
     {
@@ -368,9 +512,11 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Loose touches',
         one: 'loose touch',
         sign: -1,
+        category: 'Possession',
         rule: (s) =>
             `the drop in your team’s scoring chance ×${W.loosePressed} (opponent on you) to ×${W.looseFree} (all the time in the world), at most ${pts(W.looseCap, s)} each, about ${pts(W.looseFloor, s)} a game at most`,
-        info: `Touches that made things worse without handing the ball straight over: a heavy touch into space, a weak clear that stays in your end, hitting it toward your own goal. A touch with an opponent right on you costs less than the same touch with time on the ball, because a contested touch is hard and a lazy one isn’t. Drops under ${Math.round(W.touchDeadband * 100)}% are ignored as noise, one touch can cost at most a quarter of a goal, a shot attempt the game didn’t count as a shot is never charged, and past ${pts(W.looseKnee, 1).slice(1)} goals’ worth in a game they count half, up to ${pts(W.looseFloor, 1).slice(1)} at most, so lots of small touches can’t sink a game on their own.`,
+        info: 'Touches that made things worse without giving it straight away, like heavy touches or weak clears. Cheaper under pressure, and capped per game.',
+        more: `Touches that made things worse without handing the ball straight over: a heavy touch into space, a weak clear that stays in your end, hitting it toward your own goal. A touch with an opponent right on you costs less than the same touch with time on the ball, because a contested touch is hard and a lazy one isn’t. Drops under ${Math.round(W.touchDeadband * 100)}% are ignored as noise, one touch can cost at most a quarter of a goal, a shot attempt the game didn’t count as a shot is never charged, and past ${pts(W.looseKnee, 1).slice(1)} goals’ worth in a game they count half, up to ${pts(W.looseFloor, 1).slice(1)} at most, so lots of small touches can’t sink a game on their own.`,
         color: '#fb7185'
     },
     {
@@ -378,8 +524,11 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Big chances missed',
         one: 'big chance missed',
         sign: -1,
-        rule: (s) => `${pts(W.bigMiss, s)} each`,
-        info: 'A clear chance that didn’t go in: the ball was very likely to score straight off your touch (60%+), or the net was open (no defender near the goal or between the ball and the posts) and you put it wide.',
+        category: 'Attacking',
+        experimental: 'near-miss halving',
+        rule: (s) => `${pts(W.bigMiss, s)} each, ${pts(W.bigMiss / 2, s)} off the woodwork or within a ball’s width`,
+        info: 'Missing a clear chance: very likely to score, or an open net. Hitting the post or only just missing costs half.',
+        more: 'A clear chance that didn’t go in: the ball was very likely to score straight off your touch (60%+), or the net was open (no defender near the goal or between the ball and the posts) and you put it wide. Hitting the post or crossbar, or missing the frame by less than a ball’s width (from the ball prediction), costs half: a near miss is closer to a good finish than a skied one.',
         color: '#ff7a2e'
     },
     {
@@ -387,8 +536,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Out of the play',
         one: 'second out of the play',
         sign: -1,
+        category: 'Positioning',
         rule: (s) => `${pts(W.outOfPlay * 10, s)} per 10 s, up to ×5 when they’re threatening`,
-        info: 'Time spent upfield of the ball, over 2,000 uu away and not driving back, while the ball was in your defensive third (or your half with the opponents threatening). Rotating back at speed doesn’t count; being on the ball doesn’t count. Episodes under a second are ignored.',
+        info: 'Time spent far upfield and not coming back while the ball was in your end. Rotating back at speed doesn’t count.',
+        more: 'Time spent upfield of the ball, over 2,000 uu away and not driving back, while the ball was in your defensive third (or your half with the opponents threatening). Rotating back at speed doesn’t count; being on the ball doesn’t count; time away from the controls doesn’t count. Episodes under a second are ignored.',
         color: '#ff8a5c'
     },
     {
@@ -396,8 +547,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Double commits',
         one: 'double commit',
         sign: -1,
+        category: 'Positioning',
         rule: (s) => `${pts(W.doubleCommit, s)}, ${pts(W.doubleCommit + W.doubleCommitGoal, s)} if they scored`,
-        info: 'You and a teammate both went for the same ball (both within 900 uu, closing on it and pointed at it, or bumping into each other right at it), at least one of you actually committed (jumped or flipped into it), and the opponents came away with it. Charged to whoever arrived second or came from further back to cut in, and only when it cost the ball. Two teammates hitting it together on purpose (a pinch: from different angles, the ball flying off faster and somewhere useful) is a team play, never a double commit.',
+        info: 'You and a teammate both went for the same ball and they came away with it. Charged to whoever was later. Pinches don’t count.',
+        more: `You and a teammate both went for the same ball (both within ${TEAMPLAY.goingDist} uu, closing on it and pointed at it, or bumping into each other right at it), at least one of you actually committed (jumped or flipped into it), you’d both have got there within ${W.arriveTie} seconds of each other (by time to the ball), and the opponents came away with it. Charged to whoever touched it second or, if not both did, whoever would have arrived later. Two teammates hitting it together on purpose (a pinch: from different angles, the ball flying off faster and somewhere useful) is a team play, never a double commit.`,
         color: '#ff8a5c'
     },
     {
@@ -405,8 +558,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Support spacing',
         one: 'unrecoverable support position',
         sign: -1,
+        category: 'Positioning',
         rule: (s) => `${pts(W.spacingShot, s)} → shot · ${pts(W.spacingGoal, s)} → goal, at most ${pts(W.spacingCap, s)} a game`,
-        info: `Your teammate challenged and lost it, the opponents shot or scored before your team touched it again, and your position made it unrecoverable: right on top of the challenge (under ${W.spacingClose.toLocaleString('en')} uu, so one touch beat you both), miles away (over ${W.spacingFar.toLocaleString('en')} uu from the ball), or upfield of the ball and not getting back. Rotation order itself isn’t judged, only shapes that left no cover.`,
+        info: 'Your teammate lost a challenge, they shot or scored, and you were too far off to pick up the loose ball. Sitting back as cover isn’t charged.',
+        more: `Your teammate challenged and lost it, the opponents shot or scored before your team touched it again, and you were too slow to the loose ball: your time to reach it was over ${W.supportLagMax} second behind the nearest opponent’s. Sitting goal-side near your own goal is cover, not a failure, and isn’t charged. The moment says why it was slow: right on top of the challenge, miles away, or upfield of the ball.`,
         color: '#ff8a5c'
     },
     {
@@ -414,8 +569,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Over-committed as last back',
         one: 'last-man over-commit',
         sign: -1,
+        category: 'Positioning',
         rule: (s) => `${pts(W.overcommit, s)}, ${pts(W.overcommit + W.overcommitGoal, s)} if they scored`,
-        info: `You were your team’s last defender, stepped up out of your third to challenge, lost it, nobody was back, and the opponents got a shot or a big chance. Flipping into it as last back is the bigger gamble (×${W.commitFlip}); a grounded, low challenge costs less (×${W.commitLow}). Lost 50/50s as last back are weighed the same way.`,
+        info: 'As last back you stepped up, lost the challenge with nobody behind you, and they got a shot or big chance. Flipping in costs more.',
+        more: `You were your team’s last defender, stepped up out of your third to challenge, lost it, nobody was back, and the opponents got a shot or a big chance. Flipping into it as last back is the bigger gamble (×${W.commitFlip}); a grounded, low challenge costs less (×${W.commitLow}). Lost 50/50s as last back are weighed the same way.`,
         color: '#ff5d6c'
     },
     {
@@ -423,8 +580,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Caught upfield',
         one: 'goal conceded while caught upfield',
         sign: -1,
+        category: 'Defending',
         rule: (s) => `${pts(W.caughtOut, s)} per goal`,
-        info: 'A goal scored against you while you were stranded well ahead of the ball (1,200+ uu), far from your goal and the play, and not getting back: driving away from your goal or barely retreating, or so far upfield it didn’t matter. Rotating back hard doesn’t count.',
+        info: 'A goal against while you were stranded way ahead of the ball and not getting back. Rotating back hard doesn’t count.',
+        more: 'A goal scored against you while you were stranded well ahead of the ball (1,200+ uu), far from your goal and the play, and not getting back: driving away from your goal or barely retreating, or so far upfield it didn’t matter. Rotating back hard doesn’t count, nor does being away from the controls.',
         color: '#ff8a5c'
     },
     {
@@ -432,8 +591,10 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Beaten as last back',
         one: 'goal conceded as last back',
         sign: -1,
-        rule: (s) => `${pts(W.lastBackBase, s)} (unstoppable) to ${pts(W.lastBackBase + W.lastBackSoft, s)} (soft goal)`,
-        info: `Goals scored while you were the defender nearest your goal, judged on the strike itself (post-strike xG: how likely it was to go in once it was hit). A shot that was ${Math.round(W.lastBackHard * 100)}%+ to go in costs almost nothing; a soft one you should have stopped costs the most.`,
+        category: 'Defending',
+        rule: (s) => `${pts(W.lastBackBase, s)} (out of reach) to ${pts(W.lastBackBase + W.lastBackSoft, s)} (you could have got there first)`,
+        info: 'Goals against while you were nearest your goal, judged on how reachable the shot was. Soft goals cost the most, unstoppable ones almost nothing.',
+        more: 'Goals scored while you were the defender nearest your goal, judged on the strike itself: from where it actually crossed the line (the game’s own goal feed) and how soon you could have reached the ball’s path. If you could have got there half a second or more before the ball, it was a soft goal and costs the most; if it was half a second or more out of your reach it costs almost nothing. Without that data, it’s judged on how likely the shot was to go in once struck.',
         color: '#ff5d6c'
     },
     {
@@ -441,8 +602,22 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Whiffs',
         one: 'whiff',
         sign: -1,
+        category: 'Duels',
         rule: (s) => `${pts(W.whiff, s)}, ${pts(W.whiffOwnThird, s)} in your third, more if it led to a shot`,
-        info: 'Going for the ball and missing it completely: a committed attempt (you jumped or flipped at it). Closing down without leaving the ground is a fake, not a whiff, and isn’t charged; neither is a miss right after you were bumped.',
+        info: 'Jumping or flipping at the ball and missing it completely. Faking without leaving the ground, or missing right after a bump, isn’t charged.',
+        more: 'Going for the ball and missing it completely: a committed attempt (you jumped or flipped at it). Closing down without leaving the ground is a fake, not a whiff, and isn’t charged; neither is a miss right after you were bumped (from the game’s own bump feed).',
+        color: '#fb7185'
+    },
+    {
+        key: 'aerial',
+        label: 'Wasted aerials',
+        one: 'wasted aerial',
+        sign: -1,
+        category: 'Movement & recovery',
+        experimental: true,
+        rule: (s) => `${pts(W.aerial, s)} each, at most ${pts(W.aerialCap, s)} a game`,
+        info: 'Going up for the ball, never touching it, and their chances rising while you came down: a speculative aerial that took you out of the play.',
+        more: `Going up for the ball (${W.aerialHeight}+ uu off the ground, heading at it) and never touching it, while the opponents’ chance of scoring rose by ${Math.round(W.aerialRise * 100)}%+ before you were back down: a speculative aerial that took you out of the play. A whiff already charged for the same flight isn’t charged twice; a teammate getting there instead isn’t a waste.`,
         color: '#fb7185'
     },
     {
@@ -450,6 +625,7 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Demoed',
         one: 'time demoed',
         sign: -1,
+        category: 'Duels',
         rule: (s) => `${pts(W.demoed, s)}, ${pts(W.demoed + W.demoedGoal, s)} if they scored while you respawned`,
         info: 'Getting demolished, which costs much more when the opponents score while you’re out of the game.',
         color: '#f472b6'
@@ -663,7 +839,7 @@ export function momentText(m: Pick<RatedMoment, 'key' | 'why' | 'dur' | 'v'>, wi
     switch (m.key) {
         case 'goal': {
             if (m.why === 'og') return 'Goal (put in by a defender)';
-            const post = m.why?.startsWith('post') ? Number(m.why.slice(4)) : null;
+            const post = m.why?.startsWith('post') ? Number.parseInt(m.why.slice(4), 10) : null;
             if (m.v == null) return 'Goal';
             return `Goal · ${Math.round(m.v * 100)}% chance${post != null && Number.isFinite(post) ? `, ${post}% once struck` : ' before the strike'}`;
         }
@@ -672,13 +848,14 @@ export function momentText(m: Pick<RatedMoment, 'key' | 'why' | 'dur' | 'v'>, wi
         case 'assist':
             return 'Assist';
         case 'shot': {
-            const post = m.why?.startsWith('post') ? Number(m.why.slice(4)) : null;
+            const post = m.why?.startsWith('post') ? Number.parseInt(m.why.slice(4), 10) : null;
+            if (m.why?.endsWith('-off')) return `Shot that didn’t go in · ${m.v != null ? `${Math.round(m.v * 100)}% chance, ` : ''}heading wide of the frame`;
             return m.v != null && post != null && Number.isFinite(post)
                 ? `Shot that didn’t go in · ${Math.round(m.v * 100)}% chance, ${post}% once struck`
                 : 'Shot that didn’t go in';
         }
         case 'save':
-            return 'Save';
+            return m.why === 'psxg' && m.v != null ? `Save · the shot was ${Math.round(m.v * 100)}% to go in (PSxG)` : 'Save';
         case 'created':
             return 'Created danger';
         case 'cleared':
@@ -693,7 +870,7 @@ export function momentText(m: Pick<RatedMoment, 'key' | 'why' | 'dur' | 'v'>, wi
             return `Won the ball${m.why === 'def' ? ' in your own third' : m.why === 'off' ? ' high up the pitch' : ''}${w}`;
         }
         case 'demo':
-            return `Demo${w}${m.why === 'chance' ? ' that led to a chance' : m.why === 'involved' ? ' on a player in the play' : ''}`;
+            return `Demo${w}${m.why === 'chance' ? ' that led to a chance' : m.why === 'involved' ? ' on a player in the play' : ''}${m.v != null ? ` · they had ${m.v} boost` : ''}`;
         case 'boost':
             if (m.why === 'empty-goal') return 'Under 10 boost when they scored';
             if (m.why === 'empty') return `Last back on an empty tank for ${m.dur?.toFixed(1) ?? '?'}s`;
@@ -704,52 +881,94 @@ export function momentText(m: Pick<RatedMoment, 'key' | 'why' | 'dur' | 'v'>, wi
         case 'turnover':
             return `Gave the ball away${m.why === 'def' ? ' in your own third' : m.why === 'mid' ? ' in midfield' : ' upfield'}${w}`;
         case 'error':
+            if (m.why?.startsWith('deflect')) return `Deflected it toward your own goal${m.why === 'deflect-goal' ? ', it went in' : ''}`;
             return m.why === 'goal' ? 'Error leading to a goal' : 'Error leading to a shot';
         case 'looseTouch':
             return `Loose touch${m.why === 'pressed' ? ' under pressure' : m.why === 'free' ? ' with time on the ball' : ''}`;
         case 'read':
             return `Read the play${w}: jumped early${m.dur != null ? ` (${m.dur.toFixed(1)}s before contact)` : ''} into a ${m.why === 'shot' ? 'shot' : m.why === 'pass' ? 'pass' : 'dangerous touch'}`;
         case 'setup':
+            if (m.why === 'buildup') return `Started the move for a shot${w}${m.v != null ? ` · ${Math.round(m.v * 100)}% chance` : ''}`;
             return `Set up a ${m.why === 'goal' ? 'goal' : 'shot'}${w}${m.v != null ? ` · ${Math.round(m.v * 100)}% chance` : ''}`;
         case 'defence':
             if (m.why === 'fake') return `Faked the challenge and forced a bad touch${w}`;
             return m.why === 'stall' ? `Shadowed their attack for ${m.dur?.toFixed(1) ?? '?'}s${w}` : `Held up a dangerous attack${m.v != null ? ` (${Math.round(m.v * 100)}% chance)` : ''}`;
         case 'possession':
             if (m.why === 'pass') return `Pass under pressure${w}`;
+            if (m.why === 'first-touch') return `Controlled a fast ball under pressure${m.v != null ? ` (an opponent ${m.v.toFixed(1)}s away)` : ''}`;
             if (m.why === 'free-giveaway') return `Gave it away with nobody on you${w}`;
             if (m.why === 'clear-wide') return 'Cleared it wide';
             return `Cleared it through the middle${w}`;
         case 'kickoff': {
             if (m.why === 'goal-taker') return 'Lost the kickoff, they scored';
             if (m.why === 'goal-support') return 'Out of position on the kickoff, they scored';
-            const [res, tech] = (m.why ?? '').split(':');
-            const how = [tech && KICKOFF_TECH[tech], m.dur != null ? `first touch ${m.dur.toFixed(1)}s` : null].filter(Boolean).join(', ');
+            if (m.why === 'support-won') return 'Won the race to the ball after the kickoff';
+            if (m.why === 'support-lost') return `Lost the race to the ball after the kickoff${w}`;
+            const [res, tech, react] = (m.why ?? '').split(':');
+            const ms = react?.startsWith('r') ? Number(react.slice(1)) : null;
+            const how = [
+                tech && KICKOFF_TECH[tech],
+                ms != null && Number.isFinite(ms) ? `reacted in ${(ms / 1000).toFixed(2)}s` : null,
+                m.dur != null ? `first touch ${m.dur.toFixed(1)}s` : null
+            ]
+                .filter(Boolean)
+                .join(', ');
             return `${res === 'won' ? 'Won the kickoff' : 'Lost the kickoff'}${how ? ` · ${how}` : ''}`;
         }
         case 'spacing': {
-            const how = m.why?.startsWith('close') ? 'too close behind' : m.why?.startsWith('far') ? 'too far away' : 'upfield of the ball';
-            return `Support ${how} when your teammate lost it${w}${m.why?.endsWith('goal') ? ', they scored' : ', they shot'}`;
+            const how = m.why?.startsWith('close')
+                ? 'too close behind'
+                : m.why?.startsWith('far')
+                  ? 'too far away'
+                  : m.why?.startsWith('ahead')
+                    ? 'upfield of the ball'
+                    : 'too slow to the loose ball';
+            const lag = m.v != null ? ` (${m.v.toFixed(1)}s behind them)` : '';
+            return `Support ${how}${lag} when your teammate lost it${w}${m.why?.endsWith('goal') ? ', they scored' : ', they shot'}`;
         }
         case 'recovery':
             return m.why === 'fast' ? `Back in the play in ${m.dur?.toFixed(1) ?? '?'}s` : `Slow to recover (${m.dur?.toFixed(1) ?? '?'}s)`;
         case 'outOfPlay':
             return `Out of the play for ${m.dur?.toFixed(1) ?? '?'}s with the ball in your end`;
+        case 'clear': {
+            const rough = m.why?.endsWith('-rough') ? ' (rough: off a wall)' : '';
+            if (m.why?.startsWith('clear-mouth')) return `Cleared it across your own goal mouth${rough}`;
+            if (m.why?.startsWith('clear-central')) return `Cleared it down the middle, they got there first${rough}`;
+            return `${m.why?.startsWith('clear-long') ? 'Long clear' : 'Cleared it wide'}, ${m.v != null && m.v > 0 ? `your team there ${m.v.toFixed(1)}s first` : 'safe'}${rough}`;
+        }
+        case 'firstToBall':
+            return `Beaten to a loose ball${w}${m.v != null ? ` you were ${m.v.toFixed(1)}s closer to` : ''}${m.why === 'beaten-def' ? ', in your third' : ''}`;
+        case 'bump':
+            return `Bumped ${m.why === 'last' ? 'their last defender' : 'the player on the ball'}${w}, a teammate shot`;
+        case 'aerial':
+            return `Wasted aerial${m.dur != null ? ` (${m.dur.toFixed(1)}s in the air)` : ''}, their chance rose ${m.v != null ? `${Math.round(m.v * 100)}%` : ''}`;
+        case 'afk':
+            return `Away from the controls for ${m.dur?.toFixed(1) ?? '?'}s (no points)`;
         case 'doubleCommit':
-            return `Double commit${w}${m.why?.includes('goal') ? ', they scored' : m.why?.includes('shot') ? ', they shot' : ''}`;
+            return `Double commit${w}${m.why?.includes('goal') ? ', they scored' : m.why?.includes('shot') ? ', they shot' : ''}${m.v != null ? ` · you’d have arrived ${m.v.toFixed(1)}s after them` : ''}`;
         case 'overcommit':
             return `Over-committed as last back${m.why?.endsWith('flip') ? ' (flipped in)' : m.why?.endsWith('low') ? ' (grounded challenge)' : ''}${m.why?.startsWith('goal') ? ', they scored' : ', they got a chance'}`;
         case 'caughtOut':
+            if (m.why === 'away') return 'Caught upfield when they scored · away from the controls, not charged';
             return m.why === 'bumped' ? 'Caught upfield when they scored · bumped just before, not charged' : 'Caught upfield when they scored';
         case 'lastBack': {
-            const base = m.v != null ? `Beaten as last back (${Math.round(m.v * 100)}% to go in once struck)` : 'Beaten as last back';
+            const reach = m.why?.startsWith('reach') ? Number(m.why.slice(5)) : null;
+            const base =
+                reach != null && Number.isFinite(reach)
+                    ? `Beaten as last back · ${reach >= 0 ? `you could have got there ${reach.toFixed(1)}s before the ball` : `${(-reach).toFixed(1)}s out of your reach`}`
+                    : m.v != null
+                      ? `Beaten as last back (${Math.round(m.v * 100)}% to go in once struck)`
+                      : 'Beaten as last back';
             return m.why === 'bumped' ? `${base} · bumped just before, not charged` : base;
         }
         case 'whiff':
             return `Whiffed${m.why?.startsWith('def') ? ' in your third' : ''}${m.why?.includes('shot') ? ', led to a shot' : ''}${m.why?.endsWith('bumped') ? ' · bumped just before, not charged' : ''}`;
         case 'demoed':
             return `Demoed${w}${m.why === 'goal' ? ', they scored while you respawned' : ''}`;
-        case 'bigMiss':
-            return m.why === 'open' ? 'Missed an open net' : `Missed a big chance${m.v != null ? ` (${Math.round(m.v * 100)}%)` : ''}`;
+        case 'bigMiss': {
+            const near = m.why?.endsWith('-post') ? ', off the woodwork' : m.why?.endsWith('-near') ? ', just wide' : '';
+            return m.why?.startsWith('open') ? `Missed an open net${near}` : `Missed a big chance${m.v != null ? ` (${Math.round(m.v * 100)}%)` : ''}${near}`;
+        }
     }
 }
 
@@ -780,5 +999,9 @@ export const ratingColor = (r: number | null | undefined): string => (r == null 
 /** What "average" is for this group, for comparisons. */
 export const RATING_TYPICAL = RATING_TARGET_MEAN;
 
-export const RATING_INFO =
-    'Match rating out of 10, like football apps, built play by play from the replay. Every touch is valued by how much it changed the chance of your team scoring next versus theirs (a threat model trained on thousands of ranked games), goals, assists and saves add their own credit, defending without the ball, setting up chances, kickoffs and how you handle pressure are credited, and mistakes off the ball are charged when they happen: giving the ball away, being out of the play while the ball is in your end, double commits, over-committing as last back, being caught upfield or beaten on goals against, whiffs, and getting demoed before a goal. It’s calibrated on the group’s games so an ordinary game is about 7.0 ("Solid", 6.5–7.4); 7.5+ is good, 8+ excellent, under 6 poor. One goal against can cost any one player only so much, and goals are credited for the chance and the finish rather than for luck. Overtime is scaled back to five minutes.';
+const band = (label: (typeof RATING_SCALE)[number]['label']) => RATING_SCALE.find((b) => b.label === label)!.min;
+
+/** The short explainer (tooltips); RATING_MORE is the full version behind "More". */
+export const RATING_INFO = `Match rating out of 10, built play by play from the replay: every touch, goal, save and mistake moves it. About ${RATING_TARGET_MEAN.toFixed(1)} is an ordinary game.`;
+
+export const RATING_MORE = `Match rating out of 10, like football apps, built play by play from the replay. Every touch is valued by how much it changed the chance of your team scoring next versus theirs (a threat model trained on thousands of ranked games), goals, assists and saves add their own credit, defending without the ball, setting up chances, kickoffs and how you handle pressure are credited, and mistakes off the ball are charged when they happen: giving the ball away, being out of the play while the ball is in your end, double commits, over-committing as last back, being caught upfield or beaten on goals against, whiffs, and getting demoed before a goal. It’s calibrated on the group’s games so an ordinary game is about ${RATING_TARGET_MEAN.toFixed(1)} ("Solid", ${band('Solid').toFixed(1)}–${(band('Good') - 0.1).toFixed(1)}); ${band('Good').toFixed(1)}+ is good, ${band('Excellent')}+ excellent, under ${band('Below par')} poor. One goal against can cost any one player only so much, and goals are credited for the chance and the finish rather than for luck. Overtime is scaled back to five minutes.`

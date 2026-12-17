@@ -124,4 +124,4 @@ export function SeriesRecords({ players, size = 'md' }: { players: SessionPlayer
 }
 
 export const SERIES_RECORD_INFO =
-    "Each night is split into series: back-to-back games with the same two lineups. This is each player's series won – lost that night, best net record first. Split series count for neither side, and a single game counts as a series of one.";
+    "Each player's series won – lost that night (a series is back-to-back games with the same lineups). Split series count for neither side; a single game counts as a series.";

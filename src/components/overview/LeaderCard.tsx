@@ -9,6 +9,8 @@ import { Avatar } from '@/components/ui/primitives';
 import { cn } from '@/lib/utils';
 import { IconChip, TONE_CLASS, TONE_BAR, type Tone } from './tone';
 import { InfoTip } from './InfoTip';
+import { RatingRange, type AvgRating } from './RatingRange';
+import { RatingPopover } from '@/components/game/RatingPopover';
 
 export interface LeaderRow {
     who: Who;
@@ -17,6 +19,17 @@ export interface LeaderRow {
     sub?: string;
     /** Games behind the number, shown in the full leaderboard. */
     games?: number;
+    /** An average rating: shown as the pill + range bar, with its breakdown. */
+    rating?: AvgRating;
+    /** A single-game rating: shown as its pill, with that game's breakdown. */
+    line?: { gameId: string };
+}
+
+/** The row's number: a rating pill (with its breakdown) for ratings, else the text. */
+function Value({ r, size }: { r: LeaderRow; size: 'sm' | 'md' }): React.ReactElement | null {
+    if (r.rating) return <RatingRange rating={r.rating} playerId={r.who.id} name={r.who.name} size={size} />;
+    if (r.line && Number.isFinite(r.value)) return <RatingPopover value={r.value} size={size} name={r.who.name} gameId={r.line.gameId} playerId={r.who.id} />;
+    return null;
 }
 
 const gamesLabel = (n: number) => `${n} game${n === 1 ? '' : 's'}`;
@@ -46,6 +59,7 @@ export function LeaderCard({
     others = [],
     minGames,
     info,
+    more,
     asc = false
 }: {
     label: string;
@@ -59,6 +73,8 @@ export function LeaderCard({
     minGames?: number;
     /** Explanation shown behind an ⓘ for stats that need one. */
     info?: string;
+    /** Longer detail behind "More" in that ⓘ. */
+    more?: React.ReactNode;
     /** Lowest value leads (the bars then measure from the other end). */
     asc?: boolean;
 }): React.ReactElement {
@@ -84,7 +100,7 @@ export function LeaderCard({
                     <span className="text-fg-2 text-[13px] font-medium">{label}</span>
                     {info && (
                         <span className="pointer-events-auto relative z-10 ml-auto">
-                            <InfoTip text={info} />
+                            <InfoTip text={info} more={more} />
                         </span>
                     )}
                 </div>
@@ -110,7 +126,13 @@ export function LeaderCard({
                                     first.sub && <div className="text-fg-3 text-[12px]">{first.sub}</div>
                                 )}
                             </div>
-                            <span className="num ml-auto text-[24px] font-semibold tracking-tight">{first.display}</span>
+                            {first.rating || first.line ? (
+                                <span className="pointer-events-auto relative z-10 ml-auto">
+                                    <Value r={first} size="md" />
+                                </span>
+                            ) : (
+                                <span className="num ml-auto text-[24px] font-semibold tracking-tight">{first.display}</span>
+                            )}
                         </div>
                         {rest.length > 0 && (
                             <div className="border-line flex flex-col gap-1.5 border-t pt-2.5">
@@ -121,7 +143,13 @@ export function LeaderCard({
                                         </span>
                                         <Avatar name={r.who.name} src={r.who.img} size={18} className="!rounded-full" />
                                         <span className="text-fg-2 truncate">{r.who.name}</span>
-                                        <span className="num text-fg-3 ml-auto">{r.display}</span>
+                                        {r.rating || r.line ? (
+                                            <span className="pointer-events-auto relative z-10 ml-auto">
+                                                <Value r={r} size="sm" />
+                                            </span>
+                                        ) : (
+                                            <span className="num text-fg-3 ml-auto">{r.display}</span>
+                                        )}
                                     </div>
                                 ))}
                             </div>
@@ -307,7 +335,11 @@ function Row({
                 )}
             </div>
             <div className="shrink-0 text-right">
-                <div className={cn('num text-[15px] font-semibold tracking-tight', !lead && 'text-fg-2')}>{r.display}</div>
+                {r.rating || r.line ? (
+                    <Value r={r} size="sm" />
+                ) : (
+                    <div className={cn('num text-[15px] font-semibold tracking-tight', !lead && 'text-fg-2')}>{r.display}</div>
+                )}
                 {bar != null && r.sub && r.sub !== gamesLabel(r.games ?? -1) && (
                     <div className="text-fg-4 max-w-[9rem] truncate text-[11px]">{r.sub}</div>
                 )}

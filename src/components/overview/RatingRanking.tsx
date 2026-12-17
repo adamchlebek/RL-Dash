@@ -3,31 +3,28 @@ import type { RatingRow } from '@/lib/insights';
 import {
     DEFAULT_CALIBRATION,
     GOAL_BLAME_CAP,
+    RATING_CATEGORIES,
     RATING_EVENT,
     RATING_EVENTS,
-    RATING_PRIOR_GAMES,
     RATING_SCALE,
-    RATING_SHRINK_INFO,
+    RATING_AVG_INFO,
     RATING_TARGET_MEAN,
     RATING_UNCERTAINTY_INFO,
-    ratingBand,
+    RATING_EARLY_GAMES,
     type RatingCalibration
 } from '@/lib/rating';
+import { POWER_APM_INFO, POWER_INFO, POWER_MEAN, POWER_MORE, POWER_RATING_WEIGHT, POWER_SHRINK_GAMES, POWER_TIERS, powerTier, type PowerCell } from '@/lib/power';
 import { Avatar } from '@/components/ui/primitives';
 import { InfoTip } from './InfoTip';
-import { RatingPill } from './RatingPill';
+import { RatingPopover } from '@/components/game/RatingPopover';
+import { RatingRange } from './RatingRange';
+import { PowerPill } from './PowerPill';
 import { cn } from '@/lib/utils';
 
 const EVENT = RATING_EVENT;
-const PLUS = RATING_EVENTS.filter((e) => e.sign >= 0);
-const MINUS = RATING_EVENTS.filter((e) => e.sign < 0);
 
 const signed = (v: number, d = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(d)}`;
 
-/**
- * Everyone ranked by average match rating out of 10, with what pushed it up
- * and dragged it down, plus how the rating is worked out.
- */
 /** Where the self-tuning weights stand (ratingRetrain.ts), for the explainer. */
 export interface WeightStatus {
     /** Play-by-play games the last retrain saw (null = never run). */
@@ -46,21 +43,35 @@ function weightStatusText(w: WeightStatus): string {
     return `Using the hand-set weights: the last refit on ${w.games} games didn’t predict results better (${w.reason ?? 'kept'}).`;
 }
 
+/**
+ * Everyone ranked by Power (power.ts: a 1–99 overall for this group), with
+ * their average match rating, what pushed it up and dragged it down, plus how
+ * Power and the rating are worked out.
+ */
 export function RatingRanking({
     rows,
+    power,
     minGames,
     calibration = DEFAULT_CALIBRATION,
-    weights
+    weights,
+    teamSize
 }: {
     rows: RatingRow[];
+    /** Power per player id (powerCells). */
+    power: Record<string, PowerCell>;
     minGames: number;
     /** The live calibration: where games start and how much each event is worth. */
     calibration?: RatingCalibration;
     weights?: WeightStatus;
+    /** Rows are filtered to one mode (2 or 3): popovers break down the same games. */
+    teamSize?: number;
 }): React.ReactElement {
     const start = calibration.start;
-    const ranked = rows.filter((r) => r.games >= minGames);
-    const unranked = rows.filter((r) => r.games < minGames);
+    const pw = (id: string) => power[id];
+    const ranked = rows
+        .filter((r) => pw(r.playerId)?.power != null)
+        .sort((a, b) => (pw(a.playerId).rank ?? 0) - (pw(b.playerId).rank ?? 0));
+    const unranked = rows.filter((r) => pw(r.playerId)?.power == null);
     // Shared scale for the plus / minus bars.
     const span = Math.max(1, ...rows.map((r) => Math.max(r.plus, -r.minus)));
 
@@ -69,11 +80,15 @@ export function RatingRanking({
             <div className="panel overflow-hidden">
                 <div className="border-line text-fg-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-3 text-[13px]">
                     <span className="inline-flex items-center gap-1.5">
-                        Average match rating out of 10, adjusted for games played · at least {minGames} games to rank
-                        <InfoTip text={RATING_SHRINK_INFO} />
+                        Ranked by Power, 1–99 for this group · at least {minGames} games to rank
+                        <InfoTip text={POWER_INFO} more={POWER_MORE} />
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                        ± = how sure we are
+                        Rating = average match rating out of 10
+                        <InfoTip text={RATING_AVG_INFO} />
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                        Bar = likely range, hollow = early
                         <InfoTip text={RATING_UNCERTAINTY_INFO} />
                     </span>
                     <span className="ml-auto flex items-center gap-3 text-[12px]">
@@ -88,7 +103,7 @@ export function RatingRanking({
                 <ol>
                     {[...ranked, ...unranked].map((r, i) => {
                         const isRanked = i < ranked.length;
-                        const band = ratingBand(r.adjusted);
+                        const pc = pw(r.playerId);
                         const entries = Object.entries(r.events);
                         const ups = entries
                             .filter(([, v]) => v > 0.005)
@@ -127,12 +142,9 @@ export function RatingRanking({
                                         <span className="text-fg-3 text-[12px]">
                                             {r.games} games
                                         </span>
-                                        <span
-                                            className="flex items-center gap-1"
-                                            title="Last five games, oldest first"
-                                        >
-                                            {r.form.map((v, j) => (
-                                                <RatingPill key={j} value={v} size="sm" />
+                                        <span className="flex items-center gap-1" aria-label="Last five games, oldest first">
+                                            {r.formGames.map((g, j) => (
+                                                <RatingPopover key={j} value={g.rating} size="sm" name={r.name} gameId={g.gameId} playerId={r.playerId} />
                                             ))}
                                         </span>
                                     </div>
@@ -201,34 +213,46 @@ export function RatingRanking({
                                     </div>
                                 </div>
                                 <div className="flex flex-col items-end gap-1 pt-0.5">
-                                    <RatingPill value={r.adjusted} size="lg" />
-                                    <span
-                                        className="text-[11.5px] font-medium"
-                                        style={{ color: band.color }}
-                                    >
-                                        {band.label}
-                                    </span>
-                                    <span
-                                        className="num text-fg-3 inline-flex items-center gap-1 text-[11px]"
-                                        title={`One standard error. Likely range ${r.low.toFixed(1)}–${r.high.toFixed(1)}.`}
-                                    >
-                                        ± {r.se.toFixed(1)}
-                                        <IntervalBar low={r.low} high={r.high} mid={r.adjusted} color={band.color} />
-                                    </span>
-                                    <span
-                                        className="text-fg-3 text-[11px]"
-                                        title={`Plain average over ${r.games} games. The big number is adjusted toward ${RATING_TARGET_MEAN.toFixed(1)} for small samples (as if ${RATING_PRIOR_GAMES} ordinary games were added) and is what the ranking uses.`}
-                                    >
-                                        avg <span className="num">{r.rating.toFixed(2)}</span>
-                                    </span>
-                                    {r.best && (
-                                        <Link
-                                            href={`/games/${r.best.gameId}`}
-                                            className="text-fg-3 hover:text-fg text-[11px]"
+                                    {pc?.power != null ? (
+                                        <>
+                                            <PowerPill value={pc.power} size="lg" early={pc.early} />
+                                            <span
+                                                className="text-[11.5px] font-medium"
+                                                style={{ color: powerTier(pc.power).color }}
+                                            >
+                                                {pc.early ? 'Early · ' : ''}
+                                                {powerTier(pc.power).label}
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <span className="text-fg-3 max-w-[6.5rem] pt-1 text-right text-[11.5px] leading-snug">
+                                            needs {pc?.needs || minGames - r.games} more{' '}
+                                            {(pc?.needs || minGames - r.games) === 1 ? 'game' : 'games'}
+                                        </span>
+                                    )}
+                                    <RatingRange
+                                        rating={{ avg: r.rating, games: r.games, low: r.low, high: r.high, early: r.early }}
+                                        playerId={r.playerId}
+                                        name={r.name}
+                                        teamSize={teamSize}
+                                        className="mt-0.5"
+                                    />
+                                    {pc && (
+                                        <span
+                                            className="text-fg-3 text-[11px]"
+                                            title={`${POWER_APM_INFO} ${pc.apm >= 0 ? '+' : '−'}${Math.abs(pc.apm).toFixed(2)} goals a game.`}
                                         >
-                                            best{' '}
-                                            <span className="num">{r.best.rating.toFixed(1)}</span>
-                                        </Link>
+                                            team{' '}
+                                            <span className={cn('num', pc.apm >= 0.05 ? 'text-[#6ee7b7]' : pc.apm <= -0.05 ? 'text-[#ff9aa4]' : '')}>
+                                                {signed(pc.apm)}
+                                            </span>
+                                        </span>
+                                    )}
+                                    {r.best && (
+                                        <span className="text-fg-3 inline-flex items-center gap-1.5 text-[11px]">
+                                            best
+                                            <RatingPopover value={r.best.rating} size="sm" name={r.name} gameId={r.best.gameId} playerId={r.playerId} />
+                                        </span>
                                     )}
                                 </div>
                             </li>
@@ -236,10 +260,14 @@ export function RatingRanking({
                     })}
                 </ol>
                 <p className="border-line text-fg-3 border-t px-4 py-2.5 text-[12px]">
-                    Bars show average points per game added (right) and taken away (left) from the
-                    starting base. Chips are the biggest swings; pills are the last five games.
+                    Bars show average rating points per game added (right) and taken away (left)
+                    from the starting base. Chips are the biggest swings; pills are the last five
+                    games. &ldquo;team&rdquo; is how many goals a game their team does better with
+                    them on it (adjusted plus-minus).
                 </p>
             </div>
+
+            <PowerExplainer minGames={minGames} />
 
             <div className="panel grid grid-cols-1 gap-x-8 gap-y-6 p-5 md:grid-cols-2 xl:grid-cols-3">
                 <div className="flex flex-col gap-5 md:col-span-2 xl:col-span-1">
@@ -247,18 +275,18 @@ export function RatingRanking({
                         <h3 className="text-[15px] font-semibold">How the rating works</h3>
                         <p className="text-fg-2 mt-1.5 text-[13px] leading-relaxed">
                             A match rating out of 10, like football apps, built play by play from
-                            the replay.{' '}
+                            the replay, and {Math.round(POWER_RATING_WEIGHT * 100)}% of Power.{' '}
                             <span className="text-fg font-medium">
                                 Everyone starts every game on {start.toFixed(1)}
                             </span>
                             . Every touch is valued by how much it changed the chance of your team
                             scoring next versus theirs; goals, assists and saves add their own
                             credit; mistakes on and off the ball are charged at the moment they
-                            happen. Tap any rating in a game to see every moment. Your ranking is
-                            your average over all your games, adjusted toward{' '}
-                            {RATING_TARGET_MEAN.toFixed(1)} as if you&apos;d also played{' '}
-                            {RATING_PRIOR_GAMES} ordinary games, so a few big games can&apos;t top
-                            the table on their own (your plain average is shown under it).
+                            happen. Tap any rating in a game to see every moment. Your average
+                            rating is the plain average over all your games, the same number
+                            everywhere on the site, with a ± for how sure we are (tagged early up to{' '}
+                            {RATING_EARLY_GAMES} games); Power is what allows for how many games
+                            you&apos;ve played.
                         </p>
                     </div>
 
@@ -319,72 +347,151 @@ export function RatingRanking({
                     </ul>
                 </div>
 
-                <EventList title="Adds" events={PLUS} tone="plus" scale={calibration.scale} />
-                <EventList
-                    title="Takes away"
-                    events={MINUS}
-                    tone="minus"
-                    scale={calibration.scale}
-                />
+                <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2 md:col-span-2">
+                    <p className="text-fg-3 text-[12px] leading-relaxed sm:col-span-2">
+                        Every line that can move a rating, grouped by what it&apos;s about.{' '}
+                        <span className="inline-flex items-center gap-1">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" /> adds
+                        </span>{' '}
+                        ·{' '}
+                        <span className="inline-flex items-center gap-1">
+                            <span className="bg-loss h-1.5 w-1.5 rounded-full" /> takes away
+                        </span>{' '}
+                        ·{' '}
+                        <span className="inline-flex items-center gap-1">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#fbbf24]" /> either
+                        </span>
+                        . Lines tagged <ExperimentalTag /> are new and still being checked
+                        against results.
+                    </p>
+                    {RATING_CATEGORIES.map((c) => {
+                        const events = RATING_EVENTS.filter((e) => e.category === c);
+                        return events.length ? (
+                            <EventList key={c} title={c} events={events} scale={calibration.scale} />
+                        ) : null;
+                    })}
+                </div>
             </div>
         </div>
     );
 }
 
-/** A small bar on a fixed 5–9 scale showing the likely range (± 1.96 SE) and the estimate. */
-function IntervalBar({ low, high, mid, color }: { low: number; high: number; mid: number; color: string }): React.ReactElement {
-    const pos = (v: number) => `${((Math.min(9, Math.max(5, v)) - 5) / 4) * 100}%`;
+/** How Power is worked out, in four plain steps, plus the tiers. */
+function PowerExplainer({ minGames }: { minGames: number }): React.ReactElement {
+    const steps: [string, React.ReactNode][] = [
+        [
+            `How well you play (${Math.round(POWER_RATING_WEIGHT * 100)}%)`,
+            <>Your average match rating, pulled a little toward the group&apos;s average when you&apos;ve only played a few games.</>
+        ],
+        [
+            `How much you help your team win (${Math.round((1 - POWER_RATING_WEIGHT) * 100)}%)`,
+            <>
+                Your team&apos;s goal and xG difference per game when you play, adjusted for who you played with and
+                against (adjusted plus-minus, fitted over every game at once). Overtime counts as five minutes.
+            </>
+        ],
+        [
+            'Compared with the group',
+            <>
+                Both parts are compared with everyone else&apos;s, mixed {Math.round(POWER_RATING_WEIGHT * 100)}/{Math.round((1 - POWER_RATING_WEIGHT) * 100)}{' '}
+                and put on a 1–99 scale where {POWER_MEAN}{' '}
+                is the middle of the group. With few games you&apos;re pulled toward the middle (tagged early up to{' '}
+                {POWER_SHRINK_GAMES} games); under {minGames} {minGames === 1 ? 'game' : 'games'} there&apos;s no number yet.
+            </>
+        ],
+        [
+            'Relative, not absolute',
+            <>80 means one of the best in this group, not good at Rocket League. If everyone improves together, Power doesn&apos;t move.</>
+        ]
+    ];
     return (
-        <span className="bg-ink-3 relative inline-block h-1.5 w-12 rounded-full" aria-hidden>
-            <span
-                className="absolute top-0 h-full rounded-full opacity-50"
-                style={{ left: pos(low), right: `calc(100% - ${pos(high)})`, background: color }}
-            />
-            <span className="absolute top-[-1px] h-2 w-[2px] rounded-sm bg-white" style={{ left: pos(mid) }} />
+        <div className="panel flex flex-col gap-4 p-5">
+            <div className="flex items-center gap-1.5">
+                <h3 className="text-[15px] font-semibold">How Power works</h3>
+                <InfoTip text={POWER_INFO} more={POWER_MORE} />
+                <span className="text-fg-3 ml-1 text-[13px]">A 1–99 overall, like FIFA: who&apos;s the best player in this group right now</span>
+            </div>
+            <ol className="grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2 xl:grid-cols-4">
+                {steps.map(([title, body], i) => (
+                    <li key={title} className="flex gap-2.5">
+                        <span className="num bg-ink-3 text-fg-2 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold">
+                            {i + 1}
+                        </span>
+                        <div className="min-w-0">
+                            <div className="text-fg text-[13px] font-medium">{title}</div>
+                            <p className="text-fg-3 mt-0.5 text-[12.5px] leading-relaxed">{body}</p>
+                        </div>
+                    </li>
+                ))}
+            </ol>
+            <div className="border-line flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t pt-3 text-[12px]">
+                {POWER_TIERS.map((t, i) => (
+                    <span key={t.label} className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-sm" style={{ background: t.color }} />
+                        <span className="font-medium" style={{ color: t.color }}>
+                            {t.label}
+                        </span>
+                        <span className="num text-fg-3">
+                            {i === 0 ? `${t.min}+` : Number.isFinite(t.min) ? `${t.min}–${POWER_TIERS[i - 1].min - 1}` : `under ${POWER_TIERS[i - 1].min}`}
+                        </span>
+                    </span>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function ExperimentalTag({ what }: { what?: string }): React.ReactElement {
+    return (
+        <span
+            className="border-line text-fg-3 inline-flex shrink-0 items-center rounded border px-1 py-px text-[10px] leading-none font-medium tracking-wide uppercase"
+            title={what ? `Experimental: ${what}` : 'Experimental'}
+        >
+            {what ? `exp: ${what}` : 'experimental'}
         </span>
     );
 }
 
+const TONE = {
+    plus: { dot: 'bg-[#34d399]', rule: 'text-[#6ee7b7]/80' },
+    minus: { dot: 'bg-loss', rule: 'text-[#ff9aa4]/80' },
+    either: { dot: 'bg-[#fbbf24]', rule: 'text-[#fcd34d]/80' }
+} as const;
+
 function EventList({
     title,
     events,
-    tone,
     scale
 }: {
     title: string;
     events: typeof RATING_EVENTS;
-    tone: 'plus' | 'minus';
     scale: number;
 }): React.ReactElement {
     return (
         <div>
-            <div className="text-fg-3 mb-2 text-[12px]">{title}</div>
+            <div className="text-fg-2 mb-2 text-[12px] font-medium">{title}</div>
             <ul className="flex flex-col gap-1.5">
-                {events.map((e) => (
-                    <li
-                        key={e.key}
-                        className="grid grid-cols-[0.375rem_minmax(0,1fr)] items-center gap-x-2 text-[13px]"
-                    >
-                        <span
-                            className={cn(
-                                'h-1.5 w-1.5 rounded-full',
-                                tone === 'plus' ? 'bg-[#34d399]' : 'bg-loss'
-                            )}
-                        />
-                        <span className="flex min-w-0 items-center gap-1.5">
-                            <span className="text-fg-2 truncate">{e.label}</span>
-                            <InfoTip text={e.info} />
-                        </span>
-                        <span
-                            className={cn(
-                                'num col-start-2 text-[11.5px] leading-snug',
-                                tone === 'plus' ? 'text-[#6ee7b7]/80' : 'text-[#ff9aa4]/80'
-                            )}
+                {events.map((e) => {
+                    const tone = TONE[e.sign > 0 ? 'plus' : e.sign < 0 ? 'minus' : 'either'];
+                    return (
+                        <li
+                            key={e.key}
+                            className="grid grid-cols-[0.375rem_minmax(0,1fr)] items-center gap-x-2 text-[13px]"
                         >
-                            {e.rule(scale)}
-                        </span>
-                    </li>
-                ))}
+                            <span className={cn('h-1.5 w-1.5 rounded-full', tone.dot)} />
+                            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                <span className="text-fg-2 truncate">{e.label}</span>
+                                <InfoTip text={e.info} more={e.more} />
+                                {e.experimental && (
+                                    <ExperimentalTag what={e.experimental === true ? undefined : e.experimental} />
+                                )}
+                            </span>
+                            <span className={cn('num col-start-2 text-[11.5px] leading-snug', tone.rule)}>
+                                {e.rule(scale)}
+                            </span>
+                        </li>
+                    );
+                })}
             </ul>
         </div>
     );

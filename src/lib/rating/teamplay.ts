@@ -11,6 +11,7 @@
 import type { Analysis } from '../parser/types';
 import { FrameTrack, HALF_LENGTH, THIRD, closingSpeed, dist3, facing, sgn, type Car } from './track';
 import { teamValue } from './value';
+import type { TeamPillars } from './pillars';
 
 // ───────────────────────── thresholds ─────────────────────────
 
@@ -200,6 +201,38 @@ export function supportOf(tr: FrameTrack, team: 0 | 1, chIdx: number, supIdx: nu
         close,
         far
     };
+}
+
+// ───────────────────────── time to ball (shared, v7) ─────────────────────────
+
+/** TTB of every player at a track sample (ttb.ts ttbSampler), null = can't get there within 4 s. */
+export type TtbAt = (i: number) => (number | null)[];
+/** Seconds standing in for "can't get there" when comparing times. */
+const TTB_NEVER = 4.5;
+
+/**
+ * Who of these players gets to the ball later, by time to ball at sample i, and by how much.
+ * Null when neither can get there. Used for double commits (rating) and rotation order (chemistry).
+ */
+export function arrivalOrder(tr: FrameTrack, ttbAt: TtbAt, idxs: number[], i: number): { first: number; later: number; gap: number } | null {
+    if (idxs.length < 2) return null;
+    const row = ttbAt(i);
+    const ts = idxs.map((k) => ({ k, t: row[k] ?? TTB_NEVER })).sort((a, b) => a.t - b.t);
+    if (ts[0].t >= TTB_NEVER) return null;
+    return { first: ts[0].k, later: ts[1].k, gap: ts[1].t - ts[0].t };
+}
+
+/**
+ * Support by time: how much later than the nearest opponent the supporting teammate would
+ * reach the ball at sample i (positive = the opponents are there first). Null when nobody can.
+ */
+export function supportLag(tr: FrameTrack, ttbAt: TtbAt, team: 0 | 1, supIdx: number, i: number): number | null {
+    const row = ttbAt(i);
+    let opp = TTB_NEVER;
+    for (const p of tr.players) if (p.team !== team && row[p.idx] != null) opp = Math.min(opp, row[p.idx]!);
+    const sup = row[supIdx] ?? TTB_NEVER;
+    if (opp >= TTB_NEVER && sup >= TTB_NEVER) return null;
+    return sup - opp;
 }
 
 // ───────────────────────── touches & passes ─────────────────────────
@@ -543,6 +576,8 @@ export interface TeamPlayGame {
     /** Trios (3v3): frames with the last man ≥ 2,000 uu goal-side of the ball. */
     trio?: { frames: number; lastMan: number };
     clips: TeamClip[];
+    /** Chemistry v2 pillar counts (pillars.ts; parser v5+ analyses only). */
+    pillars?: TeamPillars;
 }
 
 export interface TeamPlayInputs {

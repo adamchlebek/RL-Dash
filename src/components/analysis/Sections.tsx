@@ -197,7 +197,7 @@ export function Duos({ a }: { a: Analysis }): React.ReactElement {
             <div className="panel p-4">
                 <div className="mb-3 flex items-center gap-1.5">
                     <h3 className="text-[14px] font-semibold">Skill-adjusted win %</h3>
-                    <InfoTip text="What the model expects each player to win with an average teammate against average opponents. It credits you for beating strong teams and doesn't punish you for weak teammates, unlike raw win %. Shrunk towards 50% until there are enough games." />
+                    <InfoTip text="The win % expected with an average teammate against average opponents: credit for beating strong teams, no penalty for weak teammates. Pulled toward 50% with few games." />
                 </div>
                 <ol className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
                     {strengths.map((s) => (
@@ -541,7 +541,7 @@ export function Archetypes({ a }: { a: Analysis }): React.ReactElement {
                 <div className="panel overflow-hidden">
                     <div className="flex items-center gap-1.5 px-4 pt-3 pb-1">
                         <h3 className="text-[14px] font-semibold">Whose style is changing</h3>
-                        <InfoTip text="Each player's first half of games vs their second half. The shift is the average size of the change across the style stats, in group standard deviations; each change has its own significance test." />
+                        <InfoTip text="How much each player's style changed between their first and second half of games. Bigger shift means a bigger change in how they play." />
                     </div>
                     <ol>
                         {x.shifts.map((s) => (

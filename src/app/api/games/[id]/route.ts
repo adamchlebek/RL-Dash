@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { checkUploadKey } from '@/lib/auth';
-import { deleteGame } from '@/lib/admin';
+import { afterDelete, deleteGame } from '@/lib/admin';
+import { kick, originOf } from '@/lib/jobs/reparse';
 
 export const runtime = 'nodejs';
 
@@ -11,6 +12,12 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     try {
         const deleted = await deleteGame(id);
         if (!deleted) return NextResponse.json({ error: 'Game not found' }, { status: 404 });
+        // Refit if the group shrank enough, then the tick rebuilds snapshots and warms the pages.
+        const origin = originOf(req);
+        after(async () => {
+            await afterDelete();
+            await kick(origin);
+        });
         return NextResponse.json({ deleted: true, gameId: id });
     } catch (error) {
         console.error(`delete game ${id}:`, error);

@@ -10,9 +10,10 @@
 import { cache } from 'react';
 import { prisma } from './prisma';
 import { FINISH, GOAL_STYLES, VICTIM_STYLES, tagValue, type FinishDim, type GoalShot, type GoalStyle, type VictimStyle } from './goalStyle';
-import { pooledWithinSd, rateGame, ratingStdError, shrunkRating } from './rating';
+import { addRating, emptyRatingSums, playerRating, pooledSdFromSums, rateGame, type RatingSums } from './rating';
 import { getRatingCalibration } from './ratingCalibration';
 import { getChemistry } from './chemistryQueries';
+import { cached } from './cache';
 
 /** A gap longer than this between games starts a new session. */
 export const SESSION_GAP_MIN = 60;
@@ -226,7 +227,7 @@ function summarize(games: LiteGame[], series: Series[]): Pick<Session, 'players'
     return { players, star };
 }
 
-export const getSessions = cache(async (): Promise<Session[]> => {
+const getSessionsUncached = cache(async (): Promise<Session[]> => {
     const games = await loadGames();
     const groups: LiteGame[][] = [];
     for (const g of games) {
@@ -266,7 +267,7 @@ export interface SeriesCareer {
 }
 
 /** Each player's series record across every session. */
-export async function getSeriesCareers(): Promise<SeriesCareer[]> {
+async function getSeriesCareersUncached(): Promise<SeriesCareer[]> {
     const map = new Map<string, SeriesCareer>();
     for (const s of await getSessions())
         for (const p of s.players) {
@@ -396,7 +397,7 @@ function goalVictims(data: unknown): Partial<Record<VictimStyle, string | null>>
     return ((data as { victim?: Partial<Record<VictimStyle, string | null>> } | null)?.victim ?? {}) as Partial<Record<VictimStyle, string | null>>;
 }
 
-export const getGoalProfiles = cache(async (): Promise<GoalProfile[]> => {
+const getGoalProfilesUncached = cache(async (): Promise<GoalProfile[]> => {
     const { goals, victimOf } = await loadGoals();
     const empty = () => Object.fromEntries(Object.keys(GOAL_STYLES).map((k) => [k, 0])) as Record<GoalStyle, number>;
     const group = empty();
@@ -541,7 +542,7 @@ export interface StyleVictim {
     by: Record<VictimStyle, { n: number; scorers: { playerId: string; name: string; n: number }[] }>;
 }
 
-export const getStyleVictims = cache(async (): Promise<StyleVictim[]> => {
+const getStyleVictimsUncached = cache(async (): Promise<StyleVictim[]> => {
     const { goals, victimOf } = await loadGoals();
     const map = new Map<string, StyleVictim>();
     for (const g of goals) {
@@ -589,7 +590,7 @@ export interface Pairing {
     chemistry: { score: number | null; early: boolean; vsExpected: number | null; strength: string | null; friction: string | null } | null;
 }
 
-export const getPairings = cache(async (): Promise<{ together: Pairing[]; against: Pairing[] }> => {
+const getPairingsUncached = cache(async (): Promise<{ together: Pairing[]; against: Pairing[] }> => {
     const [games, chem] = await Promise.all([loadGames(), getChemistry()]);
     const chemOf = (a: string, b: string): Pairing['chemistry'] => {
         const d = chem.duos
@@ -727,7 +728,7 @@ export interface SessionDetail {
 }
 
 /** The heavier per-night data the recap page needs on top of a Session. */
-export async function getSessionDetail(session: Session): Promise<SessionDetail> {
+async function getSessionDetailUncached(session: Session): Promise<SessionDetail> {
     const ids = session.games.map((g) => g.id);
     const [games, lines, goals] = await Promise.all([
         prisma.game.findMany({
@@ -812,15 +813,15 @@ export interface RatingRow {
     name: string;
     img: string | null;
     games: number;
-    /** Average match rating out of 10 (plain mean over their games). */
+    /** Average match rating out of 10 (plain mean over their games; playerRating). */
     rating: number;
-    /** Average shrunk toward an ordinary game for small samples (shrunkRating): what the ranking sorts by. */
-    adjusted: number;
-    /** One standard error of `adjusted` (ratingStdError with the group's pooled game-to-game SD). */
+    /** One standard error of `rating` (playerRating, the group's pooled game-to-game SD). */
     se: number;
-    /** `adjusted` ± 1.96 × se, for the interval bar. */
+    /** `rating` ± 1.96 × se, for the interval bar. */
     low: number;
     high: number;
+    /** Few games (RATING_EARLY_GAMES or fewer). */
+    early: boolean;
     /** Average points per game each event added or cost, by RATING_EVENTS key. */
     events: Record<string, number>;
     /** Average total of the positives / negatives per game. */
@@ -830,10 +831,12 @@ export interface RatingRow {
     worst: { gameId: string; rating: number } | null;
     /** Last five ratings, oldest first. */
     form: number[];
+    /** The same last five games, for linking each pill to its game. */
+    formGames: { gameId: string; rating: number }[];
 }
 
-/** Every player's average rating out of 10 and what pushed it up or down. `teamSize` filters by mode. */
-export async function getRatingBreakdown(teamSize?: number): Promise<RatingRow[]> {
+/** Every player's average rating out of 10 and what pushed it up or down. `teamSize` filters by mode (cached per request). */
+const getRatingBreakdownUncached = cache(async (teamSize?: number): Promise<RatingRow[]> => {
     const cal = await getRatingCalibration();
     const lines = await prisma.gamePlayer.findMany({
         where: teamSize ? { game: { teamSize } } : {},
@@ -863,31 +866,49 @@ export async function getRatingBreakdown(teamSize?: number): Promise<RatingRow[]
             player: { select: { name: true, imageUrl: true } }
         }
     });
-    type Acc = RatingRow & { n: number; sum: number; ratings: number[] };
+    type Acc = RatingRow & { s: RatingSums; ratings: number[]; ids: string[] };
     const map = new Map<string, Acc>();
     for (const l of lines) {
         const res = rateGame(l, l.game.duration, cal);
         let r = map.get(l.playerId);
         if (!r) {
-            r = { playerId: l.playerId, name: l.player.name, img: l.player.imageUrl, games: 0, rating: 0, adjusted: 0, se: 0, low: 0, high: 0, events: {}, plus: 0, minus: 0, best: null, worst: null, form: [], n: 0, sum: 0, ratings: [] };
+            r = { playerId: l.playerId, name: l.player.name, img: l.player.imageUrl, games: 0, rating: 0, se: 0, low: 0, high: 0, early: false, events: {}, plus: 0, minus: 0, best: null, worst: null, form: [], formGames: [], s: emptyRatingSums(), ratings: [], ids: [] };
             map.set(l.playerId, r);
         }
-        r.n++;
-        r.sum += res.rating;
+        addRating(r.s, res.rating);
         r.ratings.push(res.rating);
+        r.ids.push(l.gameId);
         for (const x of [...res.plus, ...res.minus]) r.events[x.key] = (r.events[x.key] ?? 0) + x.points;
         r.plus += res.plus.reduce((t, x) => t + x.points, 0);
         r.minus += res.minus.reduce((t, x) => t + x.points, 0);
         if (!r.best || res.rating > r.best.rating) r.best = { gameId: l.gameId, rating: res.rating };
         if (!r.worst || res.rating < r.worst.rating) r.worst = { gameId: l.gameId, rating: res.rating };
     }
-    const sdWithin = pooledWithinSd([...map.values()].map((r) => r.ratings));
+    const sdWithin = pooledSdFromSums([...map.values()].map((r) => r.s));
     return [...map.values()]
-        .map(({ n, sum, ratings, ...r }) => {
+        .map(({ s, ratings, ids, ...r }) => {
+            const n = s.games;
             for (const k of Object.keys(r.events)) r.events[k] /= n;
-            const adjusted = shrunkRating(sum, n);
-            const se = ratingStdError(n, sdWithin);
-            return { ...r, games: n, rating: sum / n, adjusted, se, low: adjusted - 1.96 * se, high: adjusted + 1.96 * se, plus: r.plus / n, minus: r.minus / n, form: ratings.slice(-5) };
+            const pr = playerRating(s, sdWithin);
+            return { ...r, games: n, rating: pr.avg!, se: pr.se, low: pr.low, high: pr.high, early: pr.early, plus: r.plus / n, minus: r.minus / n, form: ratings.slice(-5), formGames: ratings.slice(-5).map((rating, i) => ({ gameId: ids[ids.length - Math.min(5, ids.length) + i]!, rating })) };
         })
-        .sort((a, b) => b.adjusted - a.adjusted);
+        .sort((a, b) => b.rating - a.rating);
+});
+
+/** Cached until the data changes (src/lib/cache.ts); React cache() dedupes within a request. */
+export const getSessions = cache(cached('getSessions', getSessionsUncached));
+export const getGoalProfiles = cache(cached('getGoalProfiles', getGoalProfilesUncached));
+export const getStyleVictims = cache(cached('getStyleVictims', getStyleVictimsUncached));
+export const getPairings = cache(cached('getPairings', getPairingsUncached));
+export const getRatingBreakdown = cache(cached('getRatingBreakdown', getRatingBreakdownUncached));
+export const getSeriesCareers = cache(cached('getSeriesCareers', getSeriesCareersUncached));
+
+const sessionDetailById = cached('getSessionDetail', async (id: string): Promise<SessionDetail | null> => {
+    const s = await getSession(id);
+    return s ? getSessionDetailUncached(s) : null;
+});
+
+/** The heavier per-night data the recap page needs on top of a Session (cached by session id). */
+export async function getSessionDetail(session: Session): Promise<SessionDetail> {
+    return (await sessionDetailById(session.id)) ?? getSessionDetailUncached(session);
 }

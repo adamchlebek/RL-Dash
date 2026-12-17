@@ -5,6 +5,7 @@
  */
 import { cache } from 'react';
 import { prisma } from './prisma';
+import { cached } from './cache';
 
 /** How quickly you have to demo your demoer back for it to count as revenge (respawning takes ~3 s). */
 export const REVENGE_WINDOW_S = 20;
@@ -46,7 +47,7 @@ export interface DemoRevenge {
 }
 
 /** Every "you demoed me, so I demoed you back within 10 s" moment, and who does it most. */
-export const getDemoRevenge = cache(async (): Promise<DemoRevenge> => {
+const getDemoRevengeUncached = cache(async (): Promise<DemoRevenge> => {
     const demos = await prisma.gameEvent.findMany({
         where: { type: 'demo', playerId: { not: null }, targetId: { not: null } },
         orderBy: [{ gameId: 'asc' }, { time: 'asc' }],
@@ -142,7 +143,7 @@ export interface HallOfShame {
 const pct = (v: unknown) => (typeof v === 'number' ? `${Math.round(v * 100)}%` : null);
 
 /** The moments everyone wants to forget, each linkable into the 3D viewer. */
-export const getHallOfShame = cache(async (): Promise<HallOfShame> => {
+const getHallOfShameUncached = cache(async (): Promise<HallOfShame> => {
     const select = {
         gameId: true,
         time: true,
@@ -237,3 +238,7 @@ export const getHallOfShame = cache(async (): Promise<HallOfShame> => {
         revenge
     };
 });
+
+/** Cached until the data changes (src/lib/cache.ts); React cache() dedupes within a request. */
+export const getDemoRevenge = cache(cached('getDemoRevenge', getDemoRevengeUncached));
+export const getHallOfShame = cache(cached('getHallOfShame', getHallOfShameUncached));

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Award } from 'lucide-react';
 import type { GameListItem } from '@/lib/leaderQueries';
 import { Avatar } from '@/components/ui/primitives';
+import { RatingPopover } from '@/components/game/RatingPopover';
 import { LocalTime } from '@/components/ui/local-time';
 import { cn } from '@/lib/utils';
 import { fmtClock } from '@/lib/format';
@@ -19,11 +20,15 @@ function Side({ game, team }: { game: GameListItem; team: 0 | 1 }): React.ReactE
             {ps.map((p) => (
                 <div key={p.playerId} className={cn('flex max-w-full min-w-0 items-center gap-2', right && 'flex-row-reverse')}>
                     <Avatar name={p.name} src={p.player.imageUrl} team={team} size={20} className="!rounded-full" />
-                    <span className={cn('truncate text-[13px]', p.mvp ? 'font-medium text-fg' : 'text-fg-2')}>{p.name}</span>
+                    {p.rating != null && <RatingPopover value={p.rating} size="sm" name={p.name} gameId={game.id} playerId={p.playerId} />}
+                    <span className={cn('min-w-0 truncate text-[13px]', p.mvp ? 'font-medium text-fg' : 'text-fg-2')}>{p.name}</span>
                     {p.mvp && <Award className="h-3.5 w-3.5 shrink-0 text-gold" aria-label="MVP" />}
                     {p.goals > 0 && (
-                        <span className="num shrink-0 text-[12px] text-fg-3" title={`${p.goals} goal${p.goals === 1 ? '' : 's'}, ${p.assists} assist${p.assists === 1 ? '' : 's'}, ${p.saves} save${p.saves === 1 ? '' : 's'}`}>
-                            {p.goals}g
+                        <span
+                            className="num hidden shrink-0 text-[11.5px] text-fg-3 sm:inline"
+                            title={`${p.goals} goal${p.goals === 1 ? '' : 's'}, ${p.assists} assist${p.assists === 1 ? '' : 's'}, ${p.saves} save${p.saves === 1 ? '' : 's'}`}
+                        >
+                            {p.goals} {p.goals === 1 ? 'goal' : 'goals'}
                         </span>
                     )}
                 </div>

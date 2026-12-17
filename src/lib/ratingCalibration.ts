@@ -21,6 +21,7 @@
 import { cache } from 'react';
 import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
+import { RATING_LOCK, withLock } from './locks';
 import {
     DEFAULT_CALIBRATION,
     RATING_MODEL_VERSION,
@@ -96,23 +97,33 @@ export function refitReason(current: RatingCalibration | null, lines: number): R
     return null;
 }
 
-/**
- * Refit the calibration if it's due (see the file comment) or `refit` is set,
- * and rewrite every stored rating when it moved. Cheap otherwise (one count),
- * so it's safe to call after each ingest.
- */
-export async function recalibrateRatings({
-    refit = false,
-    weights
-}: {
+export interface RecalibrateOptions {
     refit?: boolean;
     /** New learned weights to apply (null = back to the hand-set weights); omitted = keep the stored ones for this model. */
     weights?: Record<string, number> | null;
-} = {}): Promise<{
+}
+export interface RecalibrateResult {
     calibration: RatingCalibration;
     updated: number;
     refitted: RefitReason | null;
-}> {
+}
+
+/**
+ * Refit the calibration if it's due (see the file comment) or `refit` is set,
+ * and rewrite every stored rating when it moved. Cheap otherwise (one count),
+ * so it's safe to call after each ingest. A refit holds RATING_LOCK (shared
+ * with the weight retrain) so two rewrites never interleave; throws
+ * LockBusyError if it can't get it within ~20 s.
+ */
+export async function recalibrateRatings(opts: RecalibrateOptions = {}): Promise<RecalibrateResult> {
+    const current = await storedCalibration();
+    const forced = opts.refit || opts.weights !== undefined;
+    if (!forced && !refitReason(current, await prisma.gamePlayer.count())) return { calibration: current ?? DEFAULT_CALIBRATION, updated: 0, refitted: null };
+    return withLock(RATING_LOCK, () => recalibrateRatingsLocked(opts));
+}
+
+/** recalibrateRatings for a caller that already holds RATING_LOCK (the weight retrain). */
+export async function recalibrateRatingsLocked({ refit = false, weights }: RecalibrateOptions = {}): Promise<RecalibrateResult> {
     const current = await storedCalibration();
     const reason: RefitReason | null = refit || weights !== undefined ? 'forced' : refitReason(current, await prisma.gamePlayer.count());
     if (!reason) return { calibration: current ?? DEFAULT_CALIBRATION, updated: 0, refitted: null };

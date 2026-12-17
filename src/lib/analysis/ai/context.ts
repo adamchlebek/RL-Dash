@@ -2,8 +2,11 @@
  * Compact JSON of the real numbers, for Claude to write from (and for the chat
  * tools to return). Rounded, short keys, no ids the model doesn't need.
  */
+import { minGamesFor } from '../../minGames';
+import { CHEM_MIN_GAMES, CHEM_SOLID_GAMES } from '@/lib/chemistry';
 import { getGoalProfiles, getPairings, getRatingBreakdown, getSessionDetail, getSessions, type Session } from '@/lib/insights';
 import { RATING_EVENTS } from '@/lib/rating';
+import { POWER_MEAN, POWER_SHRINK_GAMES } from '@/lib/power';
 import { FEATURE, FEATURES } from '../features';
 import type { Analysis } from '../index';
 import { EVIDENCE_LABEL, mean } from '../stats';
@@ -33,7 +36,9 @@ export function duoLine(d: Analysis['duos']['duos'][number]) {
         mode: `${d.mode}v${d.mode}`,
         games: d.games,
         wins: d.wins,
-        chemistry: d.score == null ? `not rated yet (needs 5 games)` : `${d.score}/100${d.early ? ' (early, under 10 games)' : ''}`,
+        chemistry: d.score == null ? `not rated yet (needs 5 games)` : `${d.score}/100 ± ${d.pm ?? '?'}${d.early ? ' (early, under 10 games)' : ''}`,
+        teamPlay: d.teamPlay == null ? null : `${d.teamPlay}/100 ± ${d.teamPlayPm ?? '?'}`,
+        pillarsVsAverage: d.score == null ? undefined : Object.fromEntries(d.pillars.map((p) => [p.label, p.z >= 0.1 ? 'better' : p.z <= -0.1 ? 'worse' : 'average'])),
         goalsPerGameVsExpected: r2(d.vsExpected),
         strength: d.strength,
         friction: d.friction,
@@ -45,12 +50,29 @@ export function duoLine(d: Analysis['duos']['duos'][number]) {
 export function teamsContext(a: Analysis) {
     const c = a.chemistry;
     return {
-        note: 'Chemistry is 0–100 where 50 is an ordinary pairing in this group; it blends how they play together in the replays (same-ball clashes, spacing, cover, backing up, passing and passing chains, getting in each other’s way) with results vs what their individual levels predict. Under 5 games together there is no score; under 10 it is early.',
+        note: `Two scores, both 0–100 where 50 is an ordinary pairing in this group. Team play is how well the pair plays together: seven pillars from the replays (structure: last man, dives, open net, support; rotation & challenge order: right man, same-ball clashes, hesitations, ball-side exits; defending together: stagger, cover; link-up & pressure; transitions; resources & set plays: boost sharing, kickoffs; results vs expected). Chemistry is the part that is about the pairing itself: what is left once each player’s usual level with anyone and the opponents are taken out. Both carry a ± from resampling their games; differences inside the ± are noise. Under ${CHEM_MIN_GAMES} games together there is no score; under ${CHEM_SOLID_GAMES} it is early.`,
         games: a.totals.games,
         duos: a.duos.duos.map((d) => duoLine(d)),
         trios: c.trios.map((t) => ({ trio: t.players.map((p) => p.name).join(' + '), games: t.games, wins: t.wins, chemistry: t.score == null ? 'not rated yet (needs 8 games)' : `${t.score}/100`, read: t.summary }))
     };
 }
+
+/** One player's Power for Claude: the 1–99 group overall, its rank and the two parts. */
+export function powerLine(a: Analysis, playerId: string) {
+    const r = a.power.rows.find((x) => x.playerId === playerId);
+    if (!r) return null;
+    if (r.power == null) return { power: `not rated yet (needs ${r.needs} more ${r.needs === 1 ? 'game' : 'games'})` };
+    return {
+        power: r.power,
+        powerRank: `${r.rank} of ${a.power.of}`,
+        early: r.early || undefined,
+        ratingPartZ: r2(r.zRating),
+        adjustedPlusMinusGoalsPerGame: r2(r.apm),
+        plusMinusPartZ: r2(r.zApm)
+    };
+}
+
+export const POWER_NOTE = `Power is a 1–99 overall relative to this group (like a FIFA overall): 60% average match rating, 40% adjusted plus-minus (team goal and xG difference per game with them on it, adjusted for teammates and opponents by ridge regression). ${POWER_MEAN} is the middle of the group; 80 means one of the best in this group, not good at Rocket League. Few games are pulled toward the middle ("early" up to ${POWER_SHRINK_GAMES} games). It is the headline ranking on the overview.`;
 
 /** Group-level summary of every analysis section. */
 export function groupContext(a: Analysis) {
@@ -58,6 +80,7 @@ export function groupContext(a: Analysis) {
     const arch = new Map(a.archetypes.archetypes.map((x) => [x.id, x.name]));
     return {
         totals: { games: a.totals.games, players: a.totals.players, nights: a.totals.nights, sample: a.totals.sample, first: a.totals.first?.toISOString().slice(0, 10), last: a.totals.last?.toISOString().slice(0, 10) },
+        powerNote: POWER_NOTE,
         players: a.duos.strengths.map((s) => {
             const c = a.form.consistency.find((x) => x.playerId === s.playerId);
             const f = a.form.rows.find((x) => x.playerId === s.playerId);
@@ -65,9 +88,13 @@ export function groupContext(a: Analysis) {
             return {
                 name: s.name,
                 games: s.games,
+                ...powerLine(a, s.playerId),
                 winPct: r1(s.winRate),
                 skillAdjustedWinPct: r1(s.impact),
-                avgRating: r2(c?.mean),
+                ...(() => {
+                    const m = a.means.find((x) => x.playerId === s.playerId);
+                    return { avgRating: r2(m?.rating), avgRatingSe: r2(m?.ratingSe), ratingEarly: m?.ratingEarly || undefined };
+                })(),
                 ratingSd: r2(c?.sd),
                 form: f ? { status: f.status, recentGames: f.recent.games, recentRating: r2(f.recent.rating), before: r2(f.before?.rating), evidence: ev(f.evidence), streak: f.streak } : null,
                 archetype: st?.archetype != null ? arch.get(st.archetype) : null,
@@ -107,7 +134,7 @@ export async function playerContext(a: Analysis, playerId: string) {
     if (!p) return null;
     const [pairings, profiles, ratings] = await Promise.all([getPairings(), getGoalProfiles(), getRatingBreakdown()]);
     const me = a.means.find((m) => m.playerId === playerId)!;
-    const others = a.means.filter((m) => m.games >= Math.min(3, Math.max(...a.means.map((x) => x.games))));
+    const others = a.means.filter((m) => m.games >= minGamesFor(a.means.map((x) => x.games)));
     const stats = FEATURES.map((f) => {
         const v = me.means[f.key];
         const vals = others.map((o) => o.means[f.key]).filter((x): x is number => x != null);
@@ -127,10 +154,12 @@ export async function playerContext(a: Analysis, playerId: string) {
     return {
         name: p.name,
         games: p.games,
+        ...powerLine(a, playerId),
+        powerNote: POWER_NOTE,
         winPct: r1(s?.winRate),
         skillAdjustedWinPct: r1(s?.impact),
         ratingRank: ratings.findIndex((x) => x.playerId === playerId) + 1 || null,
-        rating: rr ? { avg: r2(rr.rating), rankedOn: r2(rr.adjusted), best: r1(rr.best?.rating), worst: r1(rr.worst?.rating), sd: r2(c?.sd), lastFive: rr.form.map(r1), adds: Object.entries(rr.events).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, v]) => `${label(k)} +${r2(v)}/game`), costs: Object.entries(rr.events).filter(([, v]) => v < 0).sort((x, y) => x[1] - y[1]).slice(0, 3).map(([k, v]) => `${label(k)} ${r2(v)}/game`) } : null,
+        rating: rr ? { avg: r2(rr.rating), se: r2(rr.se), early: rr.early || undefined, best: r1(rr.best?.rating), worst: r1(rr.worst?.rating), sd: r2(c?.sd), lastFive: rr.form.map(r1), adds: Object.entries(rr.events).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, v]) => `${label(k)} +${r2(v)}/game`), costs: Object.entries(rr.events).filter(([, v]) => v < 0).sort((x, y) => x[1] - y[1]).slice(0, 3).map(([k, v]) => `${label(k)} ${r2(v)}/game`) } : null,
         form: f ? { status: f.status, recentGames: f.recent.games, recentRating: r2(f.recent.rating), recentWins: f.recent.wins, before: r2(f.before?.rating), evidence: ev(f.evidence), streak: f.streak } : null,
         archetype: arch ? { name: arch.name, blurb: arch.blurb } : null,
         standout: st?.traits.map((t) => `${t.label} ${t.z > 0 ? '+' : ''}${r1(t.z)}σ vs group (${t.display})`),

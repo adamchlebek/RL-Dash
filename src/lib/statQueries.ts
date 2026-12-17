@@ -3,8 +3,10 @@
  * the best single games, and every moment it happened (when it's an event).
  */
 import { prisma } from './prisma';
-import type { StatDef } from './statCatalog';
+import { STATS, type StatDef } from './statCatalog';
+import { cached } from './cache';
 import { miles, mph } from './format';
+import { playerRatings, type PlayerRating } from './rating';
 
 export interface StatPlayer {
     id: string;
@@ -17,6 +19,8 @@ export interface StatPlayer {
     /** Games where they recorded at least one (counts only). */
     gamesWith: number;
     best: { gameId: string; value: number } | null;
+    /** For the match rating: the site-wide average (playerRating), with ± and early. */
+    rating?: PlayerRating;
 }
 
 export interface StatGame {
@@ -68,7 +72,7 @@ export function fmtStat(stat: StatDef, v: number, per = true): string {
     }
 }
 
-export async function getStatDetail(stat: StatDef, teamSize?: number): Promise<StatDetail> {
+async function getStatDetailUncached(stat: StatDef, teamSize?: number): Promise<StatDetail> {
     const where = teamSize ? { game: { teamSize } } : {};
     const base = {
         id: true,
@@ -103,10 +107,13 @@ export async function getStatDetail(stat: StatDef, teamSize?: number): Promise<S
         const better = stat.asc ? v < (p.best?.value ?? Infinity) : v > (p.best?.value ?? -Infinity);
         if (better) p.best = { gameId: l.gameId, value: v };
     }
+    // Match rating: the same average, ± and early as everywhere else (playerRating).
+    const ratings = stat.column === 'rating' ? playerRatings((lines as Line[]).map((l) => ({ playerId: l.playerId, rating: val(l) }))) : null;
     const players = [...map.values()]
         .map(({ n, ...p }) => ({
             ...p,
-            value: stat.kind === 'max-speed' ? (p.best?.value ?? 0) : n ? (stat.kind === 'count' || stat.kind === 'seconds' || stat.kind === 'distance' ? p.total / p.games : p.total / n) : 0
+            ...(ratings?.get(p.id) ? { rating: ratings.get(p.id) } : {}),
+            value: ratings ? (ratings.get(p.id)?.avg ?? 0) : stat.kind === 'max-speed' ? (p.best?.value ?? 0) : n ? (stat.kind === 'count' || stat.kind === 'seconds' || stat.kind === 'distance' ? p.total / p.games : p.total / n) : 0
         }))
         .sort((a, b) => (stat.asc ? a.value - b.value : b.value - a.value));
 
@@ -170,4 +177,13 @@ export async function getStatDetail(stat: StatDef, teamSize?: number): Promise<S
         moments,
         totals: { all: players.reduce((t, p) => t + p.total, 0), games: gameCount, gamesWith }
     };
+}
+
+/** Cached by slug until the data changes (src/lib/cache.ts). */
+const statDetailBySlug = cached('getStatDetail', async (slug: string, teamSize?: number) =>
+    getStatDetailUncached(STATS.find((s) => s.slug === slug)!, teamSize)
+);
+
+export function getStatDetail(stat: StatDef, teamSize?: number): Promise<StatDetail> {
+    return STATS.some((s) => s.slug === stat.slug) ? statDetailBySlug(stat.slug, teamSize) : getStatDetailUncached(stat, teamSize);
 }

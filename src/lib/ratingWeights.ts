@@ -35,8 +35,12 @@
  */
 import { MOMENT_KINDS, type MomentKind } from './rating/plays';
 
-/** Lines held at 1.0: they count the outcome itself (or goals against), so they'd trivially predict it. */
-export const FIXED_KINDS: readonly MomentKind[] = ['goal', 'decisive', 'assist', 'result', 'lastBack', 'caughtOut', 'error'];
+/**
+ * Lines held at 1.0: they count the outcome itself (or goals against), so they'd trivially predict
+ * it; "afk" is information only (always 0 points). Every other line, the v7 ones included (clear
+ * quality, first to the ball, bumps, wasted aerials), is learnable.
+ */
+export const FIXED_KINDS: readonly MomentKind[] = ['goal', 'decisive', 'assist', 'result', 'lastBack', 'caughtOut', 'error', 'afk'];
 export const LEARNABLE_KINDS: readonly MomentKind[] = MOMENT_KINDS.filter((k) => !FIXED_KINDS.includes(k));
 
 /** Games needed before a fit can be adopted (roughly where LOGO error stops being dominated by a few games). */

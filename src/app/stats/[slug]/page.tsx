@@ -1,3 +1,6 @@
+import { RatingRange } from '@/components/overview/RatingRange';
+import { minGamesFor } from '@/lib/minGames';
+import { RatingPopover } from '@/components/game/RatingPopover';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
@@ -38,7 +41,7 @@ export default async function StatPage({
     const focus = (await searchParams).player;
     if (!stat) notFound();
     const d = await getStatDetail(stat);
-    const minGames = Math.min(3, Math.max(1, ...d.players.map((p) => p.games)));
+    const minGames = minGamesFor(d.players.map((p) => p.games));
     const ranked = d.players.filter((p) => p.games >= minGames);
     const others = d.players.filter((p) => p.games < minGames);
     const shown = (v: number) => fmtStat(stat, v, true);
@@ -140,7 +143,11 @@ export default async function StatPage({
                                         />
                                     </div>
                                 </div>
-                                <span className="num text-[17px] font-semibold tracking-tight">{shown(p.value)}</span>
+                                {p.rating ? (
+                                    <RatingRange rating={p.rating} playerId={p.id} name={p.name} size="md" />
+                                ) : (
+                                    <span className="num text-[17px] font-semibold tracking-tight">{shown(p.value)}</span>
+                                )}
                             </Link>
                         );
                     })}
@@ -162,7 +169,11 @@ export default async function StatPage({
                                         {date(g.playedAt)} · {g.score} · <span className={g.won ? 'text-[#34d399]' : 'text-loss'}>{g.won ? 'W' : 'L'}</span>
                                     </Link>
                                 </div>
-                                <span className="num text-[16px] font-semibold">{fmtStat(stat, g.value, false)}</span>
+                                {stat.column === 'rating' ? (
+                                    <RatingPopover value={g.value} size="md" name={g.name} gameId={g.gameId} playerId={g.playerId} />
+                                ) : (
+                                    <span className="num text-[16px] font-semibold">{fmtStat(stat, g.value, false)}</span>
+                                )}
                                 <Link
                                     href={watchHref(g.gameId, { player: g.gpId, moments: momentType })}
                                     className="bg-ink-3 text-fg-2 hover:bg-ink-4 hover:text-fg rounded-md p-1.5 transition-colors"

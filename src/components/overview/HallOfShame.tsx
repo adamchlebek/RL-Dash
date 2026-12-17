@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Play, Skull, Swords, Target, Wind } from 'lucide-react';
-import type { HallOfShame as Shame, ShameCount, ShameMoment } from '@/lib/roast';
+import { REVENGE_WINDOW_S, type HallOfShame as Shame, type ShameCount, type ShameMoment } from '@/lib/roast';
 import { Avatar } from '@/components/ui/primitives';
 import { watchHref } from '@/components/viewer/links';
 import { InfoTip } from './InfoTip';
@@ -122,7 +122,7 @@ export function HallOfShame({ data }: { data: Shame }): React.ReactElement {
                 unit="missed"
                 tally={data.tally.openNetMisses}
                 empty="Nobody has fluffed a sitter yet."
-                info="Shots that should have gone in and didn't: a very high chance of scoring as the ball left the car, or an empty net, with nobody touching it after and no goal a few seconds later. Sorted by how big the chance was."
+                info="Shots that should have gone in and didn't: near-certain chances or empty nets that nobody else touched. Biggest chances first."
             >
                 {data.openNetMisses.slice(0, WORST).map((m, i) => (
                     <MomentRow key={i} m={m} />
@@ -149,7 +149,7 @@ export function HallOfShame({ data }: { data: Shame }): React.ReactElement {
                 unit="own goals"
                 tally={data.tally.ownGoals}
                 empty="No own goals yet."
-                info="Goals where a defender's touch put it into their own net: the ball wasn't already going in, and no attacker touched it after. The game credits these to the other team, so this is who actually scored them."
+                info="Goals a defender put into their own net when the ball wasn't already going in. The game credits them to the other team; this is who really scored them."
             >
                 {data.ownGoals.slice(0, WORST).map((m, i) => (
                     <MomentRow key={i} m={m} />
@@ -162,7 +162,7 @@ export function HallOfShame({ data }: { data: Shame }): React.ReactElement {
                 unit="revenges"
                 tally={revengeTally}
                 empty="Nobody has got their demoer back yet."
-                info={`Demolishing the player who just demoed you, within 20 seconds (respawning takes about 3). Two players blowing each other up at the same moment is a trade, not revenge.${revenge.trades ? ` ${revenge.trades} trade${revenge.trades === 1 ? '' : 's'} so far.` : ''}`}
+                info={`Demoing the player who just demoed you, within ${REVENGE_WINDOW_S} seconds. Blowing each other up at the same moment is a trade, not revenge.${revenge.trades ? ` ${revenge.trades} trade${revenge.trades === 1 ? '' : 's'} so far.` : ''}`}
             >
                 {revenge.moments.slice(0, WORST).map((m, i) => (
                     <Link

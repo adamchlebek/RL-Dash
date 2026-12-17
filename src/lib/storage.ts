@@ -65,6 +65,22 @@ export async function getObject(key: string): Promise<Uint8Array | null> {
     }
 }
 
+/** Whether an object exists (HEAD, no download). */
+export async function hasObject(key: string): Promise<boolean> {
+    if (r2) {
+        const res = await r2.client.fetch(objectUrl(key), { method: 'HEAD' });
+        if (res.status === 404) return false;
+        if (!res.ok) throw new Error(`R2 HEAD ${key} failed: ${res.status}`);
+        return true;
+    }
+    try {
+        await fs.access(path.join(LOCAL_ROOT, key));
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 export async function deleteObject(key: string): Promise<void> {
     if (r2) {
         const res = await r2.client.fetch(objectUrl(key), { method: 'DELETE' });
@@ -89,6 +105,8 @@ function keyPrefix(): string {
 }
 
 export const rawKeyFor = (guid: string) => `${keyPrefix()}replays/${guid}.replay`;
+/** Precomputed 3D viewer frame data (src/lib/viewerData.ts); `version` is the codec version. */
+export const viewerKeyFor = (guid: string, version: number) => `${keyPrefix()}viewer/v${version}/${guid}.bin.gz`;
 export const analysisKeyFor = (guid: string, version: number) => `${keyPrefix()}analysis/v${version}/${guid}.json.gz`;
 
 export async function putJsonGz(key: string, json: Uint8Array): Promise<void> {

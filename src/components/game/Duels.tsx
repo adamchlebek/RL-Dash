@@ -75,9 +75,10 @@ export function Kickoffs({ game, clock, names }: { game: GameDetail; clock: Matc
                         <span className="flex min-w-0 items-center gap-2">
                             {duel ? (
                                 <>
-                                    <Who id={duel.playerId} names={names} dim={duel.team !== 0} />
+                                    {/* Blue side first, each name in its team colour. */}
+                                    <Who id={duel.team === 1 ? duel.targetId : duel.playerId} names={names} />
                                     <span className="shrink-0 text-fg-4">vs</span>
-                                    <Who id={duel.targetId} names={names} dim={duel.team !== 1} />
+                                    <Who id={duel.team === 1 ? duel.playerId : duel.targetId} names={names} />
                                 </>
                             ) : (
                                 <span className="text-fg-4">No contact</span>
@@ -254,57 +255,96 @@ function slots(n: number, team: number): { x: number; y: number }[] {
 
 export function PassNetwork({ game, names }: { game: GameDetail; names: Names }): React.ReactElement {
     const passes = game.events.filter((e) => e.type === 'pass' && e.playerId && e.targetId);
+    // Directed counts: who passed to whom. Nodes show passes made, so in 2v2 the two
+    // arrows (and two circles) differ instead of repeating the same total.
+    const made = new Map<string, number>();
+    const dir = new Map<string, number>();
+    for (const e of passes) {
+        made.set(e.playerId!, (made.get(e.playerId!) ?? 0) + 1);
+        const k = `${e.playerId}>${e.targetId}`;
+        dir.set(k, (dir.get(k) ?? 0) + 1);
+    }
     const nodes = [0, 1].flatMap((team) => {
         const ps = game.players.filter((p) => p.team === team);
         const pos = slots(ps.length, team);
-        return ps.map((p, i) => ({ p, ...pos[i], involvement: p.passes + p.passesReceived }));
+        return ps.map((p, i) => ({ p, ...pos[i], made: made.get(p.id) ?? 0 }));
     });
     const byId = new Map(nodes.map((n) => [n.p.id, n]));
-
-    const pairs = new Map<string, { a: string; b: string; ab: number; ba: number }>();
-    for (const e of passes) {
-        const [a, b] = [e.playerId!, e.targetId!].sort();
-        const key = `${a}|${b}`;
-        const pr = pairs.get(key) ?? { a, b, ab: 0, ba: 0 };
-        if (e.playerId === a) pr.ab++;
-        else pr.ba++;
-        pairs.set(key, pr);
-    }
-    const edges = [...pairs.values()].sort((x, y) => y.ab + y.ba - (x.ab + x.ba));
-    const maxEdge = Math.max(1, ...edges.map((e) => e.ab + e.ba));
-    const maxInv = Math.max(1, ...nodes.map((n) => n.involvement));
+    const arrows = [...dir.entries()]
+        .map(([k, n]) => {
+            const [from, to] = k.split('>');
+            return { from, to, n };
+        })
+        .filter((a) => byId.get(a.from) && byId.get(a.to) && byId.get(a.from)!.p.team === byId.get(a.to)!.p.team);
+    const maxArrow = Math.max(1, ...arrows.map((a) => a.n));
+    const maxMade = Math.max(1, ...nodes.map((n) => n.made));
+    const radius = (n: { made: number }) => 15 + (n.made / maxMade) * 11;
+    const teamTotal = (t: number) => arrows.filter((a) => byId.get(a.from)!.p.team === t).reduce((s, a) => s + a.n, 0);
 
     return (
         <div className="flex flex-col gap-4">
             <svg viewBox={`0 0 ${NET_W} ${NET_H}`} className="h-auto w-full" role="img" aria-label="Passing network">
+                <defs>
+                    {(['blue', 'orange'] as const).map((c) => (
+                        <marker key={c} id={`pn-${c}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+                            <path d="M0 0 L10 5 L0 10 z" fill={`var(--${c})`} />
+                        </marker>
+                    ))}
+                </defs>
                 <rect x={0} y={0} width={NET_W / 2 - 4} height={NET_H} rx={12} fill="rgb(59 140 255 / 0.05)" />
                 <rect x={NET_W / 2 + 4} y={0} width={NET_W / 2 - 4} height={NET_H} rx={12} fill="rgb(255 122 46 / 0.05)" />
-                {edges.map((e) => {
-                    const A = byId.get(e.a);
-                    const B = byId.get(e.b);
-                    if (!A || !B) return null;
-                    const n = e.ab + e.ba;
-                    const color = A.p.team === 0 ? 'var(--blue)' : 'var(--orange)';
-                    const mx = (A.x + B.x) / 2;
-                    const my = (A.y + B.y) / 2;
+                {[0, 1].map((t) => (
+                    <text key={t} x={t === 0 ? 16 : NET_W / 2 + 20} y={24} fontSize={12} fill="var(--fg-3)">
+                        {teamTotal(t)} pass{teamTotal(t) === 1 ? '' : 'es'}
+                    </text>
+                ))}
+                {arrows.map((a) => {
+                    const A = byId.get(a.from)!;
+                    const B = byId.get(a.to)!;
+                    const c = A.p.team === 0 ? 'blue' : 'orange';
+                    const dx = B.x - A.x;
+                    const dy = B.y - A.y;
+                    const len = Math.hypot(dx, dy) || 1;
+                    const ux = dx / len;
+                    const uy = dy / len;
+                    // Each direction is its own curved lane on one side of the pair.
+                    const nx = -uy;
+                    const ny = ux;
+                    const off = 16;
+                    const x1 = A.x + ux * (radius(A) + 4) + nx * 6;
+                    const y1 = A.y + uy * (radius(A) + 4) + ny * 6;
+                    const x2 = B.x - ux * (radius(B) + 8) + nx * 6;
+                    const y2 = B.y - uy * (radius(B) + 8) + ny * 6;
+                    const cx = (A.x + B.x) / 2 + nx * off * 2;
+                    const cy = (A.y + B.y) / 2 + ny * off * 2;
+                    const lx = (A.x + B.x) / 2 + nx * off * 1.45;
+                    const ly = (A.y + B.y) / 2 + ny * off * 1.45;
                     return (
-                        <g key={`${e.a}${e.b}`}>
-                            <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke={color} strokeOpacity={0.55} strokeWidth={2 + (n / maxEdge) * 10} strokeLinecap="round" />
-                            <rect x={mx - 15} y={my - 11} width={30} height={22} rx={11} fill="var(--ink-1)" stroke={color} strokeWidth={1.5} />
-                            <text x={mx} y={my + 4.5} textAnchor="middle" fontSize={13} fontWeight={700} fill="var(--fg)">
-                                {n}
+                        <g key={`${a.from}>${a.to}`}>
+                            <path
+                                d={`M${x1} ${y1} Q${cx} ${cy} ${x2} ${y2}`}
+                                fill="none"
+                                stroke={`var(--${c})`}
+                                strokeOpacity={0.6}
+                                strokeWidth={1.5 + (a.n / maxArrow) * 6}
+                                strokeLinecap="round"
+                                markerEnd={`url(#pn-${c})`}
+                            />
+                            <rect x={lx - 13} y={ly - 10} width={26} height={20} rx={10} fill="var(--ink-1)" stroke={`var(--${c})`} strokeWidth={1.25} />
+                            <text x={lx} y={ly + 4.5} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--fg)">
+                                {a.n}
                             </text>
                         </g>
                     );
                 })}
                 {nodes.map((n) => {
-                    const r = 14 + (n.involvement / maxInv) * 12;
+                    const r = radius(n);
                     const color = n.p.team === 0 ? 'var(--blue)' : 'var(--orange)';
                     return (
                         <g key={n.p.id}>
                             <circle cx={n.x} cy={n.y} r={r} fill={color} stroke="var(--ink-1)" strokeWidth={3} />
                             <text x={n.x} y={n.y + 4.5} textAnchor="middle" fontSize={13} fontWeight={700} fill="#fff">
-                                {n.involvement}
+                                {n.made}
                             </text>
                             <text x={n.x} y={n.y + r + 16} textAnchor="middle" fontSize={13} fontWeight={500} fill="var(--fg-2)">
                                 {n.p.name.length > 16 ? `${n.p.name.slice(0, 15)}…` : n.p.name}
@@ -313,26 +353,35 @@ export function PassNetwork({ game, names }: { game: GameDetail; names: Names })
                     );
                 })}
             </svg>
-            {edges.length ? (
-                <div className="grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
-                    {edges.flatMap((e) =>
-                        [
-                            [e.a, e.b, e.ab],
-                            [e.b, e.a, e.ba]
-                        ].map(([from, to, n]) => (
-                            <Link
-                                key={`${from}>${to}`}
-                                href={watchHref(game.id, { player: from as string, moments: 'pass' })}
-                                prefetch={false}
-                                className="group flex min-w-0 items-center gap-2 text-[13px]"
-                            >
-                                <Who id={from as string} names={names} />
-                                <span className="shrink-0 text-fg-4">→</span>
-                                <Who id={to as string} names={names} dim />
-                                <span className="num ml-auto shrink-0 font-semibold">{n}</span>
-                            </Link>
-                        ))
-                    )}
+            <p className="text-fg-4 -mt-2 text-[12px]">Circles: passes each player made. Arrows: who they went to.</p>
+            {arrows.length ? (
+                <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
+                    {[0, 1].map((t) => {
+                        const rows = arrows.filter((a) => byId.get(a.from)!.p.team === t).sort((x, y) => y.n - x.n);
+                        const tot = teamTotal(t);
+                        return (
+                            <div key={t} className="flex flex-col gap-1.5">
+                                {rows.length ? (
+                                    rows.map((a) => (
+                                        <Link
+                                            key={`${a.from}>${a.to}`}
+                                            href={watchHref(game.id, { player: a.from, moments: 'pass' })}
+                                            prefetch={false}
+                                            className="group flex min-w-0 items-center gap-2 text-[13px]"
+                                        >
+                                            <Who id={a.from} names={names} />
+                                            <span className="shrink-0 text-fg-4">→</span>
+                                            <Who id={a.to} names={names} dim />
+                                            <span className="num ml-auto shrink-0 text-[12px] text-fg-4">{tot ? `${Math.round((a.n / tot) * 100)}%` : ''}</span>
+                                            <span className="num w-5 shrink-0 text-right font-semibold">{a.n}</span>
+                                        </Link>
+                                    ))
+                                ) : (
+                                    <span className="text-[13px] text-fg-4">No passes for {t === 0 ? 'blue' : 'orange'}.</span>
+                                )}
+                            </div>
+                        );
+                    })}
                 </div>
             ) : (
                 <p className="text-[13px] text-fg-4">No completed passes between teammates.</p>

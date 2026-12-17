@@ -1,6 +1,6 @@
 [package]
 name = "rlparse"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 description = "Rocket League replay analysis for RL Dash (subtr-actor → WebAssembly)"
 publish = false

@@ -3,6 +3,8 @@
 import { useUploads } from '@/components/upload/UploadProvider';
 import { KeyForm, SkippedSummary, UploadRow } from '@/components/upload/UploadTray';
 import { Panel, Section } from '@/components/ui/primitives';
+import { ReparseJob } from '@/components/upload/ReparseJob';
+import { MIN_YEAR } from '@/lib/replayHeader';
 
 export default function UploadPage(): React.ReactElement {
     const { openPicker, items, uploadKey, setUploadKey, counts } = useUploads();
@@ -35,9 +37,16 @@ export default function UploadPage(): React.ReactElement {
                             Drop or choose replays
                         </span>
                         <span className="text-fg-3 text-[13px]">
-                            .replay files or whole folders · private 2026 matches only
+                            .replay files or whole folders · private {MIN_YEAR}+ matches only
                         </span>
                     </button>
+                )}
+
+                {uploadKey && (
+                    <Panel className="p-5">
+                        <p className="label mb-3">Re-parse</p>
+                        <ReparseJob />
+                    </Panel>
                 )}
 
                 {uploadKey && (

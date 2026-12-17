@@ -1,9 +1,11 @@
 import { cache } from 'react';
+import { minGamesFor } from './minGames';
 import { prisma } from './prisma';
 import { BOOST_PADS, nearestPad } from './field';
 import type { GameRef, StatRecord, Who } from './aggregate';
-import { RATING_TYPICAL, pooledWithinSd, rateGame, ratingStdError, shrunkRating } from './rating';
+import { RATING_TYPICAL, playerRatings, rateGame, type PlayerRating } from './rating';
 import { getRatingCalibration } from './ratingCalibration';
+import { cached } from './cache';
 
 /**
  * Reads for /players and /players/[id]. Everything is computed in JS from a
@@ -32,9 +34,11 @@ export interface PlayerCard {
     firstPlayed: string;
     lastPlayed: string;
     modes: number[]; // team sizes played
+    /** Average rating, the same number as everywhere (playerRating). */
+    rating: PlayerRating;
 }
 
-export async function getPlayersIndex(): Promise<PlayerCard[]> {
+async function getPlayersIndexUncached(): Promise<PlayerCard[]> {
     const lines = await prisma.gamePlayer.findMany({
         select: {
             playerId: true,
@@ -47,6 +51,7 @@ export async function getPlayersIndex(): Promise<PlayerCard[]> {
             shots: true,
             score: true,
             demos: true,
+            rating: true,
             player: { select: { imageUrl: true } },
             game: { select: { playedAt: true, teamSize: true } }
         },
@@ -74,7 +79,8 @@ export async function getPlayersIndex(): Promise<PlayerCard[]> {
                 form: [],
                 firstPlayed: l.game.playedAt.toISOString(),
                 lastPlayed: l.game.playedAt.toISOString(),
-                modes: []
+                modes: [],
+                rating: { avg: null, games: 0, se: 0, low: 0, high: 0, early: false }
             };
             map.set(l.playerId, p);
         }
@@ -95,7 +101,8 @@ export async function getPlayersIndex(): Promise<PlayerCard[]> {
         p.lastPlayed = l.game.playedAt.toISOString();
         if (!p.modes.includes(l.game.teamSize)) p.modes.push(l.game.teamSize);
     }
-    return [...map.values()].map((p) => ({ ...p, modes: p.modes.sort() }));
+    const ratings = playerRatings(lines);
+    return [...map.values()].map((p) => ({ ...p, modes: p.modes.sort(), rating: ratings.get(p.id) ?? p.rating }));
 }
 
 // ───────────────────────────── Profile ─────────────────────────────
@@ -323,7 +330,7 @@ export interface GearInfo {
     avgPing: number | null;
 }
 
-export const getPlayerProfile = cache(async (id: string) => {
+const getPlayerProfileUncached = cache(async (id: string) => {
     const [lines, mine, comebackGames, cal] = await Promise.all([
         loadLines(),
         prisma.gamePlayer.findMany({
@@ -591,7 +598,7 @@ export const getPlayerProfile = cache(async (id: string) => {
     });
 
     // ── Insights: defense, kickoffs, ball control, rating (vs the group) ──
-    const rateMin = Math.min(3, Math.max(1, ...everyone.map((a) => a.games)));
+    const rateMin = minGamesFor(everyone.map((a) => a.games));
     const pool = everyone.filter((a) => a.games >= rateMin || a.id === id);
     /** Mean of a nullable column per player (only games where it was recorded). */
     const meanOf = (pick: (l: Line) => number | null | undefined) => {
@@ -695,15 +702,9 @@ export const getPlayerProfile = cache(async (id: string) => {
         longest: longestLine && longestLine.longestCarry > 0 ? { value: longestLine.longestCarry, gameId: longestLine.gameId, gp: longestLine.id } : null
     };
 
-    const ratingMean = meanOf((l) => l.rating);
-    // Ranked on the average shrunk toward an ordinary game for small samples (shrunkRating).
-    const ratingN = new Map<string, number>();
-    for (const l of lines) if (l.rating != null) ratingN.set(l.playerId, (ratingN.get(l.playerId) ?? 0) + 1);
-    const ratingAdjusted = (pid: string) => {
-        const m = ratingMean(pid);
-        const n = ratingN.get(pid) ?? 0;
-        return m == null ? null : shrunkRating(m * n, n);
-    };
+    // The site-wide average rating (playerRating): plain average, ± and early.
+    const avgRatings = playerRatings(lines);
+    const noRating = { avg: null, games: 0, se: 0, low: 0, high: 0, early: false };
     const ratedGames: RatedGame[] = myLines
         .filter((l) => l.rating != null)
         .map((l) => ({ gameId: l.gameId, gp: l.id, at: l.game.playedAt.toISOString(), rating: l.rating!, won: l.won, score: l.score, goals: l.goals, assists: l.assists, saves: l.saves }));
@@ -727,14 +728,10 @@ export const getPlayerProfile = cache(async (id: string) => {
     for (const a of pool) for (const [k, v] of Object.entries(avgEvents(a.id))) groupEvents[k] = (groupEvents[k] ?? 0) + v / pool.length;
     const totalOf = (ev: Record<string, number>, sign: 1 | -1) => Object.values(ev).reduce((t, v) => (Math.sign(v) === sign ? t + v : t), 0);
     const rating = {
-        stat: vs('rating', 'Rating', (a) => ratingAdjusted(a.id), (v) => v.toFixed(1)),
-        /** Plain average over their rated games (stat.value is the adjusted one the ranking uses). */
-        plain: ratingMean(id),
-        /** One standard error of the adjusted average (ratingStdError, group-pooled game-to-game SD). */
-        se: ratingStdError(
-            ratedGames.length,
-            pooledWithinSd([...new Set(lines.map((l) => l.playerId))].map((pid) => lines.filter((l) => l.playerId === pid && l.rating != null).map((l) => l.rating!)))
-        ),
+        /** Ranked by average rating (the plain average, playerRating). */
+        stat: vs('rating', 'Average rating', (a) => avgRatings.get(a.id)?.avg ?? null, (v) => v.toFixed(1)),
+        /** Their average rating with its ± and early flag (playerRating). */
+        avg: avgRatings.get(id) ?? noRating,
         games: ratedGames,
         best: byRating[0] ? { ...byRating[0], game: ref(byRating[0].gameId) } : null,
         worst: byRating.length > 1 ? { ...byRating.at(-1)!, game: ref(byRating.at(-1)!.gameId) } : null,
@@ -786,7 +783,7 @@ export const getPlayerProfile = cache(async (id: string) => {
         xg: { xg: me.xg, goals: me.xgGoals, shots: me.xgShots, games: me.xgGames },
         teamTracked: me.teamTracked,
         teamLines: myLines.filter((l) => l.game.teamSize > 1).reduce(
-            (s, l) => ({ first: s.first + l.timeFirstMan, second: s.second + l.timeSecondMan, third: s.third + l.timeThirdMan, three: s.three || l.game.teamSize === 3 }),
+            (s, l) => ({ first: s.first + l.timeFirstMan, second: s.second + l.timeSecondMan, third: s.third + l.timeThirdMan, three: s.three || l.game.teamSize >= 3 }),
             { first: 0, second: 0, third: 0, three: false }
         ),
         compare,
@@ -811,3 +808,7 @@ export const getPlayerProfile = cache(async (id: string) => {
 });
 
 export type PlayerProfile = Extract<NonNullable<Awaited<ReturnType<typeof getPlayerProfile>>>, { empty: false }>;
+
+/** Cached until the data changes (src/lib/cache.ts); React cache() dedupes within a request. */
+export const getPlayersIndex = cache(cached('getPlayersIndex', getPlayersIndexUncached));
+export const getPlayerProfile = cache(cached('getPlayerProfile', getPlayerProfileUncached));

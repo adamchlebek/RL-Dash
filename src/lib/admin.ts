@@ -6,7 +6,10 @@ import { MIN_GAMES } from './ratingWeights';
 import { refreshSteamAvatars, type AvatarRefreshResult } from './avatars';
 import { analyzeReplay } from './parser/analyze';
 import { guidOf, ingestAnalysis } from './ingest';
-import { analysisKeyFor, deleteObject, getObject, putJsonGz, rawKeyFor, storageBackend } from './storage';
+import { analysisKeyFor, deleteObject, getObject, hasObject, putJsonGz, rawKeyFor, storageBackend, viewerKeyFor } from './storage';
+import { storeViewerData, VIEWER_DATA_VERSION } from './viewerData';
+import { invalidateData } from './cache';
+import { markNeedsRecompute } from './jobs/reparse';
 
 /** Admin operations behind the upload password: avatars, re-analysis, deletes, status. */
 
@@ -15,8 +18,11 @@ export function refreshAvatars(opts: { all?: boolean } = {}): Promise<AvatarRefr
 }
 
 /**
- * Best effort, call after a successful ingest: fetch Steam pictures for this
- * game's players that don't have one yet. Never throws.
+ * Best effort, call after a successful ingest (inside `after()`): fetch Steam
+ * pictures for this game's players that don't have one yet, rate against the
+ * calibration (refitting when due), retrain weights when due, then drop the
+ * page cache (the job tick that follows rebuilds snapshots and warms pages).
+ * Never throws; rating work that fails is marked for the job runner to retry.
  */
 export async function afterIngest(gameId: string): Promise<void> {
     try {
@@ -33,6 +39,7 @@ export async function afterIngest(gameId: string): Promise<void> {
         await recalibrateRatings();
     } catch (error) {
         console.warn(`afterIngest ${gameId}: rating recalibration failed`, error);
+        await markNeedsRecompute(`recalibration after ${gameId}`, error);
     }
     // Self-tuning weights: debounced (every ~5 new games), cheap, and only re-rates when the weights change.
     try {
@@ -40,7 +47,40 @@ export async function afterIngest(gameId: string): Promise<void> {
         if (r.ran) console.log(`afterIngest ${gameId}: rating weights ${r.diagnostics.decision} (${r.diagnostics.reason}) · ${r.updated} ratings updated`);
     } catch (error) {
         console.warn(`afterIngest ${gameId}: rating weight retrain failed`, error);
+        await markNeedsRecompute(`retrain after ${gameId}`, error);
     }
+    invalidateData('after ingest');
+}
+
+/**
+ * Fill the page cache for the main pages right after it was dropped, so the
+ * next visitor gets a warm page. Best effort.
+ */
+export async function warmCaches(): Promise<void> {
+    const [{ getOverview, getInsightSums }, { getLeaderData }, insights, { getChemistry }, { getPower }, { getPlayersIndex }, { getHallOfShame }] = await Promise.all([
+        import('./aggregate'),
+        import('./leaderQueries'),
+        import('./insights'),
+        import('./chemistryQueries'),
+        import('./powerQueries'),
+        import('./playerQueries'),
+        import('./roast')
+    ]);
+    const t = Date.now();
+    await Promise.allSettled([
+        getOverview('all'),
+        getInsightSums('all'),
+        getLeaderData('all', 'UTC'),
+        insights.getSessions(),
+        insights.getGoalProfiles(),
+        insights.getRatingBreakdown(),
+        insights.getPairings(),
+        getChemistry(),
+        getPower(),
+        getPlayersIndex(),
+        getHallOfShame()
+    ]);
+    if (process.env.NODE_ENV !== 'production') console.log(`cache: warmed in ${Date.now() - t} ms`);
 }
 
 export type ReanalyzeOutcome = { id: string; name: string; status: 'replaced' | 'skipped' | 'failed'; message?: string };
@@ -69,6 +109,8 @@ export async function reanalyzeGame(id: string): Promise<ReanalyzeOutcome> {
             replace: true
         });
         if (game.analysisKey && game.analysisKey !== analysisKey) await deleteObject(game.analysisKey).catch(() => {});
+        // The 3D viewer's frame data (keyed by codec version, so only built when missing).
+        if (!(await hasObject(viewerKeyFor(guid, VIEWER_DATA_VERSION)).catch(() => true))) await storeViewerData(guid, bytes);
         return { id, name, status: 'replaced' };
     } catch (error) {
         console.error(`reanalyze ${id}:`, error);
@@ -78,12 +120,24 @@ export async function reanalyzeGame(id: string): Promise<ReanalyzeOutcome> {
 
 /** Delete a game (stats and events cascade) and its stored objects. Players stay. */
 export async function deleteGame(id: string): Promise<boolean> {
-    const game = await prisma.game.findUnique({ where: { id }, select: { rawKey: true, analysisKey: true } });
+    const game = await prisma.game.findUnique({ where: { id }, select: { rawKey: true, analysisKey: true, guid: true } });
     if (!game) return false;
     await prisma.game.delete({ where: { id } });
-    const keys = [game.rawKey, game.analysisKey].filter((k): k is string => !!k);
+    invalidateData('game deleted');
+    const keys = [game.rawKey, game.analysisKey, viewerKeyFor(game.guid, VIEWER_DATA_VERSION)].filter((k): k is string => !!k);
     await Promise.all(keys.map((k) => deleteObject(k).catch((e) => console.warn(`delete ${k}:`, e))));
     return true;
+}
+
+/** After a delete (inside `after()`): refit the ratings if that's due now. */
+export async function afterDelete(): Promise<void> {
+    try {
+        const r = await recalibrateRatings();
+        if (r.updated > 0) invalidateData('recalibrated after delete');
+    } catch (error) {
+        console.warn('afterDelete: rating recalibration failed', error);
+        await markNeedsRecompute('recalibration after delete', error);
+    }
 }
 
 export async function adminStatus() {

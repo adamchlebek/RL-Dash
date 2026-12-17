@@ -2,6 +2,7 @@
  * Everything the site search can find, built on the server from the DB.
  * Dates are sent as ISO strings; the browser turns them into local date words.
  */
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { STATS } from '../statCatalog';
 import { GOAL_STYLES, STYLE_ALIASES, type GoalStyle } from '../goalStyle';
@@ -22,7 +23,7 @@ export const PAGES: SearchDoc[] = [
 
 const SECTIONS: [string, string, string[]][] = [
     ['leaderboard', 'Leaderboard', ['table', 'standings', 'per game', 'nukes', 'nuke', '1000 points', '1k games']],
-    ['ranking', 'Player ranking', ['ratings', 'out of 10', 'who is best', 'power ranking']],
+    ['ranking', 'Player ranking', ['ratings', 'out of 10', 'who is best', 'power ranking', 'power', 'overall', 'ovr', 'best player', '1-99', 'plus minus']],
     ['leaders', 'Career leaders', ['leaders', 'top players']],
     ['leaders-overall', 'Overall leaders', ['mvp', 'win rate']],
     ['leaders-scoring', 'Scoring & finishing leaders', ['scoring', 'finishing', 'shooting']],
@@ -75,28 +76,43 @@ const RECORDS: [string, string, string, string[]][] = [
     ['goal-records', 'Quickest goal off a kickoff', 'Shortest time from kickoff to goal', ['quickest goal', 'kickoff goal']]
 ];
 
+const GAME_SELECT = {
+    id: true,
+    playedAt: true,
+    teamSize: true,
+    mapName: true,
+    blueScore: true,
+    orangeScore: true,
+    overtime: true,
+    comeback: true,
+    maxDeficit: true,
+    players: { select: { name: true, team: true, mvp: true }, orderBy: [{ team: 'asc' }, { score: 'desc' }] }
+} satisfies Prisma.GameSelect;
+
+/** Every game, newest first, fetched in pages so a big history doesn't become one huge query. */
+async function allGames() {
+    const PAGE = 500;
+    const out: Prisma.GameGetPayload<{ select: typeof GAME_SELECT }>[] = [];
+    for (let cursor: string | undefined; ; ) {
+        const page = await prisma.game.findMany({
+            orderBy: [{ playedAt: 'desc' }, { id: 'desc' }],
+            take: PAGE,
+            ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+            select: GAME_SELECT
+        });
+        out.push(...page);
+        if (page.length < PAGE) return out;
+        cursor = page.at(-1)!.id;
+    }
+}
+
 export async function buildSearchIndex(): Promise<SearchDoc[]> {
     const [players, names, games, sessions] = await Promise.all([
         prisma.player.findMany({
             select: { id: true, name: true, imageUrl: true, platform: true, _count: { select: { games: true } } }
         }),
         prisma.gamePlayer.findMany({ distinct: ['playerId', 'name'], select: { playerId: true, name: true } }),
-        prisma.game.findMany({
-            orderBy: { playedAt: 'desc' },
-            take: 1000,
-            select: {
-                id: true,
-                playedAt: true,
-                teamSize: true,
-                mapName: true,
-                blueScore: true,
-                orangeScore: true,
-                overtime: true,
-                comeback: true,
-                maxDeficit: true,
-                players: { select: { name: true, team: true, mvp: true }, orderBy: [{ team: 'asc' }, { score: 'desc' }] }
-            }
-        }),
+        allGames(),
         getSessions()
     ]);
 
@@ -111,6 +127,14 @@ export async function buildSearchIndex(): Promise<SearchDoc[]> {
     for (const [id, title, keywords] of SECTIONS)
         docs.push({ id: `section:${id}`, kind: 'section', title, subtitle: 'Overview section', href: `/#${id}`, keywords });
 
+    docs.push({
+        id: 'section:power',
+        kind: 'section',
+        title: 'Power (1–99 overall)',
+        subtitle: 'Who’s the best player in the group right now · Player ranking',
+        href: '/#ranking',
+        keywords: ['power', 'overall', 'ovr', 'best player', 'fifa', 'rank', 'adjusted plus minus', 'apm', 'plus minus']
+    });
     for (const [id, title, subtitle, keywords] of RECORDS)
         docs.push({ id: `record:${title}`, kind: 'section', title, subtitle, href: `/#${id}`, keywords: [...keywords, 'record'] });
 

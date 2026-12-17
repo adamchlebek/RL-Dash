@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Bomb, Box, Car, Crosshair, Goal, Plane, RotateCcw, Shield, Wind } from 'lucide-react';
-import { Momentum, type MomentumGoal, type MomentumPoint } from '@/components/charts/Momentum';
+import { Momentum, MomentumBars, type MomentumGoal, type MomentumPoint } from '@/components/charts/Momentum';
 import { Face } from './ui';
 import { fmtClock } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -85,6 +85,7 @@ export function MatchFlow({
     const [on, setOn] = useState<Set<FlowType>>(() => new Set(present.filter((k) => TYPES[k].on)));
     const [active, setActive] = useState<string | null>(null);
     const [hover, setHover] = useState<number | null>(null);
+    const [view, setView] = useState<'momentum' | 'pressure'>('momentum');
     const ref = useRef<HTMLDivElement>(null);
 
     const shown = events.filter((e) => on.has(e.type));
@@ -170,6 +171,31 @@ export function MatchFlow({
                         </button>
                     );
                 })}
+                {blue && orange && (
+                    <div className="bg-ink-2 ml-auto flex rounded-lg p-0.5 text-[12px]" role="tablist" aria-label="Chart">
+                        {(
+                            [
+                                ['momentum', 'Momentum', 'Who was on top: each team\'s scoring threat, smoothed over about 20 seconds'],
+                                ['pressure', 'Pressure', 'Second-by-second chance of each team scoring next']
+                            ] as const
+                        ).map(([k, l, t]) => (
+                            <button
+                                key={k}
+                                type="button"
+                                role="tab"
+                                aria-selected={view === k}
+                                title={t}
+                                onClick={() => setView(k)}
+                                className={cn(
+                                    'rounded-md px-2.5 py-1 font-medium transition-colors',
+                                    view === k ? 'bg-ink-4 text-fg' : 'text-fg-3 hover:text-fg-2'
+                                )}
+                            >
+                                {l}
+                            </button>
+                        ))}
+                    </div>
+                )}
             </div>
 
             <div className="scrollbar-none -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
@@ -187,7 +213,11 @@ export function MatchFlow({
                 >
                     {blue && orange && (
                         <div className="mb-2">
-                            <Momentum blue={blue} orange={orange} goals={goals} total={total} />
+                            {view === 'momentum' ? (
+                                <MomentumBars blue={blue} orange={orange} goals={goals} total={total} />
+                            ) : (
+                                <Momentum blue={blue} orange={orange} goals={goals} total={total} />
+                            )}
                         </div>
                     )}
 

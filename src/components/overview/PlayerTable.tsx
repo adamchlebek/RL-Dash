@@ -5,12 +5,14 @@ import Link from 'next/link';
 import { ArrowDown, ArrowUp, Flame, Snowflake } from 'lucide-react';
 import type { PlayerAgg } from '@/lib/aggregate';
 import { Avatar } from '@/components/ui/primitives';
-import { RATING_INFO } from '@/lib/rating';
+import { RATING_AVG_INFO, RATING_MORE, RATING_TYPICAL } from '@/lib/rating';
+import { POWER_INFO, POWER_MEAN, POWER_MORE, POWER_RATING_WEIGHT, type PowerCell } from '@/lib/power';
 import { InfoTip } from './InfoTip';
-import { RatingPill } from './RatingPill';
+import { RatingRange } from './RatingRange';
+import { PowerPill } from './PowerPill';
 import { cn } from '@/lib/utils';
 
-type Row = PlayerAgg;
+type Row = PlayerAgg & { power: PowerCell | null };
 interface Col {
     key: string;
     label: string;
@@ -21,6 +23,8 @@ interface Col {
     fixed?: boolean;
     /** Longer explanation behind an ⓘ in the header. */
     info?: string;
+    /** Full detail behind "More" in that ⓘ. */
+    more?: string;
 }
 
 const per = (v: number, p: Row, on: boolean) => (on && p.games ? v / p.games : v);
@@ -38,11 +42,21 @@ const COLS: Col[] = [
         fixed: true
     },
     {
+        key: 'power',
+        label: 'Power',
+        hint: `A 1–99 overall for this group: ${Math.round(POWER_RATING_WEIGHT * 100)}% match rating, ${Math.round((1 - POWER_RATING_WEIGHT) * 100)}% helping the team win (${POWER_MEAN} is the middle of the group)`,
+        info: POWER_INFO,
+        more: POWER_MORE,
+        value: (p) => p.power?.power ?? -1,
+        fixed: true
+    },
+    {
         key: 'rating',
         label: 'Rating',
-        hint: 'Average match rating out of 10 (about 7.0 is an ordinary game)',
-        info: RATING_INFO,
-        value: (p) => (p.ratingGames ? p.ratingSum / p.ratingGames : 0),
+        hint: `Average match rating out of 10 (about ${RATING_TYPICAL.toFixed(1)} is an ordinary game)`,
+        info: RATING_AVG_INFO,
+        more: RATING_MORE,
+        value: (p) => p.rating.avg ?? 0,
         fmt: (v) => (v ? v.toFixed(1) : '–'),
         fixed: true
     },
@@ -96,7 +110,18 @@ const COLS: Col[] = [
     { key: 'streak', label: 'Streak', value: (p) => p.streak, fixed: true }
 ];
 
-export function PlayerTable({ players }: { players: PlayerAgg[] }): React.ReactElement {
+export function PlayerTable({
+    players: base,
+    power = {},
+    teamSize
+}: {
+    players: PlayerAgg[];
+    /** The table is filtered to one mode: rating popovers break down the same games. */
+    teamSize?: number;
+    /** Power per player id (powerCells), for the Power column. */
+    power?: Record<string, PowerCell>;
+}): React.ReactElement {
+    const players = useMemo<Row[]>(() => base.map((p) => ({ ...p, power: power[p.id] ?? null })), [base, power]);
     const [sort, setSort] = useState('winRate');
     const [dir, setDir] = useState<1 | -1>(-1);
     const [perGame, setPerGame] = useState(true);
@@ -168,7 +193,7 @@ export function PlayerTable({ players }: { players: PlayerAgg[] }): React.ReactE
                                                 <ArrowUp className="h-3 w-3" />
                                             ))}
                                     </button>
-                                    {c.info && <InfoTip text={c.info} className="-my-1 ml-0.5 align-middle" />}
+                                    {c.info && <InfoTip text={c.info} more={c.more} className="-my-1 ml-0.5 align-middle" />}
                                 </th>
                             ))}
                         </tr>
@@ -216,7 +241,21 @@ export function PlayerTable({ players }: { players: PlayerAgg[] }): React.ReactE
                                     )(v, perGame && !c.fixed);
                                     if (c.key === 'record') content = `${p.wins}–${p.losses}`;
                                     if (c.key === 'xgDiff' && !p.xgGames) content = '–';
-                                    if (c.key === 'rating') content = <RatingPill value={v ? v : null} size="sm" />;
+                                    if (c.key === 'rating')
+                                        content =
+                                            <RatingRange rating={p.rating} playerId={p.id} name={p.name} teamSize={teamSize} />;
+                                    if (c.key === 'power')
+                                        content =
+                                            p.power?.power != null ? (
+                                                <PowerPill value={p.power.power} size="sm" early={p.power.early} />
+                                            ) : (
+                                                <span
+                                                    className="text-fg-4"
+                                                    title={p.power?.needs ? `Needs ${p.power.needs} more ${p.power.needs === 1 ? 'game' : 'games'} for a Power` : undefined}
+                                                >
+                                                    –
+                                                </span>
+                                            );
                                     if (c.key === 'streak')
                                         content = p.streak ? (
                                             <span

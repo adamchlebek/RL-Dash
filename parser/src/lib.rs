@@ -11,6 +11,8 @@ mod car_events;
 mod goals;
 mod meta;
 mod plays;
+mod stream;
+mod touches;
 
 /// Bump when the output shape or stat definitions change; stored per game so
 /// old games can be re-analyzed.
@@ -33,7 +35,16 @@ mod plays;
 /// `car_events` (car_events.rs): exact-time jumps, double jumps, dodges (with
 /// direction and an angular-velocity window), landings, touches with the car's
 /// state, and camera toggles. Every other key is unchanged.
-pub const ANALYSIS_VERSION: u32 = 4;
+///
+/// v5: new top-level `game_events` (stream.rs: the game's own counters with
+/// timestamps, MatchScore deltas, possession flips from HitTeamNum, exact goal
+/// points, paired car-to-car contacts, AirActivate landings, double-jump
+/// impulses, kickoff go/first-touch times, distracted spans, enriched demos,
+/// DodgesRefreshed flip resets) and `ball_touches` (touches.rs: ball state
+/// before/after every touch, hitbox contact point, ball predictions with and
+/// without the touch); `players_meta[].input` (keyboard vs analog). Every v4
+/// key is unchanged.
+pub const ANALYSIS_VERSION: u32 = 5;
 
 /// Heatmap grid: x across the field (±4096), y along it (±5120 + goals).
 pub const GRID_X: usize = 24;
@@ -139,10 +150,19 @@ pub fn analyze(data: &[u8]) -> Result<Value, String> {
     let (heatmaps, tracker) = heatmaps(&replay, &live_times, &roster, &touches)?;
     let track = plays::track_json(&tracker, &roster, &threat, &live_times);
     let car_events = tracker.events.json(&roster);
-    drop(tracker);
+    let game_events = tracker.stream.json();
+    let ball_touches = tracker.touch_physics.json();
 
     // 4. Loadouts, camera, ping, party, … from the raw network stream.
-    let players_meta = meta::players_meta(&replay, &roster, &live_times);
+    let mut players_meta = meta::players_meta(&replay, &roster, &live_times);
+    if let Some(ps) = players_meta.as_array_mut() {
+        for (i, p) in ps.iter_mut().enumerate() {
+            if let Some(o) = p.as_object_mut() {
+                o.insert("input".into(), tracker.stream.input_json(i));
+            }
+        }
+    }
+    drop(tracker);
 
     // 5. Per-goal shot physics (goals.rs); never fails the whole analysis.
     let goal_detail = goals::goal_detail(&replay, stats.get("modules")).unwrap_or(Value::Null);
@@ -160,6 +180,8 @@ pub fn analyze(data: &[u8]) -> Result<Value, String> {
         "players_meta": players_meta,
         "track": track,
         "car_events": car_events,
+        "game_events": game_events,
+        "ball_touches": ball_touches,
         "goal_detail": goal_detail,
     }))
 }
@@ -465,7 +487,7 @@ impl Collector for PositionSampler {
 /// Runs in the same processor pass as the play-by-play tracker (plays.rs).
 fn heatmaps(replay: &boxcars::Replay, live: &[(f32, f32)], roster: &[(Value, bool, Value)], touches: &[(usize, String)]) -> Result<(Value, plays::Tracker), String> {
     let mut sampler = PositionSampler { live: live.to_vec(), ball: vec![0u32; GRID_X * GRID_Y], players: HashMap::new() };
-    let mut tracker = plays::Tracker::new(subtr_actor::ArenaGeometry::from_headers(&replay.properties), touches.to_vec());
+    let mut tracker = plays::Tracker::new(replay, subtr_actor::ArenaGeometry::from_headers(&replay.properties), roster, touches.to_vec());
     {
         let mut decorated = FrameRateDecorator::new_from_fps(10.0, &mut sampler);
         let mut both = plays::Both::new(&mut decorated, &mut tracker);

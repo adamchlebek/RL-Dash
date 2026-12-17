@@ -97,10 +97,16 @@ export function TouchMap({ touches }: { touches: FieldPoint[] }): React.ReactEle
     return (
         <div>
             <Pitch className="w-full">
-                {touches.map((t, i) => {
-                    const s = toScreen(t.x, t.y);
-                    return <circle key={i} cx={s.sx} cy={s.sy} r={t.kind === 'hard' ? 95 : 80} fill={TOUCH[t.kind]} opacity={t.kind === 'other' ? 0.45 : 0.75} />;
-                })}
+                {/* One group per kind (fill-opacity is per circle, so overlaps still build up), whole-unit coordinates: a few hundred dots stay small. */}
+                {(['other', 'control', 'hard'] as const).map((kind) => (
+                    <g key={kind} fill={TOUCH[kind]} fillOpacity={kind === 'other' ? 0.45 : 0.75}>
+                        {touches.map((t, i) => {
+                            if (t.kind !== kind && !(kind === 'other' && !(t.kind in TOUCH))) return null;
+                            const s = toScreen(t.x, t.y);
+                            return <circle key={i} cx={Math.round(s.sx)} cy={Math.round(s.sy)} r={kind === 'hard' ? 95 : 80} />;
+                        })}
+                    </g>
+                ))}
             </Pitch>
             <Direction />
             <Legend

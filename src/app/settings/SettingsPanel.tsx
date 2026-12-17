@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Activity, Database, ImageIcon, KeyRound, Lock, RefreshCw, Trash2 } from 'lucide-react';
 import { useUploads } from '@/components/upload/UploadProvider';
 import { KeyForm } from '@/components/upload/UploadTray';
+import { ReparseJob } from '@/components/upload/ReparseJob';
 import { SectionTitle } from '@/components/overview/Cards';
 import type { AdminStatus } from '@/lib/admin';
 import type { AvatarRefreshResult } from '@/lib/avatars';
@@ -17,13 +18,6 @@ import { cn } from '@/lib/utils';
 type Status = Omit<AdminStatus, 'games'> & {
     games: (Omit<AdminStatus['games'][number], 'playedAt'> & { playedAt: string })[];
 };
-
-interface ReanalyzeResponse {
-    total: number;
-    done: number;
-    cursor: string | null;
-    results: { id: string; name: string; status: 'replaced' | 'skipped' | 'failed'; message?: string }[];
-}
 
 const button =
     'inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50';
@@ -105,7 +99,7 @@ export function SettingsPanel(): React.ReactElement {
                 <>
                     <Overview status={status} />
                     <Avatars status={status} call={call} onDone={load} />
-                    <Reanalyze total={status.counts.games} call={call} onDone={load} />
+                    <Reanalyze onDone={load} />
                     <Recalibrate rating={status.rating} call={call} onDone={load} />
                     <Retrain weights={status.weights} call={call} onDone={load} />
                     <DeleteGames games={status.games} call={call} onDone={load} />
@@ -218,79 +212,12 @@ function Avatars({ status, call, onDone }: { status: Status; call: Call; onDone:
     );
 }
 
-function Reanalyze({ total, call, onDone }: { total: number; call: Call; onDone: () => void }): React.ReactElement {
-    const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-    const [running, setRunning] = useState(false);
-    const [problems, setProblems] = useState<ReanalyzeResponse['results']>([]);
-    const [summary, setSummary] = useState<string | null>(null);
-
-    const run = async () => {
-        setRunning(true);
-        setProblems([]);
-        setSummary(null);
-        setProgress({ done: 0, total });
-        let cursor: string | null = null;
-        let replaced = 0;
-        try {
-            do {
-                const r: ReanalyzeResponse = await call<ReanalyzeResponse>('/api/admin/reanalyze', {
-                    method: 'POST',
-                    body: JSON.stringify({ cursor })
-                });
-                replaced += r.results.filter((x) => x.status === 'replaced').length;
-                setProblems((p) => [...p, ...r.results.filter((x) => x.status !== 'replaced')]);
-                setProgress({ done: r.done, total: r.total });
-                cursor = r.cursor;
-            } while (cursor);
-            setSummary(`Re-analyzed ${plural(replaced, 'game')}.`);
-            toast.success('Re-analysis finished');
-            onDone();
-        } catch (error) {
-            if (!(error instanceof Unauthorized)) {
-                setSummary(`Stopped: ${error instanceof Error ? error.message : 'request failed'}. Run it again to start over.`);
-                toast.error('Re-analysis stopped');
-            }
-        } finally {
-            setRunning(false);
-        }
-    };
-
-    const pct = progress ? (progress.done / Math.max(1, progress.total)) * 100 : 0;
+function Reanalyze({ onDone }: { onDone: () => void }): React.ReactElement {
     return (
         <section>
             <SectionTitle icon={<RefreshCw />} tone="violet" title="Re-analyze games" sub="Run every stored replay through the current parser" />
-            <div className="panel flex flex-col gap-4 p-5">
-                <div className="flex flex-wrap items-center gap-3">
-                    <button onClick={run} disabled={running || total === 0} className={primary}>
-                        <RefreshCw className={cn('h-3.5 w-3.5', running && 'animate-spin')} />
-                        {running ? 'Re-analyzing…' : `Re-analyze ${plural(total, 'game')}`}
-                    </button>
-                    {progress && (
-                        <span className="num text-[13px] text-fg-3">
-                            {progress.done} / {progress.total}
-                        </span>
-                    )}
-                </div>
-                <p className="text-[13px] text-fg-3">
-                    Use this after updating the parser. Game ids stay the same, so links keep working. Keep this tab open until it finishes.
-                </p>
-                {progress && (
-                    <div className="h-1.5 overflow-hidden rounded-full bg-ink-3">
-                        <div className="h-full rounded-full bg-signal transition-[width] duration-500" style={{ width: `${pct}%` }} />
-                    </div>
-                )}
-                {summary && <p className="text-[13px] text-fg-2">{summary}</p>}
-                {problems.length > 0 && (
-                    <ul className="flex flex-col gap-1 border-t border-line pt-4 text-[13px]">
-                        {problems.map((p) => (
-                            <li key={p.id} className="flex flex-wrap gap-x-2">
-                                <span className={p.status === 'failed' ? 'text-loss' : 'text-fg-3'}>{p.status === 'failed' ? 'Failed' : 'Skipped'}</span>
-                                <span className="truncate text-fg-2">{p.name}</span>
-                                {p.message && <span className="text-fg-3">{p.message}</span>}
-                            </li>
-                        ))}
-                    </ul>
-                )}
+            <div className="panel p-5">
+                <ReparseJob onFinished={onDone} />
             </div>
         </section>
     );

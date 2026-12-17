@@ -192,6 +192,10 @@ pub struct Tracker {
     arena: ArenaGeometry,
     /// Exact-time car events, fed every frame (car_events.rs).
     pub events: crate::car_events::CarEvents,
+    /// v5: events straight from the attribute stream (stream.rs).
+    pub stream: crate::stream::Stream,
+    /// v5: ball physics around every touch (touches.rs).
+    pub touch_physics: crate::touches::TouchPhysics,
     step: f32,
     next: f32,
     pub t: Vec<f32>,
@@ -208,8 +212,12 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    pub fn new(arena: ArenaGeometry, touches: Vec<(usize, String)>) -> Self {
-        Self { events: crate::car_events::CarEvents::new(arena, touches), arena, step: 1.0 / TRACK_HZ, next: f32::MIN, t: vec![], ball: vec![], cars: HashMap::new(), order: vec![], demoed: HashMap::new(), supersonic: HashMap::new() }
+    pub fn new(replay: &boxcars::Replay, arena: ArenaGeometry, roster: &[(Value, bool, Value)], touches: Vec<(usize, String)>) -> Self {
+        Self {
+            stream: crate::stream::Stream::new(replay, arena, roster),
+            touch_physics: crate::touches::TouchPhysics::new(roster, touches.clone()),
+            events: crate::car_events::CarEvents::new(arena, touches),
+            arena, step: 1.0 / TRACK_HZ, next: f32::MIN, t: vec![], ball: vec![], cars: HashMap::new(), order: vec![], demoed: HashMap::new(), supersonic: HashMap::new() }
     }
 
     fn sample(&mut self, processor: &dyn ProcessorView, current_time: f32) {
@@ -337,11 +345,13 @@ impl Collector for Tracker {
     fn process_frame(
         &mut self,
         processor: &dyn ProcessorView,
-        _frame: &boxcars::Frame,
+        frame: &boxcars::Frame,
         frame_number: usize,
         current_time: f32,
     ) -> SubtrActorResult<TimeAdvance> {
         self.events.frame(processor, frame_number, current_time);
+        self.stream.frame(processor, frame, current_time);
+        self.touch_physics.frame(processor, frame_number, current_time);
         for d in processor.current_frame_demolish_events() {
             let key = serde_json::to_value(&d.victim).map(|v| v.to_string()).unwrap_or_default();
             self.demoed.insert(key, (d.time, None));
@@ -355,6 +365,8 @@ impl Collector for Tracker {
 
     fn finish_replay(&mut self, processor: &dyn ProcessorView) -> SubtrActorResult<()> {
         self.events.finish(processor);
+        self.stream.finish();
+        self.touch_physics.finish();
         Ok(())
     }
 }

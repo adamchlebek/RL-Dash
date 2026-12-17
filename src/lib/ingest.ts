@@ -6,6 +6,7 @@ import { MIN_YEAR } from './replayHeader';
 import { nearestPad } from './field';
 import { annotateGoals, goalShotFor } from './goalStyle';
 import { performanceRating } from './rating';
+import { ANALYSIS_VERSION, ingestVersionOf } from './version';
 import { getRatingCalibration } from './ratingCalibration';
 import { EMPTY_PLAY_COLUMNS, playsForIngest } from './rating/ingestPlays';
 import { namedLoadout, productName } from './parser/products';
@@ -83,6 +84,9 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
     if (String(h.MatchType) !== 'Private') throw new Error(`Not a private match (${String(h.MatchType)})`);
     if (playedAt(h).getUTCFullYear() < MIN_YEAR) throw new Error(`Played before ${MIN_YEAR}`);
     if (Number(h.TeamSize) === 1) throw new Error('1v1 games are not tracked');
+
+    if (analysis.version !== ANALYSIS_VERSION)
+        console.warn(`ingest: parser produced analysis v${analysis.version} but src/lib/version.ts says v${ANALYSIS_VERSION}; keep them in step`);
 
     const existing = await prisma.game.findUnique({ where: { guid }, select: { id: true } });
     if (existing && !input.replace) return { status: 'duplicate', gameId: existing.id };
@@ -425,6 +429,7 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
         rawKey: input.rawKey ?? null,
         analysisKey: input.analysisKey ?? null,
         analysisVersion: analysis.version,
+        ingestVersion: ingestVersionOf(analysis.version),
         parser: analysis.parser,
         rawSize: input.rawSize ?? null,
         playedAt: playedAt(h),

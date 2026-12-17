@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { BOOST_PADS, FIELD, GRID } from '@/lib/field';
+import { alphaMaskPng } from '@/lib/png';
 
 /**
  * Top-down Soccar pitch drawn in world units, rotated so the long axis runs
@@ -92,7 +93,7 @@ export function Pitch({
 /** Time-at-position heat layer for a GRID-shaped array (tenths of a second per cell). */
 export function HeatLayer({
     grid,
-    color,
+    color: colorFill,
     blur = 190,
     gamma = 1.1,
     maxOverride
@@ -107,26 +108,17 @@ export function HeatLayer({
     // Normalise to the 97th percentile so one camping spot doesn't wash everything out.
     const sorted = grid.filter((v) => v > 0).sort((a, b) => a - b);
     const max = maxOverride ?? Math.max(1, sorted[Math.floor(sorted.length * 0.97)] ?? 1);
-    const cw = (2 * GRID.extentX) / GRID.cols; // world x per column
-    const ch = (2 * GRID.extentY) / GRID.rows; // world y per row
-    const cells: React.ReactElement[] = [];
-    const hot: React.ReactElement[] = [];
-    for (let i = 0; i < grid.length; i++) {
-        const v = grid[i];
-        if (!v) continue;
-        const cx = i % GRID.cols;
-        const cy = Math.floor(i / GRID.cols);
-        const wx = -GRID.extentX + cx * cw; // world x of the cell's low edge
-        const wy = -GRID.extentY + cy * ch;
-        // screen: sx = y, sy = -x → the cell spans sy ∈ [-(wx+cw), -wx]
-        const t = Math.min(1, Math.pow(v / max, gamma));
-        cells.push(
-            <rect key={i} x={wy} y={-(wx + cw)} width={ch + 1} height={cw + 1} fill={color} opacity={t * 0.95} />
-        );
-        // White-hot core where the player lived.
-        if (t > 0.6)
-            hot.push(<rect key={i} x={wy} y={-(wx + cw)} width={ch + 1} height={cw + 1} fill="#fff" opacity={(t - 0.6) * 1.1} />);
-    }
+    // One pixel per grid cell, drawn as an alpha mask over a rect of the colour (a ~1 KB image
+    // instead of a rect per cell). Screen x runs along the field (grid rows), screen y across it
+    // with world +x at the top, so pixel (px, py) is cell (cx = cols-1-py, cy = px).
+    const level = (px: number, py: number) => {
+        const v = grid[(GRID.cols - 1 - py) + px * GRID.cols];
+        return v ? Math.min(1, Math.pow(v / max, gamma)) : 0;
+    };
+    const color = alphaMaskPng(GRID.rows, GRID.cols, (px, py) => level(px, py) * 0.95);
+    // White-hot core where the player lived.
+    const hot = alphaMaskPng(GRID.rows, GRID.cols, (px, py) => Math.max(0, (level(px, py) - 0.6) * 1.1));
+    const box = { x: -GRID.extentY, y: -GRID.extentX, width: 2 * GRID.extentY, height: 2 * GRID.extentX };
     return (
         <g>
             <defs>
@@ -134,9 +126,17 @@ export function HeatLayer({
                     <feGaussianBlur stdDeviation={blur} />
                 </filter>
             </defs>
+            <defs>
+                <mask id={`heat-${id}`} maskUnits="userSpaceOnUse" {...box} style={{ maskType: 'alpha' }}>
+                    <image href={color} {...box} preserveAspectRatio="none" style={{ imageRendering: 'pixelated' }} />
+                </mask>
+                <mask id={`hot-${id}`} maskUnits="userSpaceOnUse" {...box} style={{ maskType: 'alpha' }}>
+                    <image href={hot} {...box} preserveAspectRatio="none" style={{ imageRendering: 'pixelated' }} />
+                </mask>
+            </defs>
             <g filter={`url(#blur-${id})`}>
-                {cells}
-                {hot}
+                <rect {...box} fill={colorFill} mask={`url(#heat-${id})`} />
+                <rect {...box} fill="#fff" mask={`url(#hot-${id})`} />
             </g>
         </g>
     );

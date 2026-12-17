@@ -1,12 +1,15 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
+import { cache } from 'react';
+import { cached } from './cache';
+import { parseTeamSize, type Mode, type TeamSizeMode } from './modes';
 
 /* ───────────────────────────── Games list ───────────────────────────── */
 
 export const GAMES_PAGE_SIZE = 50;
 
 export interface GameFilters {
-    mode: '2' | '3' | null;
+    mode: TeamSizeMode | null;
     players: string[];
     map: string | null;
     result: 'win' | 'loss' | null;
@@ -24,7 +27,7 @@ export function parseGameFilters(sp: Raw): GameFilters {
     const page = Number(first(sp.page));
     const players = [...new Set(all(sp.player).flatMap((p) => p.split(',')).filter(Boolean))];
     return {
-        mode: mode === '2' || mode === '3' ? mode : null,
+        mode: parseTeamSize(mode),
         players,
         map: first(sp.map) || null,
         result: players.length && (result === 'win' || result === 'loss') ? result : null,
@@ -58,7 +61,7 @@ function gameWhere(f: GameFilters, withResult: boolean): Prisma.GameWhereInput {
     return and.length ? { AND: and } : {};
 }
 
-export async function getGamesList(f: GameFilters) {
+async function getGamesListUncached(f: GameFilters) {
     const where = gameWhere(f, true);
     const [total, sums, ots, games, wl, playerOpts, mapOpts] = await Promise.all([
         prisma.game.count({ where }),
@@ -83,7 +86,7 @@ export async function getGamesList(f: GameFilters) {
                 blueStats: true,
                 orangeStats: true,
                 players: {
-                    select: { name: true, team: true, score: true, goals: true, assists: true, saves: true, xg: true, mvp: true, won: true, playerId: true, player: { select: { imageUrl: true } } },
+                    select: { name: true, team: true, score: true, goals: true, assists: true, saves: true, xg: true, mvp: true, rating: true, won: true, playerId: true, player: { select: { imageUrl: true } } },
                     orderBy: [{ team: 'asc' }, { score: 'desc' }]
                 }
             }
@@ -211,7 +214,7 @@ export interface HeadToHead {
     wins: Record<string, number>;
 }
 
-export type LeaderMode = 'all' | '2' | '3';
+export type LeaderMode = Mode;
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 export { WEEKDAYS };
@@ -232,7 +235,7 @@ export function safeTimeZone(tz: string | undefined): string {
     }
 }
 
-export async function getLeaderData(mode: LeaderMode, tz: string) {
+async function getLeaderDataUncached(mode: LeaderMode, tz: string) {
     const select = Object.fromEntries(SUM_KEYS.map((k) => [k, true])) as Record<SumKey, true>;
     const lines = await prisma.gamePlayer.findMany({
         where: mode === 'all' ? {} : { game: { teamSize: Number(mode) } },
@@ -341,3 +344,7 @@ export async function getLeaderData(mode: LeaderMode, tz: string) {
 }
 
 export type LeaderData = Awaited<ReturnType<typeof getLeaderData>>;
+
+/** Cached until the data changes (src/lib/cache.ts); React cache() dedupes within a request. */
+export const getGamesList = cache(cached('getGamesList', getGamesListUncached));
+export const getLeaderData = cache(cached('getLeaderData', getLeaderDataUncached));

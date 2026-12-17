@@ -5,6 +5,7 @@ import type { GameRef, StatRecord, Who } from '@/lib/aggregate';
 import { Avatar } from '@/components/ui/primitives';
 import { IconChip, type Tone } from './tone';
 import { InfoTip } from './InfoTip';
+import { RatingPopover } from '@/components/game/RatingPopover';
 
 export { IconChip, type Tone } from './tone';
 export { InfoTip } from './InfoTip';
@@ -74,7 +75,8 @@ export function RecordCard({
     tone,
     record,
     showAllPlayers = false,
-    info
+    info,
+    rating = false
 }: {
     label: string;
     icon: React.ReactNode;
@@ -83,16 +85,21 @@ export function RecordCard({
     showAllPlayers?: boolean;
     /** Explanation shown behind an ⓘ for stats that need one. */
     info?: string;
+    /** A single-game rating record: the number is a rating pill with that game's breakdown. */
+    rating?: boolean;
 }): React.ReactElement {
+    const who = record?.who[0];
     return (
         <div className="panel hover:border-line-2 flex min-h-[148px] flex-col gap-3 p-4 transition-colors">
             <CardHead label={label} icon={icon} tone={tone} info={info} />
             {record ? (
                 <>
                     <div className="flex items-baseline gap-2">
-                        <span className="num text-[28px] leading-none font-semibold tracking-tight">
-                            {record.display}
-                        </span>
+                        {rating && record.game && who ? (
+                            <RatingPopover value={record.value} size="lg" name={who.name} gameId={record.game.gameId} playerId={who.id} />
+                        ) : (
+                            <span className="num text-[28px] leading-none font-semibold tracking-tight">{record.display}</span>
+                        )}
                         {record.sub && (
                             <span className="num text-fg-3 text-[13px]">{record.sub}</span>
                         )}
@@ -126,7 +133,8 @@ export function SectionTitle({
     sub,
     tone = 'violet',
     aside,
-    info
+    info,
+    more
 }: {
     icon: React.ReactNode;
     title: string;
@@ -134,6 +142,8 @@ export function SectionTitle({
     tone?: Tone;
     aside?: React.ReactNode;
     info?: string;
+    /** Longer detail behind "More" in the info tip. */
+    more?: React.ReactNode;
 }): React.ReactElement {
     return (
         <div className="mb-4 flex flex-wrap items-end gap-3">
@@ -142,7 +152,7 @@ export function SectionTitle({
                 <div>
                     <h2 className="flex items-center gap-1.5 text-[18px] font-semibold tracking-tight">
                         {title}
-                        {info && <InfoTip text={info} />}
+                        {info && <InfoTip text={info} more={more} />}
                     </h2>
                     {sub && <p className="text-fg-3 text-[13px]">{sub}</p>}
                 </div>

@@ -110,6 +110,22 @@ export function applyLook(
         hideStock();
     });
 
+    // The sky (a 1.5–6 MB HDR) only loads once the cars and ball are in, so it never
+    // competes with them for bandwidth; until then the player's neutral lighting shows.
+    let envReady = false;
+    let disposed = false;
+    const setSky = (q: Quality) =>
+        player.setEnvironment({
+            id: `rldash-stadium-${q}`,
+            skyboxUrl: SKY_URL(q === 'high' ? '2k' : '1k'),
+            exposure: 1.05,
+            rotation: { y: SKY_ROTATION }
+        });
+    void player.ready.then(() => {
+        if (disposed) return;
+        envReady = true;
+        setSky(current);
+    });
     const set = (q: Quality) => {
         current = q;
         pitch?.setQuality(q);
@@ -117,12 +133,7 @@ export function applyLook(
         player.renderer.setPixelRatio(q === 'high' ? Math.min(dpr, 2) : Math.min(dpr, 1.25));
         player.renderer.shadowMap.enabled = q === 'high';
         sun.castShadow = q === 'high';
-        player.setEnvironment({
-            id: `rldash-stadium-${q}`,
-            skyboxUrl: SKY_URL(q === 'high' ? '2k' : '1k'),
-            exposure: 1.05,
-            rotation: { y: SKY_ROTATION }
-        });
+        if (envReady) setSky(q);
         player.sceneState.resize?.();
         // Materials compiled with/without shadow support need a recompile.
         scene.traverse((o) => {
@@ -166,6 +177,7 @@ export function applyLook(
     return {
         setQuality: wrapped,
         dispose: () => {
+            disposed = true;
             window.clearInterval(skyTimer);
             arenaMgr.syncArenaVisibility = sync;
             pitch?.dispose();

@@ -13,6 +13,7 @@ import {
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { headerLength, parseReplayHeader, rejectReason, type ReplayHeader } from '@/lib/replayHeader';
+import { refreshAll } from '@/lib/api';
 
 export type UploadStatus = 'queued' | 'uploading' | 'success' | 'duplicate' | 'skipped' | 'error';
 
@@ -156,7 +157,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
         async (item: UploadItem) => {
             patch(item.id, { status: 'uploading', progress: 0, error: undefined });
             try {
-                // Only private 2026+ matches are kept: check the header locally first.
+                // Only private MIN_YEAR+ matches are kept: check the header locally first.
                 const reason = rejectReason(await readHeader(item.file));
                 if (reason) {
                     patch(item.id, { status: 'skipped', error: reason });
@@ -286,7 +287,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }): Rea
             );
         }
         if (wasBusy.current && !isBusy) {
-            if (batchHadSuccess.current) router.refresh();
+            if (batchHadSuccess.current) {
+                router.refresh();
+                // Client-side data too: search index, rating breakdowns, … (all /api/ SWR keys).
+                void refreshAll();
+            }
             batchHadSuccess.current = false;
             const batch = items.filter((i) => !batchBaseline.current.has(i.id));
             const n = (s: UploadStatus) => batch.filter((i) => i.status === s).length;

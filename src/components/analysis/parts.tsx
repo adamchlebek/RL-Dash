@@ -6,7 +6,7 @@ import { InfoTip } from '@/components/overview/InfoTip';
 import { cn } from '@/lib/utils';
 
 export const EVIDENCE_INFO =
-    'How sure we can be that the pattern is real, from a significance test on the games behind it. Strong: very unlikely to be chance with plenty of games. Likely real: under a 5% chance of a fluke. Tentative: suggestive (under 20%) but could easily flip. Could be noise: no better than chance so far.';
+    'How likely a pattern is real rather than luck, from a significance test. Strong and Likely real are solid; Tentative could easily flip; Could be noise is no better than chance.';
 
 const EV_CLASS: Record<Evidence, string> = {
     strong: 'border-[#34d399]/40 bg-[#34d399]/10 text-[#34d399]',
@@ -32,14 +32,28 @@ export function Who({ id, name, img, size = 22, className }: { id: string; name:
     );
 }
 
-/** Heading for an analysis section: title, one-line description, method behind an ⓘ. */
-export function Head({ id, title, sub, info, aside }: { id: string; title: string; sub: string; info: string; aside?: React.ReactNode }): React.ReactElement {
+/** Heading for an analysis section: title, one-line description, the gist behind an ⓘ (the method behind its "More"). */
+export function Head({
+    id,
+    title,
+    sub,
+    info,
+    more,
+    aside
+}: {
+    id: string;
+    title: string;
+    sub: string;
+    info: string;
+    more?: React.ReactNode;
+    aside?: React.ReactNode;
+}): React.ReactElement {
     return (
         <div className="mb-4 flex flex-wrap items-end gap-x-4 gap-y-1">
             <div className="min-w-0">
                 <h2 id={`${id}-title`} className="flex items-center gap-1.5 text-[18px] font-semibold tracking-tight">
                     {title}
-                    <InfoTip text={info} />
+                    <InfoTip text={info} more={more} />
                 </h2>
                 <p className="text-fg-3 text-[13px]">{sub}</p>
             </div>

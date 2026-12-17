@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import { prisma } from './prisma';
+import { cached } from './cache';
 
 /** Server-side reads used by pages. Everything returns plain serialisable data. */
 
@@ -26,7 +27,7 @@ export type GameDetail = NonNullable<Awaited<ReturnType<typeof getGame>>>;
 export type GameLine = GameDetail['players'][number];
 export type GameEventRow = GameDetail['events'][number];
 
-export async function getRecentGames(limit = 30) {
+async function getRecentGamesUncached(limit = 30) {
     return prisma.game.findMany({
         orderBy: { playedAt: 'desc' },
         take: limit,
@@ -52,3 +53,6 @@ export async function getRecentGames(limit = 30) {
 }
 
 export type GameSummary = Awaited<ReturnType<typeof getRecentGames>>[number];
+
+/** Cached until the data changes (src/lib/cache.ts); React cache() dedupes within a request. */
+export const getRecentGames = cache(cached('getRecentGames', getRecentGamesUncached));

@@ -5,7 +5,7 @@ import { playerMap, SeriesLine, SeriesRecords, SERIES_RECORD_INFO } from '@/comp
 import { LocalTime } from '@/components/ui/local-time';
 import { Avatar } from '@/components/ui/primitives';
 import { InfoTip } from './InfoTip';
-import { RatingPill } from './RatingPill';
+import { RatingPopover } from '@/components/game/RatingPopover';
 
 /** The most recent night: every series scoreline and each player's series record. */
 export function LatestNight({ s }: { s: Session }): React.ReactElement {
@@ -77,7 +77,7 @@ export function LatestNight({ s }: { s: Session }): React.ReactElement {
                                 <span className="text-fg-3 shrink-0">Best game of the night</span>
                                 <Avatar name={star.name} src={star.img} size={18} className="!rounded-full" />
                                 <span className="min-w-0 truncate font-medium">{star.name}</span>
-                                <RatingPill value={s.star.rating} size="sm" className="shrink-0" />
+                                <RatingPopover value={s.star.rating} size="sm" name={star.name} gameId={s.star.gameId} playerId={s.star.playerId} />
                             </Link>
                         )}
                     </div>

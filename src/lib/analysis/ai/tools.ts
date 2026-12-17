@@ -6,6 +6,7 @@
  * card (ids, avatars, links); `toModelOutput` strips it so the model only pays
  * for the numbers it needs.
  */
+import { minGamesFor } from '../../minGames';
 import { tool, type JSONValue } from 'ai';
 import { z } from 'zod';
 import { getOverview, type StatRecord } from '@/lib/aggregate';
@@ -228,8 +229,7 @@ export function buildTools(a: Analysis) {
         const p = a.players.find((x) => x.id === id);
         return { id, name: p?.name ?? '?', img: p?.img ?? null };
     };
-    const maxGames = Math.max(1, ...a.players.map((p) => p.games));
-    const minGames = Math.min(3, maxGames);
+    const minGames = minGamesFor(a.players.map((p) => p.games));
 
     /** One board from the analysis' per-game means (per 5 minutes / shares). */
     const featureBoard = (stat: string, lowestFirst: boolean): UiBoard => {
@@ -289,7 +289,7 @@ export function buildTools(a: Analysis) {
             toModelOutput: forModel,
             execute: async () => ({
                 totals: { games: a.totals.games, nights: a.totals.nights, sample: a.totals.sample },
-                players: a.means.map((m) => ({ name: m.name, games: m.games, wins: m.wins, winPct: r1((m.wins / m.games) * 100), avgRating: r2(m.rating) })),
+                players: a.means.map((m) => ({ name: m.name, games: m.games, wins: m.wins, winPct: r1((m.wins / m.games) * 100), avgRating: r2(m.rating), ratingSe: r2(m.ratingSe), early: m.ratingEarly || undefined })),
                 ui: null
             })
         }),

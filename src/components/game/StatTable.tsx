@@ -8,7 +8,8 @@ import { InfoTip } from '@/components/overview/Cards';
 import { watchHref } from './ui';
 import { cn } from '@/lib/utils';
 import { mph } from '@/lib/format';
-import { RATING_INFO, type RatingResult } from '@/lib/rating';
+import { RATING_INFO, RATING_MORE, type RatingResult } from '@/lib/rating';
+import { XG_MORE } from '@/lib/statCatalog';
 import { RatingPopover } from './RatingPopover';
 
 export interface StatRow {
@@ -35,6 +36,8 @@ interface Col {
     neutral?: boolean;
     /** longer explanation shown in an info tip on the header */
     info?: string;
+    /** full detail behind "More" in that tip */
+    more?: string;
 }
 
 /** Seconds → share of the player's tracked live-play time. */
@@ -51,13 +54,13 @@ export const GROUPS: { id: string; label: string; about: string; cols: Col[] }[]
         label: 'Core',
         about: 'The scoreboard numbers, plus expected goals.',
         cols: [
-            { key: 'rating', label: 'Rating', info: `${RATING_INFO} Tap or hover a rating to see how it was built.`, fmt: (v) => v.toFixed(1) },
+            { key: 'rating', label: 'Rating', info: `${RATING_INFO} Tap a rating for its breakdown.`, more: RATING_MORE, fmt: (v) => v.toFixed(1) },
             { key: 'score', label: 'Score', fmt: int },
             { key: 'goals', label: 'G', hint: 'Goals', fmt: int },
             { key: 'assists', label: 'A', hint: 'Assists', fmt: int },
             { key: 'saves', label: 'Sv', hint: 'Saves', fmt: int },
             { key: 'shots', label: 'Sh', hint: 'Shots on target', fmt: int },
-            { key: 'xg', label: 'xG', hint: 'Expected goals: how many goals your shots were worth on average, based on where and how they were taken', fmt: (v) => v.toFixed(2) },
+            { key: 'xg', label: 'xG', hint: 'Expected goals: how many goals your shots were worth on average, based on where and how they were taken', more: XG_MORE, fmt: (v) => v.toFixed(2) },
             { key: 'touches', label: 'Touches', hint: 'Times you hit the ball', fmt: int },
             { key: 'demos', label: 'Demos', hint: 'Demolitions inflicted', fmt: int },
             { key: 'demosTaken', label: 'Demoed', hint: 'Times you were demolished', fmt: int, low: true }
@@ -239,16 +242,17 @@ export function StatTable({ rows, gameId, duration }: { rows: StatRow[]; gameId:
                         <tr className="text-[12px] text-fg-3">
                             <th className="sticky left-0 z-10 bg-ink-1 px-4 py-2.5 text-left font-medium">Player</th>
                             {visible.map((c) => (
-                                <th
-                                    key={c.key}
-                                    title={c.hint}
-                                    className={cn('px-3 py-2.5 text-right font-medium whitespace-nowrap', c.hint && 'cursor-help underline decoration-fg-4 decoration-dotted underline-offset-4')}
-                                >
+                                <th key={c.key} className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
                                     {c.info ? (
                                         <span className="inline-flex items-center justify-end gap-0.5">
                                             {c.label}
-                                            <InfoTip text={c.info} />
+                                            <InfoTip text={c.hint ? `${c.hint}. ${c.info}` : c.info} more={c.more} />
                                         </span>
+                                    ) : c.hint ? (
+                                        // Same instant tooltip as the ⓘ tips (hover or tap), not the slow native title.
+                                        <InfoTip text={c.hint} more={c.more}>
+                                            {c.label}
+                                        </InfoTip>
                                     ) : (
                                         c.label
                                     )}
@@ -295,7 +299,9 @@ export function StatTable({ rows, gameId, duration }: { rows: StatRow[]; gameId:
                                                         breakdown={r.breakdown ?? null}
                                                         name={r.name}
                                                         gameId={gameId}
+                                                        playerId={r.playerId}
                                                         lineId={r.id}
+                                                        onGamePage
                                                         names={Object.fromEntries(rows.map((x) => [x.id, x.name]))}
                                                         duration={duration}
                                                         top={v != null && v === topRating}

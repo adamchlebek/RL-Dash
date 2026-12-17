@@ -22,13 +22,11 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { RATING_MODEL_VERSION, scaledParts } from './rating';
-import { RATING_SELECT, recalibrateRatings, storedCalibration } from './ratingCalibration';
+import { RATING_SELECT, recalibrateRatingsLocked, storedCalibration } from './ratingCalibration';
+import { RATING_LOCK, releaseLock, takeLock, waitForLock } from './locks';
 import { retrain, weightsDiffer, type Multipliers, type RetrainDiagnostics, type WeightGame } from './ratingWeights';
 
 const KEY = 'rating_weights_v1';
-const LOCK = 'rating_weights_lock';
-/** A lock older than this is from a crashed run and is taken over. */
-const LOCK_STALE_MS = 3 * 60_000;
 /** Debounce: retrain after this many new rated games (or 10% growth, if smaller). */
 const RETRAIN_EVERY = 5;
 const HISTORY = 20;
@@ -65,28 +63,17 @@ export async function loadWeightGames(): Promise<WeightGame[]> {
             g.ok = false;
             continue;
         }
+        // v7: a player confirmed away from the controls (the zero-point "afk" line) makes the game a
+        // poor guide to what wins, so it's left out of the fit (the per-line totals can't be split by interval).
+        if ('afk' in parts) {
+            g.ok = false;
+            continue;
+        }
         const sign = l.team === 0 ? 1 : -1;
         for (const [k, v] of Object.entries(parts)) g.x[k] = (g.x[k] ?? 0) + sign * v;
     }
     return [...games.values()].filter((g) => g.ok).map((g) => ({ id: g.id, playedAt: g.playedAt, gd: g.gd, x: g.x }));
 }
-
-async function takeLock(): Promise<boolean> {
-    const now = Date.now();
-    try {
-        await prisma.appSetting.create({ data: { key: LOCK, value: { at: now } } });
-        return true;
-    } catch {
-        const row = await prisma.appSetting.findUnique({ where: { key: LOCK } }).catch(() => null);
-        const at = (row?.value as { at?: number } | undefined)?.at ?? 0;
-        if (now - at < LOCK_STALE_MS) return false;
-        // Stale: take it over only if nobody else did in the meantime.
-        const res = await prisma.appSetting.updateMany({ where: { key: LOCK, updatedAt: row?.updatedAt }, data: { value: { at: now } } });
-        return res.count === 1;
-    }
-}
-
-const releaseLock = () => prisma.appSetting.deleteMany({ where: { key: LOCK } }).catch(() => {});
 
 /** Whether enough new games have arrived since the last run. */
 export function retrainDue(state: WeightState | null, games: number, model = RATING_MODEL_VERSION): boolean {
@@ -106,7 +93,8 @@ export async function maybeRetrainRatingWeights({ force = false } = {}): Promise
     const state = await getWeightState();
     const count = await prisma.game.count();
     if (!force && !retrainDue(state, count)) return { ran: false, why: 'not due' };
-    if (!(await takeLock())) return { ran: false, why: 'another retrain is running' };
+    // A forced run (after a re-parse, or asked for) waits for a refit in progress; a debounced one just skips.
+    if (!(force ? await waitForLock(RATING_LOCK) : await takeLock(RATING_LOCK))) return { ran: false, why: 'another retrain is running' };
     try {
         const games = await loadWeightGames();
         const cal = (await storedCalibration()) ?? { model: undefined, weights: undefined };
@@ -126,10 +114,10 @@ export async function maybeRetrainRatingWeights({ force = false } = {}): Promise
         let updated = 0;
         if (weightsDiffer(diagnostics.multipliers, cal.weights)) {
             const empty = Object.keys(diagnostics.multipliers).length === 0;
-            updated = (await recalibrateRatings({ weights: empty ? null : (diagnostics.multipliers as Record<string, number>) })).updated;
+            updated = (await recalibrateRatingsLocked({ weights: empty ? null : (diagnostics.multipliers as Record<string, number>) })).updated;
         }
         return { ran: true, diagnostics, updated };
     } finally {
-        await releaseLock();
+        await releaseLock(RATING_LOCK);
     }
 }

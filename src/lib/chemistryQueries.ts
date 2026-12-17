@@ -6,11 +6,22 @@ import { cache } from 'react';
 import { prisma } from './prisma';
 import { computeChemistry, type ChemTeamGame, type ChemWho, type ChemistryResult } from './chemistry';
 import type { TeamPlayRow } from './rating/ingestPlays';
+import type { TeamPillars } from './rating/pillars';
+import { cached } from './cache';
 
 const xgOf = (stats: unknown): number | null => {
     const v = (stats as { xg?: unknown } | null)?.xg;
     return typeof v === 'number' && Number.isFinite(v) ? v : null;
 };
+
+/** Swap GamePlayer ids for player ids in a stored pillar row. */
+function pillarsToPlayers(pl: TeamPillars, mapId: (id: string) => string | null): TeamPillars {
+    return {
+        ...pl,
+        roles: Object.fromEntries(Object.entries(pl.roles).flatMap(([k, r]) => (mapId(k) ? [[mapId(k)!, r]] : []))),
+        clips: pl.clips.map((c) => ({ ...c, keys: c.keys.map(mapId).filter((k): k is string => !!k) }))
+    };
+}
 
 export async function loadChemistryGames(): Promise<{ games: ChemTeamGame[]; who: Map<string, ChemWho> }> {
     const [games, rows] = await Promise.all([
@@ -63,7 +74,8 @@ export async function loadChemistryGames(): Promise<{ games: ChemTeamGame[]; who
                           .filter((p) => p.a && p.b)
                     : null,
                 trio: ok ? row.trio : null,
-                clips: ok ? row.clips.map((c) => ({ ...c, keys: c.keys.map((k) => mapId(k)).filter((k): k is string => !!k) })) : []
+                clips: ok ? row.clips.map((c) => ({ ...c, keys: c.keys.map((k) => mapId(k)).filter((k): k is string => !!k) })) : [],
+                pillars: ok && row.pillars ? pillarsToPlayers(row.pillars, mapId) : null
             });
         }
     }
@@ -71,7 +83,10 @@ export async function loadChemistryGames(): Promise<{ games: ChemTeamGame[]; who
 }
 
 /** Chemistry for every duo and trio (cached per request). */
-export const getChemistry = cache(async (): Promise<ChemistryResult> => {
+const getChemistryUncached = cache(async (): Promise<ChemistryResult> => {
     const { games, who } = await loadChemistryGames();
     return computeChemistry(games, who);
 });
+
+/** Cached until the data changes (src/lib/cache.ts); React cache() dedupes within a request. */
+export const getChemistry = cache(cached('getChemistry', getChemistryUncached));

@@ -201,7 +201,11 @@ export function notPrivateReason(matchType: string): string {
 }
 
 /** Games before this year aren't kept. */
-export const MIN_YEAR = 2026;
+/**
+ * Oldest year of games the site keeps. NEXT_PUBLIC_MIN_YEAR overrides it (the
+ * browser checks headers too, so it must be a public env var); default 2026.
+ */
+export const MIN_YEAR = Number(process.env.NEXT_PUBLIC_MIN_YEAR) || 2026;
 
 /** Year the match was played, from MatchStartEpoch or the Date property. */
 export function headerYear(props: HeaderProps | undefined): number | null {

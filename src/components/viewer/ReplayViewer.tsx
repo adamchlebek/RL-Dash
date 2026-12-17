@@ -21,11 +21,13 @@ import { patchTrailShaders } from './patchReplay';
 import { createEffectsPlugin, type CarColors, type Effects } from './effects';
 import { itemColor } from './cosmetics';
 import {
+    mark,
     loadGameReplay,
     ReplayMissingError,
     type LoadProgress,
     type LoadStage
 } from './loadReplay';
+import { preloadViewerAssets } from './prefetch';
 import { LiveStore, createLivePlugin } from './live';
 import { createPadsPlugin } from './pads';
 import { applyLook, createPaintPlugin, detectQuality, type Quality } from './look';
@@ -312,7 +314,22 @@ export function ReplayViewer({
 
         (async () => {
             try {
-                const parsed = await loadGameReplay(gameId, abort.signal, setProgress);
+                // Models download alongside the replay data instead of after it.
+                preloadViewerAssets(players.map((p) => p.car));
+                // Progress re-renders the whole viewer: only pass on visible steps.
+                let shown: LoadProgress | null = null;
+                const report = (p: LoadProgress) => {
+                    if (
+                        shown &&
+                        shown.stage === p.stage &&
+                        p.fraction < 1 &&
+                        Math.abs(p.fraction - shown.fraction) < 0.04
+                    )
+                        return;
+                    shown = p;
+                    setProgress(p);
+                };
+                const parsed = await loadGameReplay(gameId, abort.signal, report);
                 if (abort.signal.aborted) return;
                 setProgress({ stage: 'assets', fraction: 0 });
 
@@ -388,8 +405,11 @@ export function ReplayViewer({
                     }
                 });
                 effectsRef.current = effects;
+                mark('player-create');
                 player = lib.createPlayerFromParsed(container, parsed, {
                     assetBase: VIEWER_ASSET_BASE,
+                    // No stock "space" skybox: applyLook sets the stadium sky once the models are in.
+                    environment: false,
                     autoplay: false,
                     motionInterpolation: 'hermite',
                     motionSmoothing: true,
@@ -404,7 +424,12 @@ export function ReplayViewer({
                 });
                 playerRef.current = player;
                 if (process.env.NODE_ENV !== 'production')
-                    (window as unknown as { __rlv?: unknown }).__rlv = { player, lib, parsed };
+                    (window as unknown as { __rlv?: unknown }).__rlv = {
+                        player,
+                        lib,
+                        parsed,
+                        load: loadGameReplay
+                    };
 
                 const q = readPref<Quality | 'auto'>('rlv-quality', ['high', 'low', 'auto']);
                 const startQ = q && q !== 'auto' ? q : detectQuality();
@@ -449,8 +474,10 @@ export function ReplayViewer({
                 }
                 if (start > 0) player.seek(Math.min(player.duration, start));
 
+                mark('player-created');
                 await player.ready;
                 if (abort.signal.aborted) return;
+                mark('ready');
                 setReady(true);
                 player.play();
                 if (process.env.NODE_ENV !== 'production')
