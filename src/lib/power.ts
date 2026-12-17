@@ -19,8 +19,9 @@
  *
  * The posterior is closed form: Σ = (XᵀWX + D⁻¹)⁻¹, θ̂ = Σ(XᵀWy + D⁻¹μ). With
  * few games θ̂ is about the rating's prior; as games pile up the results take
- * over. Power is 65 + 14·(θ̂ − group mean)/SD(θ̂) over the ranked players,
- * clamped 1–99, and "team impact" is θ̂ − group mean in goals a game.
+ * over. Power is 65 + 20·(θ̂ − group mean) over the ranked players, clamped
+ * 1–99: a fixed scale (20 points = one goal a game), so a tight group stays
+ * tight instead of being stretched to fill the range, and "team impact" is θ̂ − group mean in goals a game.
  *
  * Uncertainty is closed form too: POWER_DRAWS draws from N(θ̂, Σ) (Cholesky,
  * fixed seed, so a page shows the same ranges visit after visit) give each
@@ -43,9 +44,9 @@ export const POWER_MARGIN_CAP = 3;
 export const POWER_RATING_PRIOR = 2;
 /** Up to this many games a Power is tagged early (provisional). */
 export const POWER_SHRINK_GAMES = RATING_EARLY_GAMES;
-/** Where the group's middle sits and how many points one SD is worth. */
+/** Where the group's middle sits and how many Power points one goal a game of team impact is worth (fixed, not per SD). */
 export const POWER_MEAN = 65;
-export const POWER_SCALE = 14;
+export const POWER_SCALE = 20;
 /** Rating lines that are the scoreline itself: left out of the prior, or the results would count twice. */
 export const POWER_RESULT_LINES: readonly string[] = ['result', 'decisive'];
 
@@ -71,7 +72,7 @@ export const POWER_TIE_P = 0.3;
 /** The short explainer (tooltips); POWER_MORE is the full version behind "More". */
 export const POWER_INFO = `A 1–99 overall for this group, like FIFA: your value to your team in goals a game, starting from your match ratings and moving toward your actual results as games pile up. ${POWER_MEAN} is the group’s middle.`;
 
-export const POWER_MORE = `Power is a 1–99 overall for this group: who's the best player here right now. Under it is one number per player, your value to your team in goals a game ("team impact"). It starts from your match ratings (a better average rating means a higher starting guess) and moves toward your team's real goal and xG difference when you play, allowing for who you played with and against. With few games it's mostly your ratings; the more games and lineups, the more your results decide it. Everyone is then compared with the group, so ${POWER_MEAN} is the middle and 80 means one of the best in this group, not good at Rocket League. The range next to it is where your Power probably sits (80% likely); players whose ranges overlap a lot are too close to call. Up to ${POWER_SHRINK_GAMES} games it's tagged early.`;
+export const POWER_MORE = `Power is a 1–99 overall for this group: who's the best player here right now. Under it is one number per player, your value to your team in goals a game ("team impact"). It starts from your match ratings (a better average rating means a higher starting guess) and moves toward your team's real goal and xG difference when you play, allowing for who you played with and against. With few games it's mostly your ratings; the more games and lineups, the more your results decide it. That value is then put on a fixed scale: ${POWER_MEAN} is the group's middle and every ${POWER_SCALE} points is one goal a game more (or less) for your team, so the gaps show how far apart players really are. 80 means one of the best in this group, not good at Rocket League. The range next to it is where your Power probably sits (80% likely); players whose ranges overlap a lot are too close to call. Up to ${POWER_SHRINK_GAMES} games it's tagged early.`;
 
 export const POWER_APM_INFO = `Team impact: your value to your team in goals a game, compared with the group’s middle. +0.40 means your team does about 0.4 goals a game better with you on it. It starts from your match ratings and moves toward your results as games pile up. Power is this number on a 1–99 scale.`;
 
@@ -453,8 +454,9 @@ export function computePower(games: PowerGame[], lines: PowerLine[], opts: Power
     const q = players.filter((id) => priors.get(id)!.games >= minGames);
     const qTheta = q.map((id) => fit.theta[at.get(id)!]);
     const center = mean(qTheta);
-    const spread = sdOf(qTheta);
-    const toPower = (t: number) => POWER_MEAN + (spread > 1e-9 ? (POWER_SCALE * (t - center)) / spread : 0);
+    // Fixed scale (Dec 2026): stretching by the group's SD pushed whoever was last far down even when
+    // the real gap was modest; the ranges below use the same mapping.
+    const toPower = (t: number) => POWER_MEAN + POWER_SCALE * (t - center);
     const clamp = (v: number) => Math.max(1, Math.min(99, Math.round(v)));
 
     const rows: PowerRow[] = players.map((id) => {

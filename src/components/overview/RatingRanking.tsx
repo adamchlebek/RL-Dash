@@ -13,7 +13,7 @@ import {
     RATING_EARLY_GAMES,
     type RatingCalibration
 } from '@/lib/rating';
-import { POWER_APM_INFO, POWER_APM_MORE, POWER_INFO, POWER_MEAN, POWER_MARGIN_CAP, POWER_MORE, POWER_SHRINK_GAMES, POWER_TIE_INFO, POWER_TIERS, powerTier, type PowerCell } from '@/lib/power';
+import { POWER_APM_INFO, POWER_APM_MORE, POWER_INFO, POWER_MEAN, POWER_SCALE, POWER_MARGIN_CAP, POWER_MORE, POWER_SHRINK_GAMES, POWER_TIE_INFO, POWER_TIERS, powerTier, type PowerCell } from '@/lib/power';
 import { Avatar } from '@/components/ui/primitives';
 import { InfoTip } from './InfoTip';
 import { RatingPopover } from '@/components/game/RatingPopover';
@@ -429,7 +429,7 @@ function PowerExplainer({ minGames }: { minGames: number }): React.ReactElement 
         [
             'Compared with the group',
             <>
-                That value is put on a 1–99 scale where {POWER_MEAN} is the middle of the group, with a likely range around it. Players whose
+                That value is put on a fixed 1–99 scale: {POWER_MEAN} is the middle of the group and every {POWER_SCALE} points is one goal a game more for your team, so the gaps show how far apart players really are. A likely range sits around it. Players whose
                 ranges overlap a lot are bracketed as too close to call. Tagged early up to {POWER_SHRINK_GAMES} games; under {minGames}{' '}
                 {minGames === 1 ? 'game' : 'games'} there&apos;s no number yet.
             </>

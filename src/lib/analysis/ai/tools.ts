@@ -21,7 +21,7 @@ import { prisma } from '@/lib/prisma';
 import { RATING_CATEGORIES, RATING_EVENTS, RATING_SCALE, GOAL_BLAME_CAP } from '@/lib/rating';
 import { getRatingCalibration } from '@/lib/ratingCalibration';
 import { gameRatingInfo } from '@/lib/ratingBreakdown';
-import { POWER_APM_MORE, POWER_BAND_LEVEL, POWER_MEAN, POWER_MARGIN_CAP, POWER_MORE, POWER_SHRINK_GAMES, POWER_TIERS, POWER_TIE_P } from '@/lib/power';
+import { POWER_APM_MORE, POWER_BAND_LEVEL, POWER_MEAN, POWER_SCALE, POWER_MARGIN_CAP, POWER_MORE, POWER_SHRINK_GAMES, POWER_TIERS, POWER_TIE_P } from '@/lib/power';
 import { CHEM_PILLARS, CHEMISTRY_MORE } from '@/lib/chemistry';
 import { CARD_STATS, CARD_STATS_INFO, ROLES } from '@/lib/playerCard';
 import { duoLine, groupContext, nightContext, playerContext, r1, r2, splitLine } from './context';
@@ -328,7 +328,7 @@ export function buildTools(a: Analysis) {
                 if (all || topic === 'power')
                     out.power = {
                         summary: POWER_MORE,
-                        parts: `One Bayesian regression over every game (the xRAPM / EPM design). Each player has a value θ in goals a game. Prior: θ ~ N(β·z, τ²), z = their average match rating without the result lines ('result', 'decisive'), pulled toward the group average with few games, as a group z-score (β = ${a.power.params.beta} goals per SD, τ = ${a.power.params.tau}). Data: each game's goal difference (capped ±${POWER_MARGIN_CAP}, noise σ = ${a.power.params.sigmaGoals.toFixed(2)}) and xG difference (σ = ${a.power.params.sigmaXg.toFixed(2)}), +1 per blue player and −1 per orange, overtime scaled to 5 minutes. The posterior is closed form; Power = ${POWER_MEAN} + 14 × (θ − group mean) / group SD, clamped 1–99, tagged early up to ${POWER_SHRINK_GAMES} games.`,
+                        parts: `One Bayesian regression over every game (the xRAPM / EPM design). Each player has a value θ in goals a game. Prior: θ ~ N(β·z, τ²), z = their average match rating without the result lines ('result', 'decisive'), pulled toward the group average with few games, as a group z-score (β = ${a.power.params.beta} goals per SD, τ = ${a.power.params.tau}). Data: each game's goal difference (capped ±${POWER_MARGIN_CAP}, noise σ = ${a.power.params.sigmaGoals.toFixed(2)}) and xG difference (σ = ${a.power.params.sigmaXg.toFixed(2)}), +1 per blue player and −1 per orange, overtime scaled to 5 minutes. The posterior is closed form; Power = ${POWER_MEAN} + ${POWER_SCALE} × (θ − group mean) in goals a game (a fixed scale: ${POWER_SCALE} points = one goal a game), clamped 1–99, tagged early up to ${POWER_SHRINK_GAMES} games.`,
                         uncertainty: `Each ranked player gets a ${Math.round(POWER_BAND_LEVEL * 100)}% likely range for Power and for rank and the chance of being #1, from draws of the posterior. Neighbours are grouped as "too close to call" when the lower one comes out ahead in at least ${Math.round(POWER_TIE_P * 100)}% of draws. Quote the ranges when comparing players.`,
                         tiers: POWER_TIERS.map((t) => `${t.label}: ${Number.isFinite(t.min) ? `${t.min}+` : 'below'}`)
                     };
