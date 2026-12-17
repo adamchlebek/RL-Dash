@@ -54,6 +54,14 @@ const COLS: Col[] = [
         value: (p, g) => per(p.score, p, g),
         fmt: (v, g) => (g ? v.toFixed(0) : v.toLocaleString())
     },
+    {
+        key: 'nukes',
+        label: 'Nukes',
+        hint: 'Games with 1,000+ points',
+        info: 'Nukes: games where they scored 1,000 points or more. A count of games, not a per-game average.',
+        value: (p) => p.nukes,
+        fixed: true
+    },
     { key: 'goals', label: 'Goals', value: (p, g) => per(p.goals, p, g), fmt: count },
     { key: 'assists', label: 'Assists', value: (p, g) => per(p.assists, p, g), fmt: count },
     { key: 'saves', label: 'Saves', value: (p, g) => per(p.saves, p, g), fmt: count },

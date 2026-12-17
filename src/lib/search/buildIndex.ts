@@ -20,7 +20,7 @@ export const PAGES: SearchDoc[] = [
 ];
 
 const SECTIONS: [string, string, string[]][] = [
-    ['leaderboard', 'Leaderboard', ['table', 'standings', 'per game']],
+    ['leaderboard', 'Leaderboard', ['table', 'standings', 'per game', 'nukes', 'nuke', '1000 points', '1k games']],
     ['ranking', 'Player ranking', ['ratings', 'out of 10', 'who is best', 'power ranking']],
     ['leaders', 'Career leaders', ['leaders', 'top players']],
     ['leaders-overall', 'Overall leaders', ['mvp', 'win rate']],

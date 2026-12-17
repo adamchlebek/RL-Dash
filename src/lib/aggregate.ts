@@ -8,6 +8,9 @@ import { watchHref as sharedWatchHref, type MomentType } from '@/components/view
 
 export type Mode = 'all' | '2' | '3';
 
+/** A "nuke": a game with at least this many points. */
+export const NUKE_POINTS = 1000;
+
 const LINE = {
     id: true,
     gameId: true,
@@ -181,6 +184,8 @@ export interface PlayerAgg {
     /** Their best and worst single-game rating (NaN until rated). */
     ratingMax: number;
     ratingMin: number;
+    /** Games with 1000+ points. */
+    nukes: number;
     concededLastBack: number;
     caughtAhead: number;
     concededLowBoost: number;
@@ -276,6 +281,7 @@ const emptyPlayer = (id: string, name: string, img: string | null): PlayerAgg =>
     ratingGames: 0,
     ratingMax: NaN,
     ratingMin: NaN,
+    nukes: 0,
     concededLastBack: 0,
     caughtAhead: 0,
     concededLowBoost: 0,
@@ -400,6 +406,7 @@ export async function getOverview(mode: Mode = 'all') {
         p.boostTime += l.avgBoost * l.trackedTime;
         p.bpmTime += l.bpm * l.trackedTime;
         p.stolen += l.boostStolen;
+        if (l.score >= NUKE_POINTS) p.nukes++;
         if (l.rating != null) {
             p.ratingSum += l.rating;
             p.ratingGames++;
