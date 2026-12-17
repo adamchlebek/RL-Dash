@@ -10,11 +10,12 @@
  *    (`rating_calibration_v2`.weights), so every page that rates a game picks
  *    them up with the calibration it already loads.
  *
- * When: after each upload (afterIngest, inside Next's `after()` so the upload
- * response never waits), debounced: only once RETRAIN_EVERY more rated games
- * (or 10% more, whichever is smaller) exist than at the last run. A forced
- * run (settings → "Retrain now", `scripts/ingest.ts --retrain`) skips the
- * debounce. Two uploads landing together: a short-lived lock row makes the
+ * When: by hand, with the rating tune-up (ratingTuneup.ts: the "Tune up
+ * ratings" button on /upload or `scripts/rating-tuneup.ts`, every few weeks),
+ * or settings → "Retrain now" / `scripts/ingest.ts --retrain`; those force a
+ * run. Uploads no longer retrain. The unforced path is debounced: only once
+ * RETRAIN_EVERY more rated games (or 10% more, whichever is smaller) exist
+ * than at the last run. Two uploads landing together: a short-lived lock row makes the
  * second one skip, and the run is deterministic on the same data anyway.
  * Stored ratings are rewritten only when an adopted fit actually changes the
  * weights.

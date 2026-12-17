@@ -16,7 +16,7 @@
  *
  * Each rate is z-scored over the players with the ranking's minimum games
  * (powerMinGames), the attribute's components are averaged and re-scaled to
- * one SD, pulled toward the middle by n / (n + POWER_SHRINK_GAMES) like Power,
+ * one SD, pulled toward the middle by n / (n + POWER_SHRINK_GAMES),
  * and turned into a percentile with the normal curve (50 = the group's middle).
  *
  * Role (2v2/3v3 lines; 1v1-only players have no lean):

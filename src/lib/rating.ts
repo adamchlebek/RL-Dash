@@ -76,8 +76,14 @@ export const RATING_TARGET_SD = 1.0;
  *     double commit); support spacing by time to the loose ball; landing
  *     signal for recoveries; wasted aerials; kickoff support race and reaction
  *     time; away-from-controls spells suspend positional charges.
+ *  8: audit on the group's games (scripts/rating-audit.ts): loose touches booked at their own
+ *     value like created / cleared danger (no one-sided pressure scaling or per-touch / per-game
+ *     caps); a goal's fixed part 0.55 → 0.3 and the assist scaled by the chance it set up
+ *     (assisting passes no longer also earn "set up"); "held attacks up" only for attacks in
+ *     your half; no "beaten to the ball" for a defender giving ground goal-side; getting there
+ *     first from behind earns again.
  */
-export const RATING_MODEL_VERSION = 7;
+export const RATING_MODEL_VERSION = 8;
 
 /**
  * A player's average rating, the one number shown everywhere (overview
@@ -256,8 +262,8 @@ export const RATING_EVENTS: RatingEvent[] = [
         sign: 1,
         category: 'Attacking',
         rule: (s) => `${pts(W.goalBase, s)} + up to ${pts(W.goalChance, s)} for the chance + up to ${pts(W.goalFinish, s)} for the finish`,
-        info: 'Every goal earns a fixed amount, plus credit for how good the chance was and how good the finish was. Lucky bounces earn nothing extra.',
-        more: 'Every goal earns a fixed amount for scoring it, plus credit for the chance you got (how likely a goal was before you hit it, like football xG) and for the finish: how much your strike itself raised it. The finish is judged on post-shot xG (PSxG): where the ball was headed in the frame, how fast, and how far the nearest defender was from being able to reach it before it crossed the line. What’s left over (a keeper misjudging it, a lucky bounce) earns nothing extra, so lucky goals and great goals differ by less than a goal and a miss.',
+        info: 'Every goal earns a fixed amount, plus credit for how good the chance was and how good the finish was. Touching in a teammate’s shot that was already going in earns little; the shooter gets the credit.',
+        more: 'Every goal earns a fixed amount for scoring it, plus credit for the chance you got (how likely a goal was before you hit it, like football xG) and for the finish: how much your strike itself raised it. The finish is judged on post-shot xG (PSxG): where the ball was headed in the frame, how fast, and how far the nearest defender was from being able to reach it before it crossed the line. What’s left over (a keeper misjudging it, a lucky bounce) earns nothing extra, so lucky goals and great goals differ by less than a goal and a miss. If the ball was already going in (no defender in its path) and a teammate touched it over the line, the toucher keeps only half the fixed amount and the player whose shot it was gets the goal credit; a ball that wasn’t going in and gets touched in is a normal goal.',
         color: '#ff7a2e'
     },
     {
@@ -276,8 +282,9 @@ export const RATING_EVENTS: RatingEvent[] = [
         one: 'assist',
         sign: 1,
         category: 'Attacking',
-        rule: (s) => `${pts(W.assist, s)} each, plus the pass’s own value`,
-        info: 'The pass that set up a goal. The pass itself is also valued like any other touch.',
+        rule: (s) => `${pts(W.assist, s)} + up to ${pts(W.assistChance, s)} for the chance it set up, plus the pass’s own value`,
+        info: 'The pass that set up a goal, worth more the better the chance it made. The pass itself is also valued like any other touch.',
+        more: 'The pass that set up a goal earns a small fixed amount plus a share of the chance it created (how likely a goal was just before the strike, like xG), so a square ball into an open net counts for more than a hopeful touch the scorer did all the work from. The pass itself is also valued like any other touch, and it isn’t credited again under “Set up chances”.',
         color: '#34d399'
     },
     {
@@ -287,8 +294,8 @@ export const RATING_EVENTS: RatingEvent[] = [
         sign: 1,
         category: 'Attacking',
         rule: (s) => `${pts(W.shotBase, s)} if on target + the chance and the finish, up to ${pts(W.shotCap, s)}`,
-        info: 'Saved or missed shots earn credit for the chance and the strike, capped below a goal. Shots heading wide get the chance only.',
-        more: 'Shots that were saved or missed, credited like a goal’s chance and finish (how good the chance was, and how much the strike raised it, by post-shot xG) but without the bonus for scoring, and capped so one near miss can’t count like a goal. A strike the ball prediction says was going wide of the frame earns the chance only: no on-target bonus and no finish.',
+        info: 'Saved or missed shots earn credit for the chance and the strike, like a goal but without the bonus for scoring. Shots heading wide get the chance only.',
+        more: 'Shots that were saved or missed, credited exactly like a goal’s chance and finish (how good the chance was, and how much the strike raised it, by post-shot xG) but without the fixed bonus for scoring, so the same strike always earns more when it goes in. A strike the ball prediction says was going wide of the frame earns the chance only: no on-target bonus and no finish.',
         color: '#fb7185'
     },
     {
@@ -322,7 +329,7 @@ export const RATING_EVENTS: RatingEvent[] = [
         category: 'Attacking',
         rule: () => 'the rise in your team’s scoring chance',
         info: 'Touches that made your team more likely to score: passes into space, dribbles, centres, pressure. Valued by how much each raised your chances.',
-        more: `Touches that made a goal for your team more likely: passes into space, dribbles past a man, centres, pressure on their goal. Each touch is valued by how much it changed the chance of your team scoring (minus theirs) over the next second, using a threat model trained on thousands of ranked games. Touches that moved it by less than ${Math.round(W.touchDeadband * 100)}% are ignored as noise.`,
+        more: `Touches that made a goal for your team more likely: passes into space, dribbles past a man, centres, pressure on their goal. Each touch is valued by how much it changed the chance of your team scoring (minus theirs) over the next second, using a threat model trained on thousands of ranked games. Touches that moved it by less than ${Math.round(W.touchDeadband * 100)}% are ignored as noise. Touches that made things worse are charged the same way, under “Loose touches”.`,
         color: '#ffcf4a'
     },
     {
@@ -365,8 +372,8 @@ export const RATING_EVENTS: RatingEvent[] = [
         category: 'Defending',
         rule: (s) =>
             `${pts(W.stallBase, s)}–${pts(W.stallBase + 2 * W.stallPerSec, s)} per shadow · up to ${pts(W.heldMax, s)} per chance kept from becoming a shot · ${pts(W.fake, s)} per fake that forced a mistake · at most ${pts(W.defenceCap, s)} a game`,
-        info: 'Defending without the ball: faking, shadowing as last back to buy time, and holding up attacks that never became a shot.',
-        more: `Defending without the ball. Faking: closing the attacker down in your half without jumping or flipping in, after which their touch made things worse for them. Shadowing: as your team’s last player, an opponent brings the ball at you in your half and you stay goal-side, on the line to your goal and moving with them for ${W.stallMin}+ seconds, buying time instead of diving in, and it only counts if your teammate got back and no real chance followed. Holding: their chance of scoring climbed past ${Math.round(W.heldDanger * 100)}% and fizzled out without a real shot while you were the goal-side defender nearest goal, and nobody needed to clear it. Good defending often means the shot never happens, which touch-based numbers can’t see.`,
+        info: 'Defending without the ball in your half: faking, shadowing as last back to buy time, and holding up attacks that never became a shot.',
+        more: `Defending without the ball. Faking: closing the attacker down in your half without jumping or flipping in, after which their touch made things worse for them. Shadowing: as your team’s last player, an opponent brings the ball at you in your half and you stay goal-side, on the line to your goal and moving with them for ${W.stallMin}+ seconds, buying time instead of diving in, and it only counts if your teammate got back and no real chance followed. Holding: with the ball in your half, their chance of scoring climbed past ${Math.round(W.heldDanger * 100)}% and fizzled out without a real shot while you were the goal-side defender nearest goal, and nobody needed to clear it. Good defending often means the shot never happens, which touch-based numbers can’t see.`,
         color: '#22d3ee'
     },
     {
@@ -396,13 +403,14 @@ export const RATING_EVENTS: RatingEvent[] = [
     {
         key: 'firstToBall',
         label: 'First to the ball',
-        one: 'loose ball lost',
-        sign: -1,
+        one: 'loose-ball race',
+        sign: 0,
         category: 'Duels',
         experimental: true,
-        rule: (s) => `${pts(W.beaten, s)} beaten to it from ${W.beatenLead}s ahead, ×${W.beatenOwnThird} in your third · at most ${pts(-W.firstCap, s)} a game`,
-        info: 'Loose balls are races. If you were clearly quickest but they still got there first and it hurt you, it costs a little.',
-        more: `Loose balls (nobody touched it for a second or more) are races. The moment it came loose we work out how fast every car could reach it, from speed, boost, facing and height. If you were your team’s quickest and ahead of the nearest opponent by ${W.beatenLead}+ seconds (on our games the quicker side gets there first 84–93% of the time from that lead), but they got there first and it raised their chances, you’re charged a little: hesitating or taking a bad line. Waived after a bump, while away from the controls, or when you were faking or shadowing on purpose. Getting there first from behind isn’t credited yet: on our games it didn’t go with winning.`,
+        rule: (s) =>
+            `${pts(W.beaten, s)} beaten to it from ${W.beatenLead}s ahead, ×${W.beatenOwnThird} in your third · ${pts(W.stole, s)} first to it from ${W.stoleTrail}s behind · ${pts(W.firstCap, s)} either way a game`,
+        info: 'Loose balls are races. Getting there first when they were clearly quicker earns a little; being clearly quickest and still beaten, when it hurt you, costs a little.',
+        more: `Loose balls (nobody touched it for a second or more) are races. The moment it came loose we work out how fast every car could reach it, from speed, boost, facing and height. If you were your team’s quickest and ahead of the nearest opponent by ${W.beatenLead}+ seconds (on our games the quicker side gets there first 84–93% of the time from that lead), but they got there first and it raised their chances, you’re charged a little: hesitating or taking a bad line. Waived after a bump, while away from the controls, when you were faking or shadowing on purpose, or when you were goal-side and backing off toward your goal (giving ground, not losing a race). Getting there first from ${W.stoleTrail}+ seconds behind, when it helped your team and it kept the ball, earns a little.`,
         color: '#60a5fa'
     },
     {
@@ -513,10 +521,9 @@ export const RATING_EVENTS: RatingEvent[] = [
         one: 'loose touch',
         sign: -1,
         category: 'Possession',
-        rule: (s) =>
-            `the drop in your team’s scoring chance ×${W.loosePressed} (opponent on you) to ×${W.looseFree} (all the time in the world), at most ${pts(W.looseCap, s)} each, about ${pts(W.looseFloor, s)} a game at most`,
-        info: 'Touches that made things worse without giving it straight away, like heavy touches or weak clears. Cheaper under pressure, and capped per game.',
-        more: `Touches that made things worse without handing the ball straight over: a heavy touch into space, a weak clear that stays in your end, hitting it toward your own goal. A touch with an opponent right on you costs less than the same touch with time on the ball, because a contested touch is hard and a lazy one isn’t. Drops under ${Math.round(W.touchDeadband * 100)}% are ignored as noise, one touch can cost at most a quarter of a goal, a shot attempt the game didn’t count as a shot is never charged, and past ${pts(W.looseKnee, 1).slice(1)} goals’ worth in a game they count half, up to ${pts(W.looseFloor, 1).slice(1)} at most, so lots of small touches can’t sink a game on their own.`,
+        rule: () => 'the drop in your team’s scoring chance',
+        info: 'Touches that made things worse without giving it straight away, like heavy touches or weak clears. Valued the same way good touches are credited.',
+        more: `Touches that made things worse without handing the ball straight over: a heavy touch into space, a weak clear that stays in your end, hitting it toward your own goal. Each is charged by how much it lowered your team’s chance of scoring (minus theirs) over the next second, the mirror image of “Created danger” and “Cleared danger”, so good and bad touches weigh the same. Drops under ${Math.round(W.touchDeadband * 100)}% are ignored as noise, and a shot attempt the game didn’t count as a shot is never charged. The moment says whether an opponent was on you or you had time.`,
         color: '#fb7185'
     },
     {
@@ -839,6 +846,11 @@ export function momentText(m: Pick<RatedMoment, 'key' | 'why' | 'dur' | 'v'>, wi
     switch (m.key) {
         case 'goal': {
             if (m.why === 'og') return 'Goal (put in by a defender)';
+            if (m.why === 'tapin') return 'Goal · touched in a ball that was already going in';
+            if (m.why?.startsWith('stolen')) {
+                const ps = Number.parseInt(m.why.slice(6), 10);
+                return `Goal credit · your shot was going in before a teammate touched it in${m.v != null ? ` (${Math.round(m.v * 100)}% chance${Number.isFinite(ps) ? `, ${ps}% once struck` : ''})` : ''}`;
+            }
             const post = m.why?.startsWith('post') ? Number.parseInt(m.why.slice(4), 10) : null;
             if (m.v == null) return 'Goal';
             return `Goal · ${Math.round(m.v * 100)}% chance${post != null && Number.isFinite(post) ? `, ${post}% once struck` : ' before the strike'}`;
@@ -846,7 +858,7 @@ export function momentText(m: Pick<RatedMoment, 'key' | 'why' | 'dur' | 'v'>, wi
         case 'decisive':
             return m.why === 'winner' ? 'Game-winning goal' : 'Equalizer';
         case 'assist':
-            return 'Assist';
+            return m.v != null ? `Assist · set up a ${Math.round(m.v * 100)}% chance` : 'Assist';
         case 'shot': {
             const post = m.why?.startsWith('post') ? Number.parseInt(m.why.slice(4), 10) : null;
             if (m.why?.endsWith('-off')) return `Shot that didn’t go in · ${m.v != null ? `${Math.round(m.v * 100)}% chance, ` : ''}heading wide of the frame`;
@@ -937,6 +949,7 @@ export function momentText(m: Pick<RatedMoment, 'key' | 'why' | 'dur' | 'v'>, wi
             return `${m.why?.startsWith('clear-long') ? 'Long clear' : 'Cleared it wide'}, ${m.v != null && m.v > 0 ? `your team there ${m.v.toFixed(1)}s first` : 'safe'}${rough}`;
         }
         case 'firstToBall':
+            if (m.why === 'stole') return `First to a loose ball${w}${m.v != null ? ` from ${m.v.toFixed(1)}s behind` : ''}`;
             return `Beaten to a loose ball${w}${m.v != null ? ` you were ${m.v.toFixed(1)}s closer to` : ''}${m.why === 'beaten-def' ? ', in your third' : ''}`;
         case 'bump':
             return `Bumped ${m.why === 'last' ? 'their last defender' : 'the player on the ball'}${w}, a teammate shot`;

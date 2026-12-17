@@ -1,6 +1,6 @@
 /**
  * Small dense ridge regression shared by the team-strength models
- * (chemistry.ts results residuals, power.ts adjusted plus-minus).
+ * (chemistry.ts results residuals; power.ts uses its solver).
  */
 
 /** Solve A·x = b (Gauss-Jordan, partial pivoting). */

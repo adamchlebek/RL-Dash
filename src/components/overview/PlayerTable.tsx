@@ -44,7 +44,7 @@ const COLS: Col[] = [
     {
         key: 'power',
         label: 'Power',
-        hint: `A 1–99 overall for this group: mostly match rating, plus helping the team win (${POWER_MEAN} is the middle of the group)`,
+        hint: `A 1–99 overall for this group: your goals-a-game value to your team, from your match ratings and your results (${POWER_MEAN} is the middle of the group)`,
         info: POWER_INFO,
         more: POWER_MORE,
         value: (p) => p.power?.power ?? -1,

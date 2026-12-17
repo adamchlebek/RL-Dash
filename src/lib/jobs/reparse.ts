@@ -182,14 +182,14 @@ export async function markNeedsRecompute(reason: string, error?: unknown): Promi
         .catch((e) => console.error('needs_recompute marker:', e));
 }
 
-/** Retry the rating refit / retrain an ingest couldn't finish. */
+/** Retry the rating refit an ingest couldn't finish. */
 async function retryRecompute(): Promise<string | null> {
     const row = await prisma.appSetting.findUnique({ where: { key: RECOMPUTE_KEY } }).catch(() => null);
     if (!row) return null;
-    const { recalibrateRatings } = await import('../ratingCalibration');
-    const { maybeRetrainRatingWeights } = await import('../ratingRetrain');
-    await recalibrateRatings();
-    await maybeRetrainRatingWeights();
+    // Same cheap rule as afterIngest: only the refits correctness needs (tuning is the manual tune-up's job).
+    const { recalibrateRatings, refitReason, storedCalibration } = await import('../ratingCalibration');
+    const reason = refitReason(await storedCalibration(), await prisma.gamePlayer.count());
+    if (reason === 'first fit' || reason === 'model changed') await recalibrateRatings();
     await prisma.appSetting.deleteMany({ where: { key: RECOMPUTE_KEY, updatedAt: row.updatedAt } });
     invalidateData('recompute retried');
     return (row.value as { reason?: string })?.reason ?? 'recompute';

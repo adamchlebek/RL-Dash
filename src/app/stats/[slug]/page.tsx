@@ -12,6 +12,8 @@ import { InfoTip } from '@/components/overview/InfoTip';
 import { SectionNav } from '@/components/ui/SectionNav';
 import { MOMENT_TYPES, watchHref, type MomentType } from '@/components/viewer/links';
 import { cn } from '@/lib/utils';
+import { RatingChecks } from '@/components/stats/RatingChecks';
+import { getLastTuneup } from '@/lib/ratingTuneup';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +42,8 @@ export default async function StatPage({
     const stat = statBySlug((await params).slug);
     const focus = (await searchParams).player;
     if (!stat) notFound();
-    const d = await getStatDetail(stat);
+    const isRating = stat.slug === 'rating';
+    const [d, tuneup] = await Promise.all([getStatDetail(stat), isRating ? getLastTuneup() : null]);
     const minGames = minGamesFor(d.players.map((p) => p.games));
     const ranked = d.players.filter((p) => p.games >= minGames);
     const others = d.players.filter((p) => p.games < minGames);
@@ -58,7 +61,8 @@ export default async function StatPage({
     const nav = [
         { id: 'leaderboard', label: 'Leaderboard' },
         { id: 'best-games', label: 'Best games' },
-        ...(d.moments.length ? [{ id: 'moments', label: `Every ${stat.label.toLowerCase().replace(/s$/, '')}` }] : [])
+        ...(d.moments.length ? [{ id: 'moments', label: `Every ${stat.label.toLowerCase().replace(/s$/, '')}` }] : []),
+        ...(isRating ? [{ id: 'checks', label: 'How we check it' }] : [])
     ];
 
     return (
@@ -233,6 +237,16 @@ export default async function StatPage({
                             </Link>
                         ))}
                     </div>
+                </section>
+            )}
+
+            {isRating && (
+                <section id="checks" className="scroll-mt-28">
+                    <SectionHead
+                        title="How we check the ratings"
+                        sub="Does the match rating measure the player, or just the score? Worked out by the rating tune-up, not on every visit"
+                    />
+                    <RatingChecks last={tuneup} />
                 </section>
             )}
 

@@ -113,23 +113,35 @@ export const RATING_WEIGHTS = {
      * itself raised it: post-strike xG − xG, never negative). The rest of a
      * goal (1 − post-strike xG: the keeper misjudging it, a lucky bounce) earns
      * nothing extra, so finishing luck moves the rating less.
+     *
+     * v8: goalBase 0.55 → 0.3 and the assist from a flat 0.35 to assistBase + assistChance × the
+     * chance it created. On the group's games (125 goals) the scoring side was booked ~1.11
+     * goal-equivalents per goal (goal 0.72, assist 0.20, chain touches 0.15, set-up, decisive)
+     * while one defender's blame for it is capped at 0.5; in action-value terms (VAEP) the whole
+     * move is worth about 1 − the value it started from. The outcome bonus shrinks, so the
+     * chance-and-finish credit, the same for shots whether they go in or not, carries more of it.
      */
-    goalBase: 0.55,
+    goalBase: 0.3,
+    /** Share of goalBase the scorer keeps for touching in a ball that was already going in (the striker gets the rest). */
+    stolenShare: 0.5,
     goalChance: 0.3,
     goalFinish: 0.25,
     gameWinner: 0.15,
     equalizer: 0.1,
-    assist: 0.35,
-    /** Shots that didn't score: shotBase + the same chance + finishing credit as a goal, capped. */
+    /** Assist: assistBase + assistChance × the xG of the chance the pass set up (the strike's xG before contact). */
+    assist: 0.1,
+    assistChance: 0.3,
+    /**
+     * Shots that didn't score: shotBase + the same chance + finishing credit as a goal, capped.
+     * (A goal of the same strike always earns goalBase − shotBase more.)
+     */
     shotBase: 0.03,
-    shotCap: 0.25,
+    shotCap: 0.4,
     saveBase: 0.1,
     /** Multiplies every touch's ΔD (value added). */
     touchValue: 1.0,
     /** Unlabelled touches moving ΔD by less than this are noise: not listed as created / cleared / loose. */
     touchDeadband: 0.02,
-    /** A single loose touch costs at most this (most of the tail was big swings on ordinary touches). */
-    looseCap: -0.25,
     turnover: { def: -0.12, mid: -0.05, off: -0.015 } as Record<Zone, number>,
     /** Winning the ball, only when the change of possession swung ΔD by at least wonMinSwing. */
     won: { def: 0.06, mid: 0.05, off: 0.04 } as Record<Zone, number>,
@@ -202,12 +214,6 @@ export const RATING_WEIGHTS = {
     pressHorizon: 1.5,
     pressured: 0.33,
     pressFree: 0.15,
-    /** Loose-touch charge × this with nobody near (P = 0), sliding to loosePressed at P = 1. */
-    looseFree: 1.2,
-    /** Per game, loose touches together: full charge to looseKnee, half beyond, at most looseFloor. */
-    looseKnee: -0.4,
-    looseFloor: -0.6,
-    loosePressed: 0.6,
     /** Gave the ball away with nobody pressing (on top of the turnover charge). */
     freeGiveaway: -0.04,
     /** Completed a pass under pressure: passBase + keepPressed × P. */
@@ -319,11 +325,11 @@ export const RATING_WEIGHTS = {
     beatenOwnThird: 2,
     stoleTrail: 0.75,
     /**
-     * Getting there first from 0.75 s+ behind: proposed +0.02, but on the demo games it went with
-     * losing (r −0.13 with the win even when the steal had to raise your team's chances: mostly
-     * wall and corner balls, where the time-to-ball model is weakest), so it earns nothing for now.
+     * Getting there first from 0.75 s+ behind. v7 switched this off because on 16 games it went
+     * slightly with losing (r −0.13, about one standard error: noise at that sample size); v8
+     * restores the hand-set +0.02 so the line credits as well as charges.
      */
-    stole: 0,
+    stole: 0.02,
     firstCap: 0.15,
     /** 50/50s: when the team favoured to the loose ball (by fiftyFavour s) isn't the one that came away with it, the call is close: × fiftyUnsure. */
     fiftyFavour: 0.2,
@@ -783,6 +789,18 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         return v == null || v < 0.5;
     };
 
+    /** The ball would have crossed the opponents' goal line within 3 s without this touch, with no defender in its path. */
+    const goingInWithout = (x: Touch, b: BallTouch): boolean => {
+        const w = b.without;
+        if (w.kind !== 'goal' || w.at.y * sgn(x.team) <= 0 || w.t > 3) return false;
+        const i = tr.at(x.t);
+        const path = pathFrom(b.at, b.velIn, w.t);
+        const defenders = tr.players.filter((q) => q.team !== x.team).map((q) => tr.car(q.idx, i)).filter((c) => c.present);
+        return !path.some((pt) => defenders.some((c) => dist3(c, pt) < 200));
+    };
+    /** Strikers whose goal a teammate touched in (their assist for it isn't credited again). */
+    const stolenFrom: { key: string; t: number }[] = [];
+
     // ── goals, decisive goals, assists ──
     const score = [0, 0];
     const finalScore = [goals.filter((g) => g.team === 0).length, goals.filter((g) => g.team === 1).length];
@@ -803,16 +821,46 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         const lastAny = [...touches].reverse().find((y) => y.t <= g.t + 0.1 && y.t >= g.t - 8);
         const og = !!lastAny && lastAny.team !== g.team && isOwnGoal(lastAny, g.team);
         const credit = W.goalBase + W.goalChance * clamp01(q) + W.goalFinish * clamp01(post - q);
-        if (!ownGoal) push({ t: touch?.t ?? g.t, k: 'goal', d: og ? W.goalBase : credit, p: g.key, v: r3(q), why: og ? 'og' : `post${Math.round(clamp01(post) * 100)}` });
+        // v8: a "stolen" goal. The ball was already going in before the scorer's touch (its
+        // "without your touch" path crosses the opponents' goal line within 3 s with no
+        // defender in the way), so the touch added nothing: the scorer keeps half the goal
+        // base and no chance/finish credit, and the teammate whose strike it was gets the goal
+        // credit for that strike (the other half of the base + their chance + finish). A ball
+        // that WASN'T going in and gets touched in is a normal goal.
+        // Only a teammate's strike counts: the last touch before the scorer's was a teammate's and
+        // it sent the ball on its way into the net (touching in your own shot or dribble is your goal).
+        const prev = touch ? [...touches].reverse().find((y) => y.t < touch.t - 0.02 && y.t >= touch.t - 4) : undefined;
+        const sb = prev ? btOf.get(prev) : undefined;
+        const stolen =
+            !og && !ownGoal && !!touch && touch.team === g.team && !!gb && !!prev && !!sb &&
+            prev.team === g.team && prev.key !== g.key && !prev.label &&
+            sb.after.kind === 'goal' && sb.after.at.y * sgn(g.team) > 0 && goingInWithout(touch, gb);
+        if (stolen && touch && prev && sb) {
+            push({ t: touch.t, k: 'goal', d: W.goalBase * W.stolenShare, p: g.key, why: 'tapin' });
+            prev.label = 'goal';
+            const q2 = clamp01(prev.pre ?? 0.5);
+            const post2 = psxgOf(sb, g.team) ?? postXg(prev) ?? q2;
+            stolenFrom.push({ key: prev.key, t: g.t });
+            push({ t: prev.t, k: 'goal', d: W.goalBase * (1 - W.stolenShare) + W.goalChance * q2 + W.goalFinish * clamp01(post2 - q2), p: prev.key, v: r3(q2), why: `stolen${Math.round(clamp01(post2) * 100)}` });
+        } else if (!ownGoal) push({ t: touch?.t ?? g.t, k: 'goal', d: og ? W.goalBase : credit, p: g.key, v: r3(q), why: og ? 'og' : `post${Math.round(clamp01(post) * 100)}` });
         if (winner != null && g.team === winner) {
             winnerGoals++;
             if (winnerGoals === loserFinal + 1 && !ownGoal) push({ t: g.t, k: 'decisive', d: W.gameWinner, p: g.key, why: 'winner' });
         }
         if (score[0] === score[1] && !ownGoal) push({ t: g.t, k: 'decisive', d: W.equalizer, p: g.key, why: 'equalizer' });
     }
+    // v8: the assist is worth more the better the chance it set up (the strike's xG before contact).
+    /** Assisting touches, so "Set up chances" doesn't credit the same pass a second time. */
+    const assistTouches = new Set<Touch>();
     for (const a of assists) {
+        // The striker of a goal a teammate touched in already has the goal credit for it.
+        if (stolenFrom.some((x) => x.key === a.key && Math.abs(x.t - a.t) < 1.5)) continue;
         const touch = lastTouchBefore(a.key, a.t, 8);
-        push({ t: touch?.t ?? a.t, k: 'assist', d: W.assist, p: a.key });
+        const g = goals.filter((gg) => gg.team === a.team && Math.abs(gg.t - a.t) < 1).sort((x, y) => Math.abs(x.t - a.t) - Math.abs(y.t - a.t))[0];
+        const strike = g ? lastTouchBefore(g.key, g.t, 5) : null;
+        const q = strike && strike.team === a.team && strike.key !== a.key ? clamp01(strike.pre ?? 0) : null;
+        if (touch) assistTouches.add(touch);
+        push({ t: touch?.t ?? a.t, k: 'assist', d: W.assist + W.assistChance * (q ?? 0.3), p: a.key, v: q != null ? r3(q) : undefined });
     }
 
     // ── shots & saves (claim their touches) ──
@@ -984,11 +1032,16 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         if (Math.abs(dv) < W.touchDeadband) continue;
         if (dv > 0) push({ t: x.t, k: x.value.own >= -x.value.opp ? 'created' : 'cleared', d: dv, p: x.key, v: r3(x.value.d) });
         // A shot attempt the game didn't count as a shot isn't a loose touch.
-        // Charged less when an opponent was on you (a contested touch) than with time on the ball.
+        // v8: charged at the touch's own value, like created / cleared danger are credited. Before,
+        // only this side was scaled (×0.6 under pressure to ×1.2 free), capped per touch (−0.25) and
+        // per game (half rate past −0.4, never past −0.6): on the group's games that dropped 45% of
+        // the negative touch value (−63.7 → −34.8 goal-equivalents over 16 games) while the positive
+        // side kept 97%, which pinned the line near −0.4 for everyone (SD 0.14 a game, r with
+        // winning 0.08). Booked symmetrically it spreads out (SD 0.38, r 0.14) and player averages
+        // are more repeatable (split-half 0.41 → 0.51). Pressure is still named in `why`.
         else if (x.action !== 'shot') {
             const P = pressureOf.get(x) ?? 0;
-            const f = W.looseFree - (W.looseFree - W.loosePressed) * P;
-            push({ t: x.t, k: 'looseTouch', d: Math.max(W.looseCap, dv * f), p: x.key, v: r3(x.value.d), why: P >= W.pressured ? 'pressed' : P < W.pressFree ? 'free' : undefined });
+            push({ t: x.t, k: 'looseTouch', d: dv, p: x.key, v: r3(x.value.d), why: P >= W.pressured ? 'pressed' : P < W.pressFree ? 'free' : undefined });
         }
     }
 
@@ -1657,6 +1710,11 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             if (realChance(o, e.t0 - 2, e.t1 + 1.5, 0.2)) return;
             if (touches.some((y) => y.team === team && y.t >= e.t0 - 0.3 && y.t <= e.t1 + 0.3 && (y.label === 'save' || (y.value?.d ?? 0) >= W.touchDeadband))) return;
             const b = tr.ball(e.ip);
+            // v8: only an attack in your half. On the group's games half of these credits (5 of 10)
+            // came from a long clear by the opponents out of their own end: the threat model spikes
+            // for a moment as it flies toward your half, then "fizzles", and whoever stood goal-side
+            // was credited with holding up an attack that never happened.
+            if (b.y * s >= 0) return;
             const guard = tr.players
                 .filter((q) => q.team === team && tr.car(q.idx, e.ip).present && tr.car(q.idx, e.ip).y * s < b.y * s)
                 .sort((a, c) => towardGoal(team, tr.car(a.idx, e.ip)) - towardGoal(team, tr.car(c.idx, e.ip)))[0];
@@ -1729,7 +1787,8 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             if (!prev || prev.team !== st2.x.team || prev.key === st2.x.key || st2.x.t - prev.t > 3 || prev.kickoff) continue;
             setups.push({ key: prev.key, w: st2.x.key, xg: st2.xg });
             if (st2.xg * W.setup < 0.005) continue;
-            push({ t: prev.t, k: 'setup', d: W.setup * st2.xg, p: prev.key, w: st2.x.key, v: r3(st2.xg), why: goals.includes(ev) ? 'goal' : 'shot' });
+            // v8: an assisting pass is credited for the chance under "Assists" already (the build-up still counts).
+            if (!assistTouches.has(prev)) push({ t: prev.t, k: 'setup', d: W.setup * st2.xg, p: prev.key, w: st2.x.key, v: r3(st2.xg), why: goals.includes(ev) ? 'goal' : 'shot' });
             // v7 build-up: the touch before the set-up, in the same possession (no flip to the
             // opponents in the game's own feed) and not the set-up man's own dribble (it can be the
             // striker starting a give-and-go), gets buildup × the set-up credit (within setupCap).
@@ -2013,7 +2072,14 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             const yT = ttbAt(iS)[pIdx.get(y.key)!.idx] ?? 4.5;
             // Beaten to it.
             if (Q && (mine == null || mine.t - Q.t >= W.beatenLead) && y.value && y.value.own >= W.touchDeadband) {
+                // v8: a defender goal-side of the ball and retreating toward their goal (≥ 500 uu/s) is
+                // giving ground on purpose (staying between the ball and the net), not losing a race:
+                // 9 of the 20 charges on the group's games were that.
+                const qc = tr.car(Q.idx, iS);
+                const so = sgn(o);
+                const givingGround = qc.present && qc.y * so < tr.ball(iS).y * so && qc.vy * so < -500;
                 const waived =
+                    givingGround ||
                     bumpedIn(Q.key, tS - 0.5, y.t + 0.1) ||
                     isAway(Q.key, tS, y.t) ||
                     !tr.car(Q.idx, tr.at(y.t)).present ||
@@ -2122,14 +2188,6 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             if (sn < lo) for (const mo of neg) mo.d = r3((mo.d * lo) / sn);
         }
     };
-    // Loose touches, all together: full charge down to looseKnee, half rate beyond, never past looseFloor.
-    for (const p of tr.players) {
-        const mine = moments.filter((mo) => mo.p === p.key && mo.k === 'looseTouch');
-        const total = mine.reduce((a, mo) => a + mo.d, 0);
-        if (total >= W.looseKnee) continue;
-        const target = Math.max(W.looseFloor, W.looseKnee + (total - W.looseKnee) * 0.5);
-        for (const mo of mine) mo.d = r3((mo.d * target) / total);
-    }
     capKind('defence', 0, W.defenceCap);
     capKind('setup', 0, W.setupCap);
     capKind('kickoff', -W.kickoffCap, W.kickoffCap, (mo) => !mo.why?.startsWith('goal'));

@@ -374,7 +374,7 @@ export async function Overview({ mode, tz, tzParam, sp }: { mode: Mode; tz: stri
                             icon={<Star />}
                             tone="violet"
                             title="Player ranking"
-                            sub={`Everyone ranked by Power: a 1–99 overall for this group (mostly how well you play, plus how much you help your team win), with their average rating and what it's made of`}
+                            sub={`Everyone ranked by Power: a 1–99 overall for this group (your value to your team, starting from your match ratings and moving toward your results as games pile up), with their average rating and what it's made of`}
                             info={POWER_INFO}
                             more={POWER_MORE}
                         />

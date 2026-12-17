@@ -4,6 +4,7 @@ import { useUploads } from '@/components/upload/UploadProvider';
 import { KeyForm, SkippedSummary, UploadRow } from '@/components/upload/UploadTray';
 import { Panel, Section } from '@/components/ui/primitives';
 import { ReparseJob } from '@/components/upload/ReparseJob';
+import { TuneupJob } from '@/components/upload/TuneupJob';
 import { MIN_YEAR } from '@/lib/replayHeader';
 
 export default function UploadPage(): React.ReactElement {
@@ -46,6 +47,13 @@ export default function UploadPage(): React.ReactElement {
                     <Panel className="p-5">
                         <p className="label mb-3">Re-parse</p>
                         <ReparseJob />
+                    </Panel>
+                )}
+
+                {uploadKey && (
+                    <Panel className="p-5">
+                        <p className="label mb-3">Rating tune-up</p>
+                        <TuneupJob />
                     </Panel>
                 )}
 

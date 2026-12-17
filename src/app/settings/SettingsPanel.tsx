@@ -358,7 +358,7 @@ function Retrain({ weights, call, onDone }: { weights: Status['weights']; call: 
                 <p className="text-[13px] text-fg-3">
                     Each line (created danger, giving the ball away, …) gets a multiplier between {0.5} and {1.5}, fitted so each team&apos;s total
                     predicts the goal difference, pulled strongly toward the hand-set 1.0. It only switches when there are {weights.minGames}+ games and
-                    the new weights predict games they weren&apos;t fitted on at least 3% better. It runs by itself every few uploads; switching
+                    the new weights predict games they weren&apos;t fitted on at least 3% better. It runs with the rating tune-up (by hand, every few weeks, from the upload page); switching
                     refits the calibration and rewrites stored ratings.
                 </p>
                 {summary && <p className="text-[13px] text-fg-2">{summary}</p>}

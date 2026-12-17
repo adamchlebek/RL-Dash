@@ -13,12 +13,13 @@ import {
     RATING_EARLY_GAMES,
     type RatingCalibration
 } from '@/lib/rating';
-import { POWER_APM_INFO, POWER_APM_MORE, POWER_INFO, POWER_MEAN, POWER_APM_MAX, POWER_MARGIN_CAP, POWER_MORE, POWER_SHRINK_GAMES, POWER_TIERS, powerTier, type PowerCell } from '@/lib/power';
+import { POWER_APM_INFO, POWER_APM_MORE, POWER_INFO, POWER_MEAN, POWER_MARGIN_CAP, POWER_MORE, POWER_SHRINK_GAMES, POWER_TIE_INFO, POWER_TIERS, powerTier, type PowerCell } from '@/lib/power';
 import { Avatar } from '@/components/ui/primitives';
 import { InfoTip } from './InfoTip';
 import { RatingPopover } from '@/components/game/RatingPopover';
 import { RatingRange } from './RatingRange';
 import { PowerPill } from './PowerPill';
+import { PowerRange } from './PowerRange';
 import { cn } from '@/lib/utils';
 
 const EVENT = RATING_EVENT;
@@ -38,9 +39,9 @@ export interface WeightStatus {
 }
 
 function weightStatusText(w: WeightStatus): string {
-    if (w.learned) return `Learned weights are in use (last check on ${w.games} games: ${w.reason ?? w.decision ?? 'kept'}).`;
+    if (w.learned) return `Learned weights are in use (last tune-up on ${w.games} games: ${w.reason ?? w.decision ?? 'kept'}).`;
     if (w.games == null || w.games < w.minGames) return `Using the hand-set weights until there are ${w.minGames} games${w.games != null ? ` (${w.games} so far)` : ''}.`;
-    return `Using the hand-set weights: the last refit on ${w.games} games didn’t predict results better (${w.reason ?? 'kept'}).`;
+    return `Using the hand-set weights: the last tune-up on ${w.games} games didn’t predict results better (${w.reason ?? 'kept'}).`;
 }
 
 /**
@@ -68,8 +69,6 @@ export function RatingRanking({
 }): React.ReactElement {
     const start = calibration.start;
     const pw = (id: string) => power[id];
-    // Team impact's live share of Power (the same for everyone; grows with games).
-    const apmPct = Math.round((Object.values(power)[0]?.apmShare ?? POWER_APM_MAX) * 100);
     const ranked = rows
         .filter((r) => pw(r.playerId)?.power != null)
         .sort((a, b) => (pw(a.playerId).rank ?? 0) - (pw(b.playerId).rank ?? 0));
@@ -93,6 +92,10 @@ export function RatingRanking({
                         Bar = likely range, hollow = early
                         <InfoTip text={RATING_UNCERTAINTY_INFO} />
                     </span>
+                    <span className="inline-flex items-center gap-1.5">
+                        Bracket = too close to call
+                        <InfoTip text={POWER_TIE_INFO} />
+                    </span>
                     <span className="ml-auto flex items-center gap-3 text-[12px]">
                         <span className="inline-flex items-center gap-1.5">
                             <span className="bg-loss h-2 w-2 rounded-sm" /> took away
@@ -106,6 +109,11 @@ export function RatingRanking({
                     {[...ranked, ...unranked].map((r, i) => {
                         const isRanked = i < ranked.length;
                         const pc = pw(r.playerId);
+                        const band = pc?.band;
+                        // Too close to call: a bracket down the left of the tier's rows, its label on the first.
+                        const tied = isRanked && band != null && band.tierSize > 1;
+                        const firstOfTier = tied && (i === 0 || pw(ranked[i - 1].playerId)?.band?.tier !== band.tier);
+                        const lastOfTier = tied && (i === ranked.length - 1 || pw(ranked[i + 1].playerId)?.band?.tier !== band.tier);
                         const entries = Object.entries(r.events);
                         const ups = entries
                             .filter(([, v]) => v > 0.005)
@@ -117,14 +125,35 @@ export function RatingRanking({
                             <li
                                 key={r.playerId}
                                 className={cn(
-                                    'border-line grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-3 gap-y-2.5 border-t px-4 py-3.5 first:border-t-0',
+                                    'border-line relative grid grid-cols-[1.75rem_minmax(0,1fr)_auto] gap-x-3 gap-y-2.5 border-t px-4 py-3.5 first:border-t-0',
                                     !isRanked && 'opacity-50'
                                 )}
                             >
-                                <span className="num text-fg-3 pt-1.5 text-right text-[13px]">
-                                    {isRanked ? i + 1 : '–'}
+                                {tied && (
+                                    <span
+                                        aria-hidden
+                                        className={cn(
+                                            'border-fg-4/60 absolute left-1.5 w-1.5 border-l',
+                                            firstOfTier ? 'top-4 rounded-tl border-t' : 'top-0',
+                                            lastOfTier ? 'bottom-4 rounded-bl border-b' : 'bottom-0'
+                                        )}
+                                    />
+                                )}
+                                <span className="flex flex-col items-end pt-1.5">
+                                    <span className="num text-fg-3 text-[13px]">{isRanked ? i + 1 : '–'}</span>
+                                    {band && band.rankLow !== band.rankHigh && (
+                                        <span className="num text-fg-4 mt-0.5 text-[10px] leading-none whitespace-nowrap" aria-label={`Probably finishes between ${band.rankLow} and ${band.rankHigh}`}>
+                                            {band.rankLow}–{band.rankHigh}
+                                        </span>
+                                    )}
                                 </span>
                                 <div className="flex min-w-0 flex-col gap-2.5">
+                                    {firstOfTier && (
+                                        <span className="text-fg-4 -mb-1 inline-flex items-center gap-1 text-[11px]">
+                                            Too close to call
+                                            <InfoTip text={POWER_TIE_INFO} />
+                                        </span>
+                                    )}
                                     {/* who + form */}
                                     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                                         <Link
@@ -225,6 +254,7 @@ export function RatingRanking({
                                                 {pc.early ? 'Early · ' : ''}
                                                 {powerTier(pc.power).label}
                                             </span>
+                                            {band && <PowerRange power={pc.power} band={band} name={r.name} />}
                                         </>
                                     ) : (
                                         <span className="text-fg-3 max-w-[6.5rem] pt-1 text-right text-[11.5px] leading-snug">
@@ -262,14 +292,15 @@ export function RatingRanking({
                 <p className="border-line text-fg-3 border-t px-4 py-2.5 text-[12px]">
                     Bars show average rating points per game added (right) and taken away (left)
                     from the starting base. Chips are the biggest swings; pills are the last five
-                    games. &ldquo;Team impact&rdquo; is how many goals a game their team does
-                    better (+) or worse (−) with them on it, after allowing for who they played
-                    with and against: +0.40 is about 0.4 goals a game better than expected, 0
-                    is the group&apos;s middle. It makes up {apmPct}% of Power for now, growing to {Math.round(POWER_APM_MAX * 100)}% as more games are played.
+                    games. &ldquo;Team impact&rdquo; is each player&apos;s value to their team in goals
+                    a game: it starts from their match ratings and moves toward their team&apos;s real
+                    results as games pile up, allowing for who they played with and against. +0.40 is
+                    about 0.4 goals a game better than the group&apos;s middle (0). Power is that number on a 1–99 scale; the small range under it is where it
+                    probably sits, and the #–# under a rank is where they&apos;d probably finish.
                 </p>
             </div>
 
-            <PowerExplainer minGames={minGames} apmPct={apmPct} />
+            <PowerExplainer minGames={minGames} />
 
             <div className="panel grid grid-cols-1 gap-x-8 gap-y-6 p-5 md:grid-cols-2 xl:grid-cols-3">
                 <div className="flex flex-col gap-5 md:col-span-2 xl:col-span-1">
@@ -277,7 +308,7 @@ export function RatingRanking({
                         <h3 className="text-[15px] font-semibold">How the rating works</h3>
                         <p className="text-fg-2 mt-1.5 text-[13px] leading-relaxed">
                             A match rating out of 10, like football apps, built play by play from
-                            the replay, and {100 - apmPct}% of Power.{' '}
+                            the replay, and Power&apos;s starting point.{' '}
                             <span className="text-fg font-medium">
                                 Everyone starts every game on {start.toFixed(1)}
                             </span>
@@ -321,17 +352,16 @@ export function RatingRanking({
                             It&apos;s calibrated on{' '}
                             {calibration.n ? `${calibration.n} player-games` : 'the games'} in the
                             group so an ordinary game is about {RATING_TARGET_MEAN.toFixed(1)}{' '}
-                            (&ldquo;Solid&rdquo;). The calibration stays put as games are added, so
-                            your old ratings don&apos;t shift, and is refitted only when the rating
-                            model changes, the group doubles in size, or new learned weights are
-                            adopted.
+                            (&ldquo;Solid&rdquo;). The calibration is refitted only when the rating
+                            model changes or a tune-up finds the group has grown a lot (it keeps
+                            old ratings stable between), or when new learned weights are adopted.
                         </li>
                         <li>
                             How much each line counts self-tunes to this group: once there
                             are {weights?.minGames ?? 40} games, the weights are refitted
-                            every few uploads to whatever best predicts results, kept close
-                            to the hand-set ones and only switched when the new fit does
-                            better on games it hasn&apos;t seen.{' '}
+                            when the tune-up runs (by hand every few weeks), kept close to
+                            the hand-set ones and only switched when they predict games they
+                            haven&apos;t seen better.{' '}
                             {weights && <span className="text-fg-2">{weightStatusText(weights)}</span>}
                         </li>
                         <li>
@@ -379,26 +409,29 @@ export function RatingRanking({
 }
 
 /** How Power is worked out, in four plain steps, plus the tiers. */
-function PowerExplainer({ minGames, apmPct }: { minGames: number; apmPct: number }): React.ReactElement {
+function PowerExplainer({ minGames }: { minGames: number }): React.ReactElement {
     const steps: [string, React.ReactNode][] = [
         [
-            `How well you play (${100 - apmPct}%)`,
-            <>Your average match rating, pulled a little toward the group&apos;s average when you&apos;ve only played a few games.</>
+            'A starting guess from your ratings',
+            <>
+                Your average match rating, without the lines for winning and clutch goals (so results don&apos;t count twice), compared with
+                the group, sets where you start: a better rating means a higher guess of your goals-a-game value to your team.
+            </>
         ],
         [
-            `How much you help your team win (${apmPct}%)`,
+            'Moved by your results',
             <>
-                Your team&apos;s goal and xG difference per game when you play, adjusted for who you played with and
-                against (adjusted plus-minus, fitted over every game at once). A blowout counts as at most {POWER_MARGIN_CAP} goals; overtime counts as five minutes. It needs many different lineups to be trustworthy, so its share starts small and grows toward {Math.round(POWER_APM_MAX * 100)}% as games are added.
+                Every game nudges it toward your team&apos;s real goal and xG difference with you on it, allowing for who you played with and
+                against (one fit over every game at once). xG counts more, being less down to luck; a blowout counts as at most {POWER_MARGIN_CAP}{' '}
+                goals and overtime as five minutes. The more games and lineups, the more your results decide it.
             </>
         ],
         [
             'Compared with the group',
             <>
-                Both parts are compared with everyone else&apos;s, mixed {100 - apmPct}/{apmPct}{' '}
-                and put on a 1–99 scale where {POWER_MEAN}{' '}
-                is the middle of the group. With few games you&apos;re pulled toward the middle (tagged early up to{' '}
-                {POWER_SHRINK_GAMES} games); under {minGames} {minGames === 1 ? 'game' : 'games'} there&apos;s no number yet.
+                That value is put on a 1–99 scale where {POWER_MEAN} is the middle of the group, with a likely range around it. Players whose
+                ranges overlap a lot are bracketed as too close to call. Tagged early up to {POWER_SHRINK_GAMES} games; under {minGames}{' '}
+                {minGames === 1 ? 'game' : 'games'} there&apos;s no number yet.
             </>
         ],
         [

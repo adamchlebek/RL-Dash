@@ -835,8 +835,12 @@ export interface RatingRow {
     formGames: { gameId: string; rating: number }[];
 }
 
-/** Every player's average rating out of 10 and what pushed it up or down. `teamSize` filters by mode (cached per request). */
-const getRatingBreakdownUncached = cache(async (teamSize?: number): Promise<RatingRow[]> => {
+/**
+ * Every player-game of a mode rated with the live calibration, oldest first
+ * (per request). The rating breakdown averages these; Power's bootstrap and
+ * the rating health check resample them per game.
+ */
+export const loadRatedLines = cache(async (teamSize?: number) => {
     const cal = await getRatingCalibration();
     const lines = await prisma.gamePlayer.findMany({
         where: teamSize ? { game: { teamSize } } : {},
@@ -844,7 +848,9 @@ const getRatingBreakdownUncached = cache(async (teamSize?: number): Promise<Rati
         select: {
             gameId: true,
             playerId: true,
+            team: true,
             won: true,
+            mvp: true,
             goals: true,
             assists: true,
             saves: true,
@@ -866,10 +872,15 @@ const getRatingBreakdownUncached = cache(async (teamSize?: number): Promise<Rati
             player: { select: { name: true, imageUrl: true } }
         }
     });
+    return lines.map((l) => ({ line: l, res: rateGame(l, l.game.duration, cal) }));
+});
+
+/** Every player's average rating out of 10 and what pushed it up or down. `teamSize` filters by mode (cached per request). */
+const getRatingBreakdownUncached = cache(async (teamSize?: number): Promise<RatingRow[]> => {
+    const rated = await loadRatedLines(teamSize);
     type Acc = RatingRow & { s: RatingSums; ratings: number[]; ids: string[] };
     const map = new Map<string, Acc>();
-    for (const l of lines) {
-        const res = rateGame(l, l.game.duration, cal);
+    for (const { line: l, res } of rated) {
         let r = map.get(l.playerId);
         if (!r) {
             r = { playerId: l.playerId, name: l.player.name, img: l.player.imageUrl, games: 0, rating: 0, se: 0, low: 0, high: 0, early: false, events: {}, plus: 0, minus: 0, best: null, worst: null, form: [], formGames: [], s: emptyRatingSums(), ratings: [], ids: [] };

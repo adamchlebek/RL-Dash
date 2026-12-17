@@ -62,17 +62,28 @@ export function powerLine(a: Analysis, playerId: string) {
     const r = a.power.rows.find((x) => x.playerId === playerId);
     if (!r) return null;
     if (r.power == null) return { power: `not rated yet (needs ${r.needs} more ${r.needs === 1 ? 'game' : 'games'})` };
+    const band = a.power.bands[playerId];
+    const tier = band ? Object.entries(a.power.bands).filter(([, b]) => b.tier === band.tier).map(([id]) => id) : [];
+    const nameOf = (id: string) => a.players.find((p) => p.id === id)?.name ?? '?';
     return {
         power: r.power,
         powerRank: `${r.rank} of ${a.power.of}`,
         early: r.early || undefined,
-        ratingPartZ: r2(r.zRating),
-        adjustedPlusMinusGoalsPerGame: r2(r.apm),
-        plusMinusPartZ: r2(r.zApm)
+        ...(band
+            ? {
+                  powerLikelyRange80: `${band.low}–${band.high}`,
+                  rankLikelyRange80: band.rankLow === band.rankHigh ? `#${band.rankLow}` : `#${band.rankLow}–#${band.rankHigh}`,
+                  chanceOfBeingNo1: `${Math.round(band.pTop * 100)}%`,
+                  tooCloseToCallWith: band.tierSize > 1 ? tier.filter((id) => id !== playerId).map(nameOf) : undefined
+              }
+            : {}),
+        teamImpactGoalsPerGame: `${r2(r.apm)} ± ${r2(r.sd)}`,
+        startingGuessFromRatingsGoalsPerGame: r2(r.mu),
+        ratingZWithoutResultLines: r2(r.z)
     };
 }
 
-export const POWER_NOTE = `Power is a 1–99 overall relative to this group (like a FIFA overall): mostly average match rating, plus team impact = adjusted plus-minus (up to 40%, growing with the number of games; team goal and xG difference per game with them on it, adjusted for teammates and opponents by ridge regression). ${POWER_MEAN} is the middle of the group; 80 means one of the best in this group, not good at Rocket League. Few games are pulled toward the middle ("early" up to ${POWER_SHRINK_GAMES} games). It is the headline ranking on the overview.`;
+export const POWER_NOTE = `Power is a 1–99 overall relative to this group (like a FIFA overall). Under it is one Bayesian regression: each player's value to their team in goals a game ("team impact"), starting from a guess based on their match ratings (without the win / clutch-goal lines, so results don't count twice) and moving toward their team's real goal and xG difference when they play, adjusted for teammates and opponents, as games pile up. Power = ${POWER_MEAN} + 14 × (value − group mean) / group SD, so ${POWER_MEAN} is the middle of the group; 80 means one of the best in this group, not good at Rocket League. Each player has an 80% likely range for Power and for rank and a chance of being #1; players whose ranks overlap a lot are "too close to call", so never call one better than another inside the same group. "Early" up to ${POWER_SHRINK_GAMES} games. It is the headline ranking on the overview.`;
 
 /** Group-level summary of every analysis section. */
 export function groupContext(a: Analysis) {

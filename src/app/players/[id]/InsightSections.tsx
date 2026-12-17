@@ -32,6 +32,7 @@ import { RatingRange } from '@/components/overview/RatingRange';
 import { RatingPopover } from '@/components/game/RatingPopover';
 import { PowerPill } from '@/components/overview/PowerPill';
 import { POWER_APM_INFO, POWER_APM_MORE, POWER_INFO, POWER_MORE, powerTier, type PowerCell } from '@/lib/power';
+import { PowerRange } from '@/components/overview/PowerRange';
 import { InfoTip, SectionTitle } from '@/components/overview/Cards';
 import { Card, GREEN, Mini, MiniGrid, ShareBar } from '@/components/player/Parts';
 import { RatingTrend } from '@/components/player/TrendChart';
@@ -103,6 +104,7 @@ export function RatingSection({
                                             {powerTier(pc.power).label}
                                         </span>
                                     )}
+                                    {pc.power != null && pc.band && <PowerRange power={pc.power} band={pc.band} name={p.player.name} />}
                                     <InfoTip text={POWER_INFO} more={POWER_MORE} />
                                 </div>
                                 {pc.power != null && pc.rank != null ? (
@@ -113,6 +115,12 @@ export function RatingSection({
                                             </span>{' '}
                                             of {pc.of} by Power
                                         </RankBadge>
+                                        {pc.band && pc.band.rankLow !== pc.band.rankHigh && (
+                                            <span className="text-fg-4">
+                                                {' '}
+                                                · probably #{pc.band.rankLow}–#{pc.band.rankHigh}
+                                            </span>
+                                        )}
                                     </div>
                                 ) : (
                                     <div>Needs {plural(pc.needs, 'more game')}</div>

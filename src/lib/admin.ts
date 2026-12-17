@@ -1,7 +1,7 @@
 import { prisma } from './prisma';
-import { getRatingCalibration, recalibrateRatings } from './ratingCalibration';
+import { getRatingCalibration, recalibrateRatings, refitReason, storedCalibration } from './ratingCalibration';
 import { RATING_MODEL_VERSION } from './rating';
-import { getWeightState, maybeRetrainRatingWeights } from './ratingRetrain';
+import { getWeightState } from './ratingRetrain';
 import { MIN_GAMES } from './ratingWeights';
 import { refreshSteamAvatars, type AvatarRefreshResult } from './avatars';
 import { analyzeReplay } from './parser/analyze';
@@ -19,9 +19,13 @@ export function refreshAvatars(opts: { all?: boolean } = {}): Promise<AvatarRefr
 
 /**
  * Best effort, call after a successful ingest (inside `after()`): fetch Steam
- * pictures for this game's players that don't have one yet, rate against the
- * calibration (refitting when due), retrain weights when due, then drop the
+ * pictures for this game's players that don't have one yet, then drop the
  * page cache (the job tick that follows rebuilds snapshots and warms pages).
+ * The new game is already rated with the stored calibration and weights.
+ * Kept deliberately cheap: refitting the calibration as the group grows and
+ * retraining the line weights are tuning, run by hand every few weeks with
+ * the "Tune up ratings" job, not per upload. The only refit here is the one
+ * correctness needs: no calibration yet, or the rating model changed.
  * Never throws; rating work that fails is marked for the job runner to retry.
  */
 export async function afterIngest(gameId: string): Promise<void> {
@@ -34,20 +38,13 @@ export async function afterIngest(gameId: string): Promise<void> {
     } catch (error) {
         console.warn(`afterIngest ${gameId}: avatar refresh failed`, error);
     }
-    // Rate against the stored calibration; refits only when it's due (model change, group doubled).
+    // Only refit when there is no calibration yet or the model changed (cheap check otherwise: one count).
     try {
-        await recalibrateRatings();
+        const reason = refitReason(await storedCalibration(), await prisma.gamePlayer.count());
+        if (reason === 'first fit' || reason === 'model changed') await recalibrateRatings();
     } catch (error) {
         console.warn(`afterIngest ${gameId}: rating recalibration failed`, error);
         await markNeedsRecompute(`recalibration after ${gameId}`, error);
-    }
-    // Self-tuning weights: debounced (every ~5 new games), cheap, and only re-rates when the weights change.
-    try {
-        const r = await maybeRetrainRatingWeights();
-        if (r.ran) console.log(`afterIngest ${gameId}: rating weights ${r.diagnostics.decision} (${r.diagnostics.reason}) · ${r.updated} ratings updated`);
-    } catch (error) {
-        console.warn(`afterIngest ${gameId}: rating weight retrain failed`, error);
-        await markNeedsRecompute(`retrain after ${gameId}`, error);
     }
     invalidateData('after ingest');
 }
