@@ -82,10 +82,13 @@ export const RATING_TARGET_SD = 1.0;
  *     (assisting passes no longer also earn "set up"); "held attacks up" only for attacks in
  *     your half; no "beaten to the ball" for a defender giving ground goal-side; getting there
  *     first from behind earns again.
- *  9: stolen goals: touching in a teammate's shot that was already going in keeps 40% of the
- *     goal base; the shooter gets the full goal credit and any game-winner/equalizer bonus.
+ *  9: stolen goals: touching in a teammate's shot that was already going in (no defender
+ *     able to reach it before the line) keeps 40% of the goal base; the shooter gets the full
+ *     goal credit and any game-winner/equalizer bonus.
+ * 10: v9 only checked for a defender in the ball's path; now a defender able to reach it before
+ *     the line (time to ball) also makes it a normal goal (redirecting it past them is useful).
  */
-export const RATING_MODEL_VERSION = 9;
+export const RATING_MODEL_VERSION = 10;
 
 /**
  * A player's average rating, the one number shown everywhere (overview
@@ -265,7 +268,7 @@ export const RATING_EVENTS: RatingEvent[] = [
         category: 'Attacking',
         rule: (s) => `${pts(W.goalBase, s)} + up to ${pts(W.goalChance, s)} for the chance + up to ${pts(W.goalFinish, s)} for the finish`,
         info: 'Every goal earns a fixed amount, plus credit for how good the chance was and how good the finish was. Touching in a teammate’s shot that was already going in earns little; the shooter gets the credit.',
-        more: 'Every goal earns a fixed amount for scoring it, plus credit for the chance you got (how likely a goal was before you hit it, like football xG) and for the finish: how much your strike itself raised it. The finish is judged on post-shot xG (PSxG): where the ball was headed in the frame, how fast, and how far the nearest defender was from being able to reach it before it crossed the line. What’s left over (a keeper misjudging it, a lucky bounce) earns nothing extra, so lucky goals and great goals differ by less than a goal and a miss. If the ball was already going in (no defender in its path) and a teammate touched it over the line, the toucher keeps only a small part of the fixed amount and the player whose shot it was gets the full goal credit (and any game-winner or equalizer bonus), as if they’d scored it; a ball that wasn’t going in and gets touched in is a normal goal.',
+        more: 'Every goal earns a fixed amount for scoring it, plus credit for the chance you got (how likely a goal was before you hit it, like football xG) and for the finish: how much your strike itself raised it. The finish is judged on post-shot xG (PSxG): where the ball was headed in the frame, how fast, and how far the nearest defender was from being able to reach it before it crossed the line. What’s left over (a keeper misjudging it, a lucky bounce) earns nothing extra, so lucky goals and great goals differ by less than a goal and a miss. If the ball was already going in (no defender in its path or able to reach it in time) and a teammate touched it over the line, the toucher keeps only a small part of the fixed amount and the player whose shot it was gets the full goal credit (and any game-winner or equalizer bonus), as if they’d scored it; a ball that wasn’t going in and gets touched in is a normal goal.',
         color: '#ff7a2e'
     },
     {

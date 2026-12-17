@@ -106,6 +106,9 @@ export type LegacyKind = keyof typeof LEGACY_KINDS;
  * over-commits only hurt when the opponent capitalises) and the scale of the
  * threat model (a goal ≈ 1.0, V moves ≤ ~0.3 on an ordinary touch).
  */
+/** Seconds of slack when asking whether a defender could still have saved a ball that was going in (stolen goals). */
+const STOLEN_REACH_SLACK = 0.25;
+
 export const RATING_WEIGHTS = {
     /**
      * Goals: goalBase for scoring, plus the chance you got (goalChance × xG
@@ -789,14 +792,23 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         return v == null || v < 0.5;
     };
 
-    /** The ball would have crossed the opponents' goal line within 3 s without this touch, with no defender in its path. */
+    /**
+     * The ball would have crossed the opponents' goal line within 3 s without this touch AND no
+     * defender could have saved it: none in its path, and none able to reach it before the line
+     * (time to ball, same model as PSxG, with STOLEN_REACH_SLACK seconds of benefit of the doubt).
+     * If a defender could have got there, redirecting it past them was worth doing: a normal goal.
+     */
     const goingInWithout = (x: Touch, b: BallTouch): boolean => {
         const w = b.without;
         if (w.kind !== 'goal' || w.at.y * sgn(x.team) <= 0 || w.t > 3) return false;
         const i = tr.at(x.t);
         const path = pathFrom(b.at, b.velIn, w.t);
         const defenders = tr.players.filter((q) => q.team !== x.team).map((q) => tr.car(q.idx, i)).filter((c) => c.present);
-        return !path.some((pt) => defenders.some((c) => dist3(c, pt) < 200));
+        if (path.some((pt) => defenders.some((c) => dist3(c, pt) < 200))) return false;
+        return !defenders.some((c) => {
+            const reach = timeToBall(c, path);
+            return reach != null && reach <= w.t + STOLEN_REACH_SLACK;
+        });
     };
     /** Strikers whose goal a teammate touched in (their assist for it isn't credited again). */
     const stolenFrom: { key: string; t: number }[] = [];
