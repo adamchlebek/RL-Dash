@@ -72,7 +72,7 @@ export function powerLine(a: Analysis, playerId: string) {
     };
 }
 
-export const POWER_NOTE = `Power is a 1–99 overall relative to this group (like a FIFA overall): 60% average match rating, 40% adjusted plus-minus (team goal and xG difference per game with them on it, adjusted for teammates and opponents by ridge regression). ${POWER_MEAN} is the middle of the group; 80 means one of the best in this group, not good at Rocket League. Few games are pulled toward the middle ("early" up to ${POWER_SHRINK_GAMES} games). It is the headline ranking on the overview.`;
+export const POWER_NOTE = `Power is a 1–99 overall relative to this group (like a FIFA overall): mostly average match rating, plus team impact = adjusted plus-minus (up to 40%, growing with the number of games; team goal and xG difference per game with them on it, adjusted for teammates and opponents by ridge regression). ${POWER_MEAN} is the middle of the group; 80 means one of the best in this group, not good at Rocket League. Few games are pulled toward the middle ("early" up to ${POWER_SHRINK_GAMES} games). It is the headline ranking on the overview.`;
 
 /** Group-level summary of every analysis section. */
 export function groupContext(a: Analysis) {

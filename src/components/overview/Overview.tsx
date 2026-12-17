@@ -73,7 +73,7 @@ import { getRecentGames } from '@/lib/queries';
 import { getGoalProfiles, getRatingBreakdown, getSeriesCareers, getSessions, SESSION_GAP_MIN } from '@/lib/insights';
 import { RatingRanking } from '@/components/overview/RatingRanking';
 import { getPower } from '@/lib/powerQueries';
-import { POWER_INFO, POWER_MORE, POWER_RATING_WEIGHT, powerCells } from '@/lib/power';
+import { POWER_INFO, POWER_MORE, powerCells } from '@/lib/power';
 import { HallOfShame } from '@/components/overview/HallOfShame';
 import { getHallOfShame } from '@/lib/roast';
 import { getRatingCalibration } from '@/lib/ratingCalibration';
@@ -374,7 +374,7 @@ export async function Overview({ mode, tz, tzParam, sp }: { mode: Mode; tz: stri
                             icon={<Star />}
                             tone="violet"
                             title="Player ranking"
-                            sub={`Everyone ranked by Power: a 1–99 overall for this group (${Math.round(POWER_RATING_WEIGHT * 100)}% how well you play, ${Math.round((1 - POWER_RATING_WEIGHT) * 100)}% how much you help your team win), with their average rating and what it's made of`}
+                            sub={`Everyone ranked by Power: a 1–99 overall for this group (mostly how well you play, plus how much you help your team win), with their average rating and what it's made of`}
                             info={POWER_INFO}
                             more={POWER_MORE}
                         />

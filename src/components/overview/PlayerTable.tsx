@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Flame, Snowflake } from 'lucide-react';
 import type { PlayerAgg } from '@/lib/aggregate';
 import { Avatar } from '@/components/ui/primitives';
 import { RATING_AVG_INFO, RATING_MORE, RATING_TYPICAL } from '@/lib/rating';
-import { POWER_INFO, POWER_MEAN, POWER_MORE, POWER_RATING_WEIGHT, type PowerCell } from '@/lib/power';
+import { POWER_INFO, POWER_MEAN, POWER_MORE, type PowerCell } from '@/lib/power';
 import { InfoTip } from './InfoTip';
 import { RatingRange } from './RatingRange';
 import { PowerPill } from './PowerPill';
@@ -44,7 +44,7 @@ const COLS: Col[] = [
     {
         key: 'power',
         label: 'Power',
-        hint: `A 1–99 overall for this group: ${Math.round(POWER_RATING_WEIGHT * 100)}% match rating, ${Math.round((1 - POWER_RATING_WEIGHT) * 100)}% helping the team win (${POWER_MEAN} is the middle of the group)`,
+        hint: `A 1–99 overall for this group: mostly match rating, plus helping the team win (${POWER_MEAN} is the middle of the group)`,
         info: POWER_INFO,
         more: POWER_MORE,
         value: (p) => p.power?.power ?? -1,

@@ -21,7 +21,7 @@ import { prisma } from '@/lib/prisma';
 import { RATING_CATEGORIES, RATING_EVENTS, RATING_SCALE, GOAL_BLAME_CAP } from '@/lib/rating';
 import { getRatingCalibration } from '@/lib/ratingCalibration';
 import { gameRatingInfo } from '@/lib/ratingBreakdown';
-import { POWER_APM_MORE, POWER_LAMBDA, POWER_MEAN, POWER_MORE, POWER_RATING_WEIGHT, POWER_SHRINK_GAMES, POWER_TIERS, POWER_XG_BLEND } from '@/lib/power';
+import { POWER_APM_MORE, POWER_LAMBDA, POWER_MEAN, POWER_APM_MAX, POWER_MARGIN_CAP, POWER_MORE, POWER_SHRINK_GAMES, POWER_TIERS, POWER_XG_BLEND } from '@/lib/power';
 import { CHEM_PILLARS, CHEMISTRY_MORE } from '@/lib/chemistry';
 import { CARD_STATS, CARD_STATS_INFO, ROLES } from '@/lib/playerCard';
 import { duoLine, groupContext, nightContext, playerContext, r1, r2, splitLine } from './context';
@@ -328,12 +328,12 @@ export function buildTools(a: Analysis) {
                 if (all || topic === 'power')
                     out.power = {
                         summary: POWER_MORE,
-                        parts: `${Math.round(POWER_RATING_WEIGHT * 100)}% average match rating (pulled toward the group average with few games), ${Math.round((1 - POWER_RATING_WEIGHT) * 100)}% team impact. Both z-scored against the group, mixed, shrunk by games/(games+${POWER_SHRINK_GAMES}), shown as ${POWER_MEAN} + 14×z, clamped 1–99.`,
+                        parts: `${100 - Math.round(a.power.apmShare * 100)}% average match rating (pulled toward the group average with few games), ${Math.round(a.power.apmShare * 100)}% team impact right now (grows toward ${Math.round(POWER_APM_MAX * 100)}% as games are added, since plus-minus needs many lineups to be reliable; game margins capped at ±${POWER_MARGIN_CAP}). Both z-scored against the group, mixed, shrunk by games/(games+${POWER_SHRINK_GAMES}), shown as ${POWER_MEAN} + 14×z, clamped 1–99.`,
                         tiers: POWER_TIERS.map((t) => `${t.label}: ${Number.isFinite(t.min) ? `${t.min}+` : 'below'}`)
                     };
                 if (all || topic === 'teamImpact' || topic === 'power')
                     out.teamImpact = {
-                        summary: 'The +/− shown as "team impact" next to Power: how many goals a game a player\'s team does better (+) or worse (−) with them on it than their teammates and opponents alone would predict. +0.40 ≈ 0.4 goals a game better; 0 is the group middle. 40% of Power; never changes match ratings.',
+                        summary: 'The +/− shown as "team impact" next to Power: how many goals a game a player\'s team does better (+) or worse (−) with them on it than their teammates and opponents alone would predict. +0.40 ≈ 0.4 goals a game better; 0 is the group middle. Up to 40% of Power (less while there are few games); never changes match ratings.',
                         detail: POWER_APM_MORE,
                         settings: { ridgeLambda: POWER_LAMBDA, xgShare: POWER_XG_BLEND }
                     };

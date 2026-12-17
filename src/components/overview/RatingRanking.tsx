@@ -13,7 +13,7 @@ import {
     RATING_EARLY_GAMES,
     type RatingCalibration
 } from '@/lib/rating';
-import { POWER_APM_INFO, POWER_APM_MORE, POWER_INFO, POWER_MEAN, POWER_MORE, POWER_RATING_WEIGHT, POWER_SHRINK_GAMES, POWER_TIERS, powerTier, type PowerCell } from '@/lib/power';
+import { POWER_APM_INFO, POWER_APM_MORE, POWER_INFO, POWER_MEAN, POWER_APM_MAX, POWER_MARGIN_CAP, POWER_MORE, POWER_SHRINK_GAMES, POWER_TIERS, powerTier, type PowerCell } from '@/lib/power';
 import { Avatar } from '@/components/ui/primitives';
 import { InfoTip } from './InfoTip';
 import { RatingPopover } from '@/components/game/RatingPopover';
@@ -68,6 +68,8 @@ export function RatingRanking({
 }): React.ReactElement {
     const start = calibration.start;
     const pw = (id: string) => power[id];
+    // Team impact's live share of Power (the same for everyone; grows with games).
+    const apmPct = Math.round((Object.values(power)[0]?.apmShare ?? POWER_APM_MAX) * 100);
     const ranked = rows
         .filter((r) => pw(r.playerId)?.power != null)
         .sort((a, b) => (pw(a.playerId).rank ?? 0) - (pw(b.playerId).rank ?? 0));
@@ -263,11 +265,11 @@ export function RatingRanking({
                     games. &ldquo;Team impact&rdquo; is how many goals a game their team does
                     better (+) or worse (−) with them on it, after allowing for who they played
                     with and against: +0.40 is about 0.4 goals a game better than expected, 0
-                    is the group&apos;s middle. It makes up {Math.round((1 - POWER_RATING_WEIGHT) * 100)}% of Power.
+                    is the group&apos;s middle. It makes up {apmPct}% of Power for now, growing to {Math.round(POWER_APM_MAX * 100)}% as more games are played.
                 </p>
             </div>
 
-            <PowerExplainer minGames={minGames} />
+            <PowerExplainer minGames={minGames} apmPct={apmPct} />
 
             <div className="panel grid grid-cols-1 gap-x-8 gap-y-6 p-5 md:grid-cols-2 xl:grid-cols-3">
                 <div className="flex flex-col gap-5 md:col-span-2 xl:col-span-1">
@@ -275,7 +277,7 @@ export function RatingRanking({
                         <h3 className="text-[15px] font-semibold">How the rating works</h3>
                         <p className="text-fg-2 mt-1.5 text-[13px] leading-relaxed">
                             A match rating out of 10, like football apps, built play by play from
-                            the replay, and {Math.round(POWER_RATING_WEIGHT * 100)}% of Power.{' '}
+                            the replay, and {100 - apmPct}% of Power.{' '}
                             <span className="text-fg font-medium">
                                 Everyone starts every game on {start.toFixed(1)}
                             </span>
@@ -377,23 +379,23 @@ export function RatingRanking({
 }
 
 /** How Power is worked out, in four plain steps, plus the tiers. */
-function PowerExplainer({ minGames }: { minGames: number }): React.ReactElement {
+function PowerExplainer({ minGames, apmPct }: { minGames: number; apmPct: number }): React.ReactElement {
     const steps: [string, React.ReactNode][] = [
         [
-            `How well you play (${Math.round(POWER_RATING_WEIGHT * 100)}%)`,
+            `How well you play (${100 - apmPct}%)`,
             <>Your average match rating, pulled a little toward the group&apos;s average when you&apos;ve only played a few games.</>
         ],
         [
-            `How much you help your team win (${Math.round((1 - POWER_RATING_WEIGHT) * 100)}%)`,
+            `How much you help your team win (${apmPct}%)`,
             <>
                 Your team&apos;s goal and xG difference per game when you play, adjusted for who you played with and
-                against (adjusted plus-minus, fitted over every game at once). Overtime counts as five minutes.
+                against (adjusted plus-minus, fitted over every game at once). A blowout counts as at most {POWER_MARGIN_CAP} goals; overtime counts as five minutes. It needs many different lineups to be trustworthy, so its share starts small and grows toward {Math.round(POWER_APM_MAX * 100)}% as games are added.
             </>
         ],
         [
             'Compared with the group',
             <>
-                Both parts are compared with everyone else&apos;s, mixed {Math.round(POWER_RATING_WEIGHT * 100)}/{Math.round((1 - POWER_RATING_WEIGHT) * 100)}{' '}
+                Both parts are compared with everyone else&apos;s, mixed {100 - apmPct}/{apmPct}{' '}
                 and put on a 1–99 scale where {POWER_MEAN}{' '}
                 is the middle of the group. With few games you&apos;re pulled toward the middle (tagged early up to{' '}
                 {POWER_SHRINK_GAMES} games); under {minGames} {minGames === 1 ? 'game' : 'games'} there&apos;s no number yet.
