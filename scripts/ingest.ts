@@ -6,6 +6,7 @@
  *   npx tsx scripts/ingest.ts --reanalyze        # re-run every stored game
  *   npx tsx scripts/ingest.ts --reingest         # rebuild rows from stored analysis JSON (no parsing)
  *   npx tsx scripts/ingest.ts --refit            # just refit the rating calibration and rewrite ratings
+ *   npx tsx scripts/ingest.ts --retrain          # retrain the learned rating weights now (ratingRetrain.ts)
  *
  * The rating calibration is refitted after --reanalyze / --reingest / --refit,
  * otherwise only when it's due (see ratingCalibration.ts).
@@ -22,6 +23,7 @@ import { parseReplayHeader, rejectReason } from '../src/lib/replayHeader';
 import { prisma } from '../src/lib/prisma';
 import { afterIngest } from '../src/lib/admin';
 import { recalibrateRatings } from '../src/lib/ratingCalibration';
+import { maybeRetrainRatingWeights } from '../src/lib/ratingRetrain';
 
 const args = process.argv.slice(2);
 const flag = (f: string) => args.includes(f);
@@ -55,6 +57,7 @@ async function ingestBytes(bytes: Uint8Array, fileName: string) {
 
 async function main() {
     console.log(`storage: ${storageBackend} · db: ${new URL(process.env.DATABASE_URL!).searchParams.get('schema') ?? 'public'}`);
+    if (flag('--retrain') || flag('--refit')) return;
     if (flag('--reingest')) {
         const games = await prisma.game.findMany({
             select: { analysisKey: true, rawKey: true, rawSize: true, fileName: true, guid: true }
@@ -98,6 +101,12 @@ main()
         console.log(
             `rating calibration${refitted ? ` refitted (${refitted})` : ' kept'}: start ${calibration.start}, scale ${calibration.scale} (${calibration.n} player-games, model v${calibration.model ?? '?'}) · ${updated} ratings updated`
         );
+        const r = await maybeRetrainRatingWeights({ force: flag('--retrain') || flag('--reingest') || flag('--reanalyze') });
+        if (!r.ran) console.log(`rating weights: not retrained (${r.why})`);
+        else {
+            const d = r.diagnostics;
+            console.log(`rating weights ${d.decision} on ${d.games} games: ${d.reason} · LOGO MSE current ${d.cv.current} / defaults ${d.cv.defaults} / refit ${d.cv.candidate} · ${r.updated} ratings updated`);
+        }
     })
     .catch((e) => {
         console.error(e);

@@ -392,6 +392,7 @@ export async function ingestAnalysis(input: IngestInput): Promise<IngestResult> 
     const plays = playsForIngest(analysis, winner, (k) => lineByKey.get(k) ?? null);
     plays.enrich(events);
     events.push(...(plays.missRows(gameId) as EventRow[]).map((r) => ({ ...r, tags: [...(r.tags as string[])] })));
+    events.push(...(plays.teamRows(gameId) as EventRow[]).map((r) => ({ ...r, tags: [] })));
     for (const l of lines) {
         Object.assign(l, plays.columns.get(l._key) ?? {});
         l.rating = performanceRating(l, duration, ratingCal, n(h.TeamSize, roster.length / 2));

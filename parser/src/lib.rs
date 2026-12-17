@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use serde_json::{json, Map, Value};
 use subtr_actor::{Collector, FrameRateDecorator, ProcessorView, ReplayProcessor, SubtrActorResult, TimeAdvance};
 
+mod car_events;
 mod goals;
 mod meta;
 mod plays;
@@ -21,7 +22,18 @@ mod plays;
 ///
 /// v3: new top-level `track` (15 Hz ball/car/boost/threat samples for the
 /// play-by-play rating, see plays.rs). Every v2 key is unchanged.
-pub const ANALYSIS_VERSION: u32 = 3;
+///
+/// v4: track cars gain yaw/pitch/roll (real orientation from the rigid-body
+/// rotation), flag 4 becomes a wheel-contact estimate (surface distance + roof
+/// direction + jump state, see plays::wheel_contact) with new flags 16 (on a
+/// wall/ramp/ceiling), 32 (jump active), 64 (double jump active) and 128
+/// (powerslide), 256 (supersonic, inferred) and 512 (flip in reserve), flag 2
+/// (boosting) needs a non-empty tank, a packed `ctl` column carries throttle,
+/// steer and dodge direction, and the ball gains spin. New top-level
+/// `car_events` (car_events.rs): exact-time jumps, double jumps, dodges (with
+/// direction and an angular-velocity window), landings, touches with the car's
+/// state, and camera toggles. Every other key is unchanged.
+pub const ANALYSIS_VERSION: u32 = 4;
 
 /// Heatmap grid: x across the field (±4096), y along it (±5120 + goals).
 pub const GRID_X: usize = 24;
@@ -115,8 +127,18 @@ pub fn analyze(data: &[u8]) -> Result<Value, String> {
 
     // 3. Positions at 10 fps → heatmaps (live play only).
     let roster = roster(stats.get("replay_meta"));
-    let (heatmaps, tracker) = heatmaps(&replay, &live_times, &roster)?;
+    let touches: Vec<(usize, String)> = stats
+        .pointer("/modules/touch/events")
+        .and_then(Value::as_array)
+        .map(|es| {
+            es.iter()
+                .filter_map(|e| Some((e.get("frame")?.as_u64()? as usize, e.get("player").filter(|p| !p.is_null())?.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let (heatmaps, tracker) = heatmaps(&replay, &live_times, &roster, &touches)?;
     let track = plays::track_json(&tracker, &roster, &threat, &live_times);
+    let car_events = tracker.events.json(&roster);
     drop(tracker);
 
     // 4. Loadouts, camera, ping, party, … from the raw network stream.
@@ -137,6 +159,7 @@ pub fn analyze(data: &[u8]) -> Result<Value, String> {
         "heatmaps": heatmaps,
         "players_meta": players_meta,
         "track": track,
+        "car_events": car_events,
         "goal_detail": goal_detail,
     }))
 }
@@ -440,9 +463,9 @@ impl Collector for PositionSampler {
 /// Time-at-position grids (tenths of a second per cell) for each player and the ball.
 /// Grids are in world orientation (blue defends −y).
 /// Runs in the same processor pass as the play-by-play tracker (plays.rs).
-fn heatmaps(replay: &boxcars::Replay, live: &[(f32, f32)], roster: &[(Value, bool, Value)]) -> Result<(Value, plays::Tracker), String> {
+fn heatmaps(replay: &boxcars::Replay, live: &[(f32, f32)], roster: &[(Value, bool, Value)], touches: &[(usize, String)]) -> Result<(Value, plays::Tracker), String> {
     let mut sampler = PositionSampler { live: live.to_vec(), ball: vec![0u32; GRID_X * GRID_Y], players: HashMap::new() };
-    let mut tracker = plays::Tracker::new();
+    let mut tracker = plays::Tracker::new(subtr_actor::ArenaGeometry::from_headers(&replay.properties), touches.to_vec());
     {
         let mut decorated = FrameRateDecorator::new_from_fps(10.0, &mut sampler);
         let mut both = plays::Both::new(&mut decorated, &mut tracker);

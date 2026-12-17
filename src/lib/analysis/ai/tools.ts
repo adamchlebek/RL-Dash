@@ -15,8 +15,8 @@ import { fmtStat, getStatDetail } from '@/lib/statQueries';
 import type { GoalStyle } from '@/lib/goalStyle';
 import { FEATURE, FEATURES } from '../features';
 import type { Analysis } from '../index';
-import { EVIDENCE_LABEL, mean, type Evidence } from '../stats';
-import { groupContext, nightContext, playerContext, r1, r2, splitLine } from './context';
+import { mean, type Evidence } from '../stats';
+import { duoLine, groupContext, nightContext, playerContext, r1, r2, splitLine } from './context';
 
 /* ───────────────────────── shared UI shapes ───────────────────────── */
 
@@ -137,7 +137,6 @@ export interface UiNight {
 /* ───────────────────────── helpers ───────────────────────── */
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-const ev = (e: Evidence) => EVIDENCE_LABEL[e].toLowerCase();
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
 /** The model sees everything except the `ui` payload. */
@@ -402,9 +401,7 @@ export function buildTools(a: Analysis) {
                               wins: together.wins,
                               goalsFor: together.goalsFor,
                               goalsAgainst: together.goalsAgainst,
-                              expectedWins: r1(chem?.expected),
-                              chemistryPts: r1(chem?.chemistry),
-                              evidence: chem ? ev(chem.evidence) : null,
+                              ...(chem ? { chemistry: duoLine(chem) } : {}),
                               ratingVsUsual: { [pa.name]: r2(deltaA), [pb.name]: r2(deltaB) }
                           }
                         : 'Never teamed up',
@@ -418,9 +415,11 @@ export function buildTools(a: Analysis) {
                                   wins: together.wins,
                                   goalsFor: together.goalsFor,
                                   goalsAgainst: together.goalsAgainst,
-                                  expected: chem?.expected ?? null,
-                                  chemistry: chem?.chemistry ?? null,
-                                  evidence: chem?.evidence ?? null
+                                  chemistry: chem?.score ?? null,
+                                  early: chem?.early ?? false,
+                                  vsExpected: chem?.vsExpected ?? null,
+                                  strength: chem?.strength ?? null,
+                                  friction: chem?.friction ?? null
                               }
                             : null,
                         vs: vs ? { games: vs.games, aWins: vs.wins, bWins: vs.games - vs.wins } : null
@@ -616,14 +615,13 @@ export function buildTools(a: Analysis) {
                             ui: ui(
                                 'Duo chemistry',
                                 [...a.duos.duos]
-                                    .sort((x, y) => y.chemistry - x.chemistry)
+                                    .sort((x, y) => (y.score ?? -1) - (x.score ?? -1) || y.games - x.games)
                                     .map((d) => ({
                                         who: [whoOf(d.a.playerId), whoOf(d.b.playerId)],
                                         title: `${d.a.name} + ${d.b.name}`,
-                                        detail: `${d.wins}–${d.games - d.wins}, expected ${d.expected.toFixed(1)} wins`,
-                                        value: `${signed(d.chemistry, 0)} pts`,
-                                        tone: d.chemistry >= 5 ? 'up' : d.chemistry <= -5 ? 'down' : 'flat',
-                                        evidence: d.evidence
+                                        detail: `${d.wins}–${d.games - d.wins}${d.vsExpected != null ? `, ${signed(d.vsExpected, 1)} goals/game vs expected` : ''}${d.strength ? ` · ${d.strength}` : ''}${d.friction ? ` · ${d.friction}` : ''}`,
+                                        value: d.score == null ? 'too few games' : `${d.score}/100${d.early ? ' (early)' : ''}`,
+                                        tone: d.score == null ? 'flat' : d.score >= 55 ? 'up' : d.score <= 45 ? 'down' : 'flat'
                                     }))
                             )
                         };

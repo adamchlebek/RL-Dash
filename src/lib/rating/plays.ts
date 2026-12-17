@@ -16,8 +16,28 @@
  * Everything here is deterministic geometry; weights live in RATING_WEIGHTS.
  */
 import type { Analysis } from '../parser/types';
-import { FrameTrack, THIRD, closingSpeed, dist3, sgn, zoneOf, type Zone, HALF_LENGTH } from './track';
+import { FrameTrack, THIRD, closingSpeed, dist3, facing, sgn, zoneOf, type Zone, HALF_LENGTH } from './track';
 import { teamValue } from './value';
+import {
+    approachOf,
+    carEventsOf,
+    findChains,
+    findClashes,
+    findPinches,
+    findPreJumps,
+    isGoing,
+    passesOf,
+    supportOf,
+    takeoffs,
+    teamPlay,
+    BIG_PADS,
+    TEAMPLAY,
+    type Chain,
+    type Clash,
+    type Pinch,
+    type PreJump,
+    type TeamPlayGame
+} from './teamplay';
 
 const keyOf = (id: unknown) => JSON.stringify(id ?? null);
 const num = (v: unknown, f = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : f);
@@ -32,6 +52,7 @@ export const MOMENT_KINDS = [
     'assist',
     'shot',
     'setup',
+    'read',
     'save',
     'created',
     'cleared',
@@ -117,6 +138,16 @@ export const RATING_WEIGHTS = {
     smallSteal: 0.003,
     /** Per boost point (0–100) wasted by grabbing a big pad when not empty. */
     overfill: -0.0004,
+    /**
+     * Per second boosting on your wheels at top speed (≥ superSpeed uu/s; the
+     * cap is 2,300), where boost can't add speed: ~33 boost a second for
+     * nothing. Kept tiny (boost-usage stats barely relate to winning) and capped
+     * per game. (Boosting between 2,200 and the cap still accelerates, so plain
+     * "supersonic" isn't the line.)
+     */
+    supersonicBoost: -0.003,
+    supersonicCap: -0.02,
+    superSpeed: 2280,
     /** Per second on (near) empty as the last defender with the ball in your half. */
     emptyTank: -0.01,
     /** Per second out of the play while the ball is in your third, ×(1 + 4·danger). */
@@ -183,6 +214,13 @@ export const RATING_WEIGHTS = {
     stallLane: 1000,
     stallFar: 2500,
     stallMatch: 1500,
+    /**
+     * v5: on v4+ tracks a shadow also needs your nose no more than 90° off the ball (cos ≥
+     * stallFacing): facing the attacker, not turned your back on them racing to the net (on 16
+     * games the old velocity-only test credited 5 shadows; 2 of them were full-speed retreats
+     * with the ball directly behind the car).
+     */
+    stallFacing: 0,
     /** Danger (their V ≥ heldDanger) that ended without a real shot while you were the goal-side defender. */
     heldDanger: 0.35,
     /** Samples (15 Hz) at or above heldDanger before it counts as a chance. */
@@ -204,15 +242,29 @@ export const RATING_WEIGHTS = {
     /** Supporting player's spacing made a lost challenge unrecoverable (too close / too far / ahead of it). */
     spacingShot: -0.04,
     spacingGoal: -0.08,
-    spacingClose: 1200,
-    spacingFar: 5000,
+    spacingClose: TEAMPLAY.supportClose,
+    spacingFar: TEAMPLAY.supportFar,
     spacingCap: -0.2,
     /** Back on your wheels after an aerial / flip / challenge, when the opponents had a chance meanwhile. */
     recoveryFast: 0.01,
     recoveryFastS: 0.8,
     recoverySlow: -0.012,
     recoverySlowS: 2.0,
-    recoveryCap: 0.05
+    recoveryCap: 0.05,
+    /** v5: on v4+ tracks "facing the play" uses the car's nose: cos to the ball or your goal ≥ this. */
+    recoveryFacing: 0.3,
+
+    // ── v6: car events (jumps, dodges) ──
+    /** Pre-jump: left the ground before the ball arrived, reading a pass or shot, and the touch became a shot, a pass or a big chance. */
+    read: 0.02,
+    readCap: 0.06,
+    /** Faked a challenge (closed down without jumping in), and the attacker's touch made things worse for them. Counts under "Held attacks up". */
+    fake: 0.03,
+    /** An over-commit or lost 50/50 as last back costs × commitFlip when you flipped into it, × commitLow for a grounded, low challenge. */
+    commitFlip: 1.25,
+    commitLow: 0.75,
+    /** The Boost line's charges together, per game. */
+    boostCap: -0.1
 };
 
 export interface Moment {
@@ -291,6 +343,10 @@ export interface PlaysResult {
     model: 'trained' | 'fallback';
     notes: EventNote[];
     misses: MissNote[];
+    /** Per-team, per-pair team-play counts (chemistry inputs, see teamplay.ts). */
+    teamplay: TeamPlayGame[];
+    /** What the v6 detectors found, for checking them. */
+    detect: { pinches: Pinch[]; chains: Chain[]; clashes: Clash[]; preJumps: PreJump[]; fakes: { t: number; key: string; att: string }[]; whiffs: { t: number; key: string; committed: boolean; dist: number }[]; kickoffs: { key: string; dd: number; tech: string | null; ttb: number }[] };
 }
 
 interface Touch {
@@ -596,6 +652,46 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         push({ t: touch?.t ?? s.t, k: 'save', d: W.saveBase + Math.max(0, dv) * W.touchValue, p: s.key, v: r3(dv) });
     }
 
+    // ── v6 detectors (teamplay.ts): car events, pinches, passing chains, same-ball clashes, pre-jumps ──
+    const ce = carEventsOf(analysis, tr);
+    const hasCarEvents = ce.some((e) => e != null);
+    const passes = passesOf(analysis, teamOfKey);
+    const pinches = findPinches(tr, touches);
+    const chains = findChains(passes, touches);
+    const clashes = findClashes(tr, touches, pinches, passes);
+    const preJumps = findPreJumps(tr, ce, touches, passes);
+    const approach = (key: string, t0: number, t1: number) => {
+        const p = pIdx.get(key);
+        return p ? approachOf(tr, ce[p.idx], p.idx, t0, t1) : null;
+    };
+    const allBumps = list('bump');
+    /** Bumped (by anyone) in the second before t: the blame for what followed is waived. */
+    const bumpedBefore = (key: string, t: number) => allBumps.some((e) => keyOf(e.victim) === key && num(e.time) <= t + 0.05 && num(e.time) >= t - 1);
+    const pinchAt = (team: 0 | 1, t: number) => pinches.some((p) => p.team === team && p.intentional && Math.abs(p.t - t) <= 0.6);
+    /** How a challenge was made: × commitFlip when flipped into, × commitLow when grounded and low (v4+ car events; 1 otherwise). */
+    const commitFactor = (key: string, t: number, bz: number) => {
+        if (!hasCarEvents) return 1;
+        const a = approach(key, t - 0.8, t + 0.1);
+        if (a?.takeoff?.kind === 'dodge') return W.commitFlip;
+        if (a?.grounded && bz < 150) return W.commitLow;
+        return 1;
+    };
+    const mostBack = (team: 0 | 1, i: number): number | null => {
+        let best: number | null = null;
+        let by = Infinity;
+        for (const p of tr.players) {
+            if (p.team !== team) continue;
+            const c = tr.car(p.idx, i);
+            if (!c.present) continue;
+            const ny = c.y * sgn(team);
+            if (ny < by) {
+                by = ny;
+                best = p.idx;
+            }
+        }
+        return best;
+    };
+
     // ── possession: turnovers and balls won; everything else is created/cleared/loose ──
     const secured = (k: number): boolean => {
         const x = touches[k];
@@ -686,7 +782,13 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             if (team === wt) push({ t, k: 'won', d: W.fiftyWin * (own ? W.fiftyOwnThird : 1), p: key, why: own ? 'fifty-won-def' : 'fifty-won' });
             else {
                 const shot = shotOrGoalBy(wt as 0 | 1, t, t + 4);
-                push({ t, k: 'won', d: W.fiftyLoss * (own ? W.fiftyOwnThird : 1) + (shot ? W.fiftyLossShot : 0), p: key, why: (own ? 'fifty-lost-def' : 'fifty-lost') + (shot ? '-shot' : '') });
+                // Lost as last back: a flip into it is a bigger gamble than a grounded, low challenge.
+                const p = pIdx.get(key);
+                const last = !!p && mostBack(team, tr.at(t - 0.2)) === p.idx;
+                const side = team === 0 ? 'team_zero' : 'team_one';
+                const flipped = e[`${side}_dodge_contact`] === true;
+                const f = !last || !hasCarEvents ? 1 : flipped ? W.commitFlip : mid.z < 150 ? W.commitLow : 1;
+                push({ t, k: 'won', d: (W.fiftyLoss * (own ? W.fiftyOwnThird : 1) + (shot ? W.fiftyLossShot : 0)) * f, p: key, why: (own ? 'fifty-lost-def' : 'fifty-lost') + (shot ? '-shot' : '') });
             }
         }
     }
@@ -695,6 +797,7 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
     const misses: MissNote[] = [];
 
     // ── whiffs ──
+    const whiffLog: { t: number; key: string; committed: boolean; dist: number }[] = [];
     for (const e of list('whiff')) {
         if (e.kind !== 'whiff') continue;
         const key = keyOf(e.player);
@@ -706,33 +809,24 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         const opp = (1 - team) as 0 | 1;
         const goal = goalBy(opp, t, t + 5);
         const shot = shotOrGoalBy(opp, t, t + 4);
-        const cost = (own ? W.whiffOwnThird : W.whiff) + (shot ? W.whiffShot : 0);
-        push({ t, k: 'whiff', d: cost, p: key, why: (own ? 'def' : 'mid') + (shot ? '-shot' : '') });
+        // v4+: a real miss is a committed attempt (jumped or flipped at it); closing down without
+        // leaving the ground is a fake / a decision not to challenge, and isn't charged.
+        const a = hasCarEvents ? approach(key, num(e.start_time, t - 0.6), num(e.resolved_time, t + 0.3)) : null;
+        const fake = !!a && a.grounded;
+        whiffLog.push({ t, key, committed: !fake, dist: Math.round(a?.dist ?? 0) });
+        const bumped = bumpedBefore(key, t);
+        const cost = fake || bumped ? 0 : (own ? W.whiffOwnThird : W.whiff) + (shot ? W.whiffShot : 0);
+        if (!fake) push({ t, k: 'whiff', d: cost, p: key, why: (own ? 'def' : 'mid') + (shot ? '-shot' : '') + (bumped ? '-bumped' : '') });
         notes.push({
             type: 'whiff',
             t,
             key,
-            data: { ledTo: goal ? 'goal' : shotOrGoalBy(opp, t, t + 5) ? 'shot' : null, xg: r3(maxV(opp, t, t + 5)), cost: r3(cost), ownThird: own },
-            tags: goal ? ['led_to_goal'] : []
+            data: { ledTo: goal ? 'goal' : shotOrGoalBy(opp, t, t + 5) ? 'shot' : null, xg: r3(maxV(opp, t, t + 5)), cost: r3(cost), ownThird: own, fake, bumped },
+            tags: [...(goal ? ['led_to_goal'] : []), ...(fake ? ['fake'] : [])]
         });
     }
 
     // ── demos ──
-    const mostBack = (team: 0 | 1, i: number): number | null => {
-        let best: number | null = null;
-        let by = Infinity;
-        for (const p of tr.players) {
-            if (p.team !== team) continue;
-            const c = tr.car(p.idx, i);
-            if (!c.present) continue;
-            const ny = c.y * sgn(team);
-            if (ny < by) {
-                by = ny;
-                best = p.idx;
-            }
-        }
-        return best;
-    };
     for (const e of list('demo', 'demolitions')) {
         const t = num(e.time);
         const a = keyOf(e.attacker);
@@ -760,6 +854,27 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         if (e.is_steal === true) push({ t, k: 'boost', d: big ? W.bigSteal : W.smallSteal, p: key, why: big ? 'steal-big' : 'steal-small' });
         const over = (num(e.overfill_amount) / 255) * 100;
         if (big && over > 20) push({ t, k: 'boost', d: W.overfill * over, p: key, why: 'overfill', v: Math.round(over) });
+    }
+    // Boosting on your wheels at top speed: one moment per stretch (≥ 0.4 s, live play),
+    // W.supersonicBoost a second, at most W.supersonicCap a game per player.
+    for (const p of tr.players) {
+        const runs: { t0: number; t1: number }[] = [];
+        let run: { t0: number; t1: number } | null = null;
+        for (let i = 0; i < tr.n; i++) {
+            const c = tr.car(p.idx, i);
+            const on = tr.isLive(i) && c.present && c.boosting && c.grounded && Math.hypot(c.vx, c.vy, c.vz) >= W.superSpeed;
+            if (on && run && tr.t[i] - run.t1 <= 0.15) run.t1 = tr.t[i];
+            else if (on) runs.push((run = { t0: tr.t[i], t1: tr.t[i] }));
+            else if (run && tr.t[i] - run.t1 > 0.15) run = null;
+        }
+        let left = W.supersonicCap;
+        for (const r of runs) {
+            const dur = r.t1 - r.t0 + 1 / 15;
+            if (dur < 0.4 || left > -0.0005) continue;
+            const d = Math.max(left, W.supersonicBoost * dur);
+            left -= d;
+            push({ t: r.t0, k: 'boost', d: r3(d), p: p.key, why: 'supersonic', dur: Math.round(dur * 10) / 10 });
+        }
     }
 
     // ── off-ball scans (per player, per live sample) ──
@@ -844,8 +959,12 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
     }
 
     // ── double commits ──
+    // Both going for it (the shared going test), or two teammates bumping each other right at
+    // the ball. v4+ car events: at least one of them actually committed (jumped or flipped into
+    // it near the ball); two cars closing down without leaving the ground is a shared press,
+    // not a double commit. An intentional pinch is a team play, never a double commit.
     const lastDouble = [-Infinity, -Infinity];
-    const bumps = list('bump').filter((e) => e.is_team_bump === true);
+    const bumps = allBumps.filter((e) => e.is_team_bump === true);
     for (let k = 0; k < touches.length; k++) {
         const x = touches[k];
         if (x.kickoff) continue;
@@ -855,17 +974,19 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         for (const team of [0, 1] as const) {
             if (x.t - lastDouble[team] < 2) continue;
             const mates = tr.players.filter((p) => p.team === team);
-            const going = mates.filter((p) => {
-                const c = tr.car(p.idx, i);
-                if (!c.present) return false;
-                const d = dist3(c, b);
-                return d <= 250 || (d <= 900 && closingSpeed(c, b) >= 400);
-            });
-            const bumped = bumps.some(
-                (e) => Math.abs(num(e.time) - x.t) < 0.8 && teamOfKey(keyOf(e.initiator)) === team && teamOfKey(keyOf(e.victim)) === team
-            );
-            if (going.length < 2 && !bumped) continue;
+            let going = mates.filter((p) => isGoing(tr.car(p.idx, i), b));
+            // Two teammates bumping into each other near the ball are both on it, whatever their
+            // heading. (Before v6 this case was dead code: a bump-only pair was skipped right after
+            // being let through.)
+            const bump = bumps.find((e) => Math.abs(num(e.time) - x.t) < 0.8 && teamOfKey(keyOf(e.initiator)) === team && teamOfKey(keyOf(e.victim)) === team);
+            const bumped = !!bump;
+            if (going.length < 2 && bump) {
+                const pair = mates.filter((p) => p.key === keyOf(bump.initiator) || p.key === keyOf(bump.victim));
+                if (pair.length === 2 && pair.every((p) => dist3(tr.car(p.idx, i), b) < 1200)) going = pair;
+            }
             if (going.length < 2) continue;
+            if (pinchAt(team, x.t)) continue;
+            if (hasCarEvents && !bumped && !going.some((p) => approach(p.key, x.t - 1, x.t + 0.3)?.committed)) continue;
             // Outcome: the other team gets the ball.
             const opp = (1 - team) as 0 | 1;
             let oppGot: Touch | undefined;
@@ -925,7 +1046,8 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         if (!danger) continue;
         const goal = goalBy(opp, next.t, next.t + 7);
         st(x.key).overcommits++;
-        push({ t: x.t, k: 'overcommit', d: W.overcommit + (goal ? W.overcommitGoal : 0), p: x.key, why: goal ? 'goal' : 'shot' });
+        const f = commitFactor(x.key, x.t, x.bz);
+        push({ t: x.t, k: 'overcommit', d: (W.overcommit + (goal ? W.overcommitGoal : 0)) * f, p: x.key, why: (goal ? 'goal' : 'shot') + (f > 1 ? '-flip' : f < 1 ? '-low' : '') });
     }
 
     // ── goals against: where was everyone when it was struck? ──
@@ -951,11 +1073,13 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             const ahead = c.y * s - bny;
             const retreating = c.vy * s < -300;
             const upfield = ahead > 1200 && toGoal(c) > 3500 && Math.hypot(c.x - b.x, c.y - b.y) > 1500 && (!retreating || ahead > 3000);
-            if (upfield) push({ t: ts, k: 'caughtOut', d: W.caughtOut, p: p.key, v: post != null ? r3(post) : undefined });
+            // Knocked off your line by a bump in the second before the strike: not your fault.
+            const bumped = bumpedBefore(p.key, ts);
+            if (upfield) push({ t: ts, k: 'caughtOut', d: bumped ? 0 : W.caughtOut, p: p.key, v: post != null ? r3(post) : undefined, why: bumped ? 'bumped' : undefined });
             else if (deepest && deepest.p === p) {
                 const q = post ?? 0.5;
                 const soft = clamp01(1 - q / W.lastBackHard);
-                push({ t: ts, k: 'lastBack', d: W.lastBackBase + W.lastBackSoft * soft, p: p.key, v: r3(q) });
+                push({ t: ts, k: 'lastBack', d: bumped ? 0 : W.lastBackBase + W.lastBackSoft * soft, p: p.key, v: r3(q), why: bumped ? 'bumped' : undefined });
             }
             if (c.boost < 10 && c.y * s < bny) push({ t: ts, k: 'boost', d: W.lowBoostGoal, p: p.key, why: 'empty-goal' });
         }
@@ -1079,7 +1203,16 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
                         const off = Math.abs((c.x - b.x) * ly - (c.y - b.y) * lx) / len;
                         const dist = Math.hypot(c.x - b.x, c.y - b.y);
                         const rel = Math.hypot(c.vx - b.vx, c.vy - b.vy);
-                        ok = c.y * s < bny - 100 && off < W.stallLane && dist >= 250 && dist <= W.stallFar && rel < W.stallMatch;
+                        // v4+ tracks: nose toward the ball (facing the attacker), not turned away from it.
+                        const face = facing(c, b.x, b.y);
+                        ok =
+                            c.y * s < bny - 100 &&
+                            off < W.stallLane &&
+                            dist >= 250 &&
+                            dist <= W.stallFar &&
+                            rel < W.stallMatch &&
+                            face != null &&
+                            face >= W.stallFacing;
                         def = d!;
                     }
                 }
@@ -1143,7 +1276,35 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         }
     }
 
+    // ── 2c. Fakes ──
+    // v4+ car events: a defender closes the ball down in their own half without jumping or
+    // flipping in (an uncommitted approach), the attacker touches it and it goes worse for
+    // their side (their touch's ΔD drops): the fake bought the mistake. Small, under "Held
+    // attacks up" and its cap. Shadowing (staying off the ball) is credited separately.
+    const fakeLog: { t: number; key: string; att: string }[] = [];
+    if (hasCarEvents) {
+        const lastFake = new Map<string, number>();
+        for (const x of touches) {
+            if (x.kickoff || x.label || !x.value || x.value.d > -W.touchDeadband) continue;
+            const team = opp(x.team);
+            if (x.by * sgn(team) >= 0) continue;
+            for (const p of tr.players) {
+                if (p.team !== team || x.t - (lastFake.get(p.key) ?? -Infinity) < 2) continue;
+                if (touches.some((y) => y.key === p.key && y.t >= x.t - 1.2 && y.t <= x.t + 0.3)) continue;
+                const a = approachOf(tr, ce[p.idx], p.idx, x.t - 1.2, x.t);
+                if (!a || a.committed || a.takeoff || a.dist > TEAMPLAY.commitDist || a.t > x.t - 0.05) continue;
+                const j = tr.at(a.t - 0.2);
+                const c = tr.car(p.idx, j);
+                if (!c.present || closingSpeed(c, tr.ball(j)) < 300) continue;
+                lastFake.set(p.key, x.t);
+                fakeLog.push({ t: x.t, key: p.key, att: x.key });
+                push({ t: x.t, k: 'defence', d: W.fake, p: p.key, why: 'fake', w: x.key, v: r3(x.value.d) });
+            }
+        }
+    }
+
     // ── 3. Setting up chances ──
+    const setups: { key: string; w: string; xg: number }[] = [];
     // The teammate whose touch set up a shot or goal (the touch right before the strike, within
     // 3 s, nobody else in between) shares in its quality: setup × xG before the strike.
     {
@@ -1155,12 +1316,43 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             const k = touches.indexOf(st2.x);
             const prev = k > 0 && sameSpan(touches[k - 1], st2.x) ? touches[k - 1] : undefined;
             if (!prev || prev.team !== st2.x.team || prev.key === st2.x.key || st2.x.t - prev.t > 3 || prev.kickoff) continue;
+            setups.push({ key: prev.key, w: st2.x.key, xg: st2.xg });
             if (st2.xg * W.setup < 0.005) continue;
             push({ t: prev.t, k: 'setup', d: W.setup * st2.xg, p: prev.key, w: st2.x.key, v: r3(st2.xg), why: goals.includes(ev) ? 'goal' : 'shot' });
         }
     }
 
+    // ── 3b. Reading the play: pre-jumps ──
+    // Left the ground before the ball arrived (reading a pass, a shot or a clear coming), met it
+    // within a second, and the touch became a shot, a pass or a big rise in your team's chances.
+    for (const pj of preJumps) push({ t: pj.t, k: 'read', d: W.read, p: pj.touch.key, why: pj.what, w: pj.from ?? undefined, dur: Math.round((pj.t - pj.jumpAt) * 100) / 100 });
+
     // ── 4a. Kickoffs ──
+    const kickoffLog: { key: string; dd: number; tech: string | null; ttb: number }[] = [];
+    /** v4+: speed flip (a diagonal dodge in the first second), front flip, or plain (no early dodge). */
+    const kickoffTechnique = (key: string, t0: number): string | null => {
+        const p = pIdx.get(key);
+        if (!p || !ce[p.idx]) return null;
+        const early = takeoffs(ce[p.idx], t0, t0 + 1).filter((x) => x.kind === 'dodge');
+        return early.some((x) => x.dir === 2) ? 'speedflip' : early.some((x) => x.dir === 1) ? 'frontflip' : 'plain';
+    };
+    /** Non-taker on a kickoff: drove to their corner big pad ('boost'), pushed up the middle with throttle on ('cheat'), or stayed back. */
+    const kickoffRole = (key: string, team: 0 | 1, t0: number, tf: number): 'boost' | 'cheat' | 'back' => {
+        const p = pIdx.get(key)!;
+        const s = sgn(team);
+        let pad = Infinity;
+        let up = -Infinity;
+        let gas = 0;
+        for (let i = tr.at(t0); i < tr.n && tr.t[i] <= tf + 1.5; i++) {
+            const c = tr.car(p.idx, i);
+            if (!c.present) continue;
+            for (const [px, py] of BIG_PADS) if (py * s < -3000) pad = Math.min(pad, Math.hypot(c.x - px, c.y - py));
+            up = Math.max(up, c.y * s);
+            if (c.throttle > 0) gas++;
+        }
+        if (pad < 700) return 'boost';
+        return up > -2500 && gas > 0 ? 'cheat' : 'back';
+    };
     // The taker is judged on where the kickoff left their team 2–3 s after first contact
     // (ΔD, both teams' scoring chances), and a goal straight off a kickoff (≤ 5 s) is charged
     // to whoever lost it: the taker if they were beaten clearly, otherwise a teammate who
@@ -1171,6 +1363,7 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         const span = tr.spanOf(tf);
         if (!span) continue;
         const sideOf = (team: 0 | 1) => (team === 0 ? 'team_zero' : 'team_one');
+        const moveAt = num(e.movement_start_time, num(e.live_action_start_time, span[0]));
         const g = goals.find((gg) => gg.t > tf && gg.t <= Math.min(span[1] + 0.5, tf + W.kickoffGoalWindow));
         for (const team of [0, 1] as const) {
             const taker = keyOf((e[`${sideOf(team)}_taker`] as { player?: unknown } | null)?.player);
@@ -1195,7 +1388,10 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             if (after == null) continue;
             const dd = after - before;
             const pts2 = Math.max(-W.kickoffMax, Math.min(W.kickoffMax, W.kickoffValue * dd));
-            if (Math.abs(pts2) >= 0.01) push({ t: tf, k: 'kickoff', d: pts2, p: taker, why: pts2 > 0 ? 'won' : 'lost', v: r3(dd) });
+            // Explanation only (the rating stays on the outcome): the taker's technique and their time to the ball.
+            const tech = kickoffTechnique(taker, moveAt);
+            kickoffLog.push({ key: taker, dd, tech, ttb: r3(tf - moveAt) });
+            if (Math.abs(pts2) >= 0.01) push({ t: tf, k: 'kickoff', d: pts2, p: taker, why: `${pts2 > 0 ? 'won' : 'lost'}${tech ? `:${tech}` : ''}`, v: r3(dd), dur: Math.round((tf - moveAt) * 100) / 100 });
         }
         if (!g) continue;
         const c = opp(g.team);
@@ -1213,7 +1409,11 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             for (const k of mates) {
                 const car = tr.car(pIdx.get(k)!.idx, i);
                 if (!car.present) continue;
-                if (car.y * sc > b.y * sc - 100 || towardGoal(c, car) > 3000) blamed.push(k);
+                const upfield = car.y * sc > b.y * sc - 100;
+                // Went for their corner boost (the standard 2s non-taker job) and still goal-side when it
+                // was struck: the distance to goal alone isn't their fault. A cheat up the middle is.
+                if (!upfield && kickoffRole(k, c, moveAt, tf) === 'boost') continue;
+                if (upfield || towardGoal(c, car) > 3000) blamed.push(k);
             }
         }
         for (const k of blamed) push({ t: tf, k: 'kickoff', d: W.kickoffGoal, p: k, why: k === takerC ? 'goal-taker' : 'goal-support' });
@@ -1247,16 +1447,15 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             if (moments.some((mo) => mo.k === 'doubleCommit' && teamOfKey(mo.p) === ch.team && Math.abs(mo.t - ch.t) <= 1.5)) continue;
             const i = tr.at(ch.t);
             const b = tr.ball(i);
-            const s = sgn(ch.team);
-            const chCar = tr.car(pIdx.get(ch.key)!.idx, i);
+            const chIdx = pIdx.get(ch.key)!.idx;
             const sup = tr.players
                 .filter((q) => q.team === ch.team && q.key !== ch.key && tr.car(q.idx, i).present)
                 .sort((a, c) => dist3(tr.car(a.idx, i), b) - dist3(tr.car(c.idx, i), b))[0];
             if (!sup) continue;
-            const c = tr.car(sup.idx, i);
-            const close = chCar.present && Math.hypot(c.x - chCar.x, c.y - chCar.y) < W.spacingClose;
-            const far = Math.hypot(c.x - b.x, c.y - b.y) > W.spacingFar;
-            const ahead = c.y * s > b.y * s + 200 && c.vy * s > -900;
+            // The same support-spacing test chemistry's handoffs use (teamplay.ts supportOf).
+            const sp = supportOf(tr, ch.team, chIdx, sup.idx, i);
+            if (!sp) continue;
+            const { close, far, ahead } = sp;
             if (!close && !far && !ahead) continue;
             if (goal && moments.some((mo) => mo.p === sup.key && (mo.k === 'caughtOut' || mo.k === 'lastBack') && mo.t >= ch.t - 0.5 && mo.t <= goal.t + 0.5)) continue;
             push({
@@ -1273,7 +1472,8 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
     // ── 5. Recoveries ──
     // After an aerial, a flip or a contested touch (the ones that can leave you upside down
     // or out of the play), the seconds until you're back on your wheels, moving at 1,400+
-    // uu/s or goal-side, and heading toward the ball or your goal. Only scored when it
+    // uu/s or goal-side, and facing the ball or your goal (v4+ tracks: the car's real
+    // wheel contact and nose direction; older tracks: position and velocity heuristics). Only scored when it
     // mattered: the opponents had a chance (V ≥ 0.3 or a shot) while you were recovering.
     // No reward for speed itself.
     for (const p of tr.players) {
@@ -1287,7 +1487,7 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             const i0 = tr.at(x.t);
             const c0 = tr.car(p.idx, i0);
             const contested = touches.some((y) => y.team !== x.team && Math.abs(y.t - x.t) < 0.3);
-            if (!c0.present || !(!c0.grounded || c0.z > 150 || c0.dodging || contested)) continue;
+            if (!c0.present || !(!c0.grounded || c0.z > 150 || c0.dodging || c0.jumping || c0.doubleJumping || contested)) continue;
             const stop = Math.min(x.t + 4, nextMine ? nextMine.t : Infinity, x.span![1]);
             let T: number | null = null;
             let cut = false;
@@ -1300,9 +1500,14 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
                 const b = tr.ball(i);
                 const sp = Math.hypot(c.vx, c.vy);
                 const goalside = c.y * s < b.y * s;
-                const db = Math.hypot(b.x - c.x, b.y - c.y) || 1;
-                const heading = sp < 300 ? goalside : Math.max((c.vx * (b.x - c.x) + c.vy * (b.y - c.y)) / (sp * db), (-c.vy * s) / sp) > 0.3;
-                if (c.grounded && Math.abs(c.vz) < 300 && (sp >= 1400 || goalside) && heading) {
+                // On its wheels per the parser's contact estimate, and the nose pointed at the ball
+                // or your own goal (v4+ tracks; older tracks carry no orientation).
+                const fb = facing(c, b.x, b.y);
+                const fg = facing(c, 0, -HALF_LENGTH * s);
+                // v4+ only (orientation): older tracks never count as recovered here.
+                const heading = fb != null && fg != null && Math.max(fb, fg) >= W.recoveryFacing;
+                const wheels = c.grounded;
+                if (wheels && (sp >= 1400 || goalside) && heading) {
                     T = tr.t[i] - x.t;
                     break;
                 }
@@ -1345,6 +1550,8 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
     capKind('kickoff', -W.kickoffCap, W.kickoffCap, (mo) => !mo.why?.startsWith('goal'));
     capKind('spacing', W.spacingCap, 0);
     capKind('recovery', -W.recoveryCap, W.recoveryCap);
+    capKind('read', 0, W.readCap);
+    capKind('boost', W.boostCap, Infinity);
 
     // ── one goal, one bill: cap what each defender loses for a single goal against ──
     // A named mistake that led to it (error, last-man over-commit, double commit) replaces
@@ -1578,5 +1785,27 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
     }
 
     moments.sort((a, b) => a.t - b.t);
-    return { moments, stats, model: tr.hasThreat ? 'trained' : 'fallback', notes, misses };
+    const teamplay = teamPlay({
+        tr,
+        touches,
+        passes,
+        pinches,
+        chains,
+        clashes,
+        preJumps,
+        setups,
+        bumps: bumps.map((e) => ({ t: num(e.time), a: keyOf(e.initiator), b: keyOf(e.victim) })).filter((e) => pIdx.has(e.a) && pIdx.has(e.b)),
+        bigPads: list('boost', 'pickup_events')
+            .filter((e) => e.pad_type === 'big' && (!e.activity || e.activity === 'active') && pIdx.has(keyOf(e.player_id)))
+            .map((e) => ({ t: num(e.time), key: keyOf(e.player_id), x: vec(e.player_position).x, y: vec(e.player_position).y }))
+    });
+    return {
+        moments,
+        stats,
+        model: tr.hasThreat ? 'trained' : 'fallback',
+        notes,
+        misses,
+        teamplay,
+        detect: { pinches, chains, clashes, preJumps, fakes: fakeLog, whiffs: whiffLog, kickoffs: kickoffLog }
+    };
 }

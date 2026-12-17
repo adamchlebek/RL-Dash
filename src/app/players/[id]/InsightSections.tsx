@@ -24,8 +24,9 @@ import {
 } from 'lucide-react';
 import type { PlayerProfile } from '@/lib/playerQueries';
 import type { GoalProfile, Pairing, SeriesCareer, Session, StyleVictim } from '@/lib/insights';
+import { CHEMISTRY_INFO } from '@/lib/chemistry';
 import { CLUTCH, GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
-import { RATING_EVENTS, RATING_INFO, RATING_SCALE, RATING_SHRINK_INFO, RATING_TYPICAL, ratingBand } from '@/lib/rating';
+import { RATING_EVENTS, RATING_INFO, RATING_SCALE, RATING_SHRINK_INFO, RATING_TYPICAL, RATING_UNCERTAINTY_INFO, ratingBand } from '@/lib/rating';
 import { RatingPill } from '@/components/overview/RatingPill';
 import { InfoTip, SectionTitle } from '@/components/overview/Cards';
 import { Card, GREEN, Mini, MiniGrid, ShareBar } from '@/components/player/Parts';
@@ -83,6 +84,14 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
                             )}
                         </div>
                         <div className="text-fg-3 pb-1 text-[12.5px] leading-snug">
+                            {v != null && r.games.length > 0 && (
+                                <div className="flex items-center gap-1.5">
+                                    <span className="num text-fg-2" title={`Likely range ${(v - 1.96 * r.se).toFixed(1)}–${(v + 1.96 * r.se).toFixed(1)}`}>
+                                        {v.toFixed(1)} ± {r.se.toFixed(1)}
+                                    </span>
+                                    <InfoTip text={RATING_UNCERTAINTY_INFO} />
+                                </div>
+                            )}
                             {r.plain != null && (
                                 <div className="num" title={RATING_SHRINK_INFO}>
                                     Plain average {r.plain.toFixed(2)} · adjusted for {plural(r.games.length, 'game')}
@@ -612,7 +621,8 @@ export function DuosSection({ p, pairings }: { p: PlayerProfile; pairings: { tog
                 wins: x.wins,
                 goalsFor: x.goalsFor,
                 goalsAgainst: x.goalsAgainst,
-                delta: meA ? x.ratingDeltaA : x.ratingDeltaB
+                delta: meA ? x.ratingDeltaA : x.ratingDeltaB,
+                chem: x.chemistry
             };
         });
     const rivals: PairRow[] = pairings.against
@@ -628,7 +638,9 @@ export function DuosSection({ p, pairings }: { p: PlayerProfile; pairings: { tog
         const worst = sorted.length > 1 ? sorted.at(-1) : undefined;
         return { best, worst: worst && wr(worst) < wr(best!) ? worst : undefined, min };
     };
-    const pp = pick(partners);
+    // Partners: best / worst by chemistry once any partner is rated, by win rate before that.
+    const rated = partners.filter((r) => r.chem?.score != null).sort((x, y) => y.chem!.score! - x.chem!.score!);
+    const pp = rated.length ? { best: rated[0], worst: rated.length > 1 ? rated.at(-1) : undefined, min: 5 } : pick(partners);
     const rp = pick(rivals);
     if (pp.best) pp.best.tag = 'best';
     if (pp.worst) pp.worst.tag = 'worst';
@@ -643,7 +655,7 @@ export function DuosSection({ p, pairings }: { p: PlayerProfile; pairings: { tog
                 tone="yellow"
                 title="Duos & rivals"
                 sub="Their record with and against everyone"
-                info="Rating is how their own match rating (out of 10) changes in games with (or against) that player, compared with their overall average. +0.3 means they rate 0.3 higher than usual with them. Best and worst need at least a few games together."
+                info={`Rating is how their own match rating (out of 10) changes in games with (or against) that player, compared with their overall average. +0.3 means they rate 0.3 higher than usual with them. Best and worst partner go by chemistry once a pairing has 5 games (see Teams), by win rate before that. ${CHEMISTRY_INFO}`}
             />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <Card title="Partners" icon={<HeartHandshake />} tone="green" aside={`${plural(partners.length, 'teammate')}`}>

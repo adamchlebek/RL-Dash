@@ -26,6 +26,32 @@ export function splitLine(name: string, s: Analysis['wins']['group'][number]) {
     };
 }
 
+/** One duo's chemistry for Claude (chemistry.ts): the 0–100 score, results vs expected, and the plain-words read. */
+export function duoLine(d: Analysis['duos']['duos'][number]) {
+    return {
+        duo: `${d.a.name} + ${d.b.name}`,
+        mode: `${d.mode}v${d.mode}`,
+        games: d.games,
+        wins: d.wins,
+        chemistry: d.score == null ? `not rated yet (needs 5 games)` : `${d.score}/100${d.early ? ' (early, under 10 games)' : ''}`,
+        goalsPerGameVsExpected: r2(d.vsExpected),
+        strength: d.strength,
+        friction: d.friction,
+        read: d.summary
+    };
+}
+
+/** The whole group's teamwork, for the Teams page TL;DR. */
+export function teamsContext(a: Analysis) {
+    const c = a.chemistry;
+    return {
+        note: 'Chemistry is 0–100 where 50 is an ordinary pairing in this group; it blends how they play together in the replays (same-ball clashes, spacing, cover, backing up, passing and passing chains, getting in each other’s way) with results vs what their individual levels predict. Under 5 games together there is no score; under 10 it is early.',
+        games: a.totals.games,
+        duos: a.duos.duos.map((d) => duoLine(d)),
+        trios: c.trios.map((t) => ({ trio: t.players.map((p) => p.name).join(' + '), games: t.games, wins: t.wins, chemistry: t.score == null ? 'not rated yet (needs 8 games)' : `${t.score}/100`, read: t.summary }))
+    };
+}
+
 /** Group-level summary of every analysis section. */
 export function groupContext(a: Analysis) {
     const name = (id: string) => a.players.find((p) => p.id === id)?.name ?? '?';
@@ -50,14 +76,7 @@ export function groupContext(a: Analysis) {
         }),
         whatWinsGroup: a.wins.group.slice(0, 6).map((s) => splitLine('a player', s)),
         whatWinsPlayers: a.wins.players.map((p) => p.splits[0] && splitLine(p.name, p.splits[0])).filter(Boolean),
-        duos: a.duos.duos.map((d) => ({
-            duo: `${d.a.name} + ${d.b.name}`,
-            games: d.games,
-            wins: d.wins,
-            expectedWins: r1(d.expected),
-            chemistryPts: r1(d.chemistry),
-            evidence: ev(d.evidence)
-        })),
+        duos: a.duos.duos.map((d) => duoLine(d)),
         archetypes: a.archetypes.archetypes.map((x) => ({ name: x.name, members: x.members.map(name), blurb: x.blurb })),
         styleShifts: a.archetypes.shifts.slice(0, 3).map((s) => ({ player: s.name, changes: s.moves.slice(0, 2).map((m) => `${m.label} ${m.from} → ${m.to} (${ev(m.evidence)})`) })),
         nights: {
@@ -123,7 +142,7 @@ export async function playerContext(a: Analysis, playerId: string) {
             .map((x) => {
                 const mate = x.a.playerId === playerId ? x.b : x.a;
                 const d = a.duos.duos.find((y) => (y.a.playerId === playerId && y.b.playerId === mate.playerId) || (y.b.playerId === playerId && y.a.playerId === mate.playerId));
-                return { with: mate.name, games: x.games, wins: x.wins, expectedWins: r1(d?.expected), chemistryPts: r1(d?.chemistry) };
+                return { with: mate.name, games: x.games, wins: x.wins, ...(d ? duoLine(d) : {}) };
             }),
         opponents: pairings.against.filter((x) => x.a.playerId === playerId).map((x) => ({ vs: x.b.name, games: x.games, wins: x.wins })),
         goals: gp

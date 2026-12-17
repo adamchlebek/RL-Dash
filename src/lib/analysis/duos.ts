@@ -1,12 +1,12 @@
 /**
- * Duo chemistry vs expectation. A logistic team-strength model gives every
- * player a strength θ from every result (P(win) = σ(Σθ_us − Σθ_them)); a duo's
- * expected wins are what their strengths predict against the opponents they
- * actually faced. Beating that is chemistry; matching it is just two good
- * players.
+ * Player strengths (a logistic team-strength model: every player gets a
+ * strength θ from every result, P(win) = σ(Σθ_us − Σθ_them)) and the duos'
+ * chemistry, which comes from the one shared chemistry function (chemistry.ts:
+ * how they play together in the replays plus results vs expectation).
  */
 import type { Dataset } from './data';
-import { evidence, expit, fitStrengths, pFromZ, wilson, type Evidence } from './stats';
+import type { ChemistryResult } from '../chemistry';
+import { expit, fitStrengths, wilson } from './stats';
 
 export interface Strength {
     playerId: string;
@@ -23,17 +23,22 @@ export interface Strength {
     hi: number;
 }
 
+/** A teammate pair's chemistry (chemistry.ts), as the analysis page and Claude see it. */
 export interface DuoChem {
     a: { playerId: string; name: string; img: string | null };
     b: { playerId: string; name: string; img: string | null };
+    /** Team size the pair played in (2 = 2v2, 3 = a pair inside 3v3 teams). */
+    mode: number;
     games: number;
     wins: number;
-    /** Expected wins from the two players' strengths and the opponents faced. */
-    expected: number;
-    /** (wins − expected) per game, in win-percentage points. */
-    chemistry: number;
-    p: number;
-    evidence: Evidence;
+    /** Chemistry 0–100 (50 = an ordinary pairing here); null under the minimum games. */
+    score: number | null;
+    early: boolean;
+    /** Goals a game above (+) / below what their individual levels predict. */
+    vsExpected: number | null;
+    strength: string | null;
+    friction: string | null;
+    summary: string;
 }
 
 export interface DuoResult {
@@ -43,7 +48,24 @@ export interface DuoResult {
     duos: DuoChem[];
 }
 
-export function computeDuos(ds: Dataset): DuoResult {
+/** The chemistry function's duos in the analysis page's shape, best first. */
+export function chemistryDuos(chem: ChemistryResult): DuoChem[] {
+    return chem.duos.map((d) => ({
+        a: d.players[0],
+        b: d.players[1],
+        mode: d.mode,
+        games: d.games,
+        wins: d.wins,
+        score: d.score,
+        early: d.early,
+        vsExpected: d.vsExpected,
+        strength: d.strength?.text ?? null,
+        friction: d.friction?.text ?? null,
+        summary: d.summary
+    }));
+}
+
+export function computeDuos(ds: Dataset): Omit<DuoResult, 'duos'> {
     const lambda = 1;
     const fit = ds.games.map((g) => ({
         a: g.lines.filter((l) => l.team === 0).map((l) => l.playerId),
@@ -57,32 +79,13 @@ export function computeDuos(ds: Dataset): DuoResult {
     };
 
     const rec = new Map<string, { games: number; wins: number }>();
-    const pairs = new Map<string, { a: string; b: string; games: number; wins: number; exp: number; varSum: number }>();
-    for (const g of ds.games) {
-        const sides = [0, 1].map((t) => g.lines.filter((l) => l.team === t).map((l) => l.playerId));
-        const s = [0, 1].map((t) => sides[t].reduce((acc, id) => acc + (theta.get(id) ?? 0), 0));
-        for (const team of [0, 1]) {
-            const pWin = expit(s[team] - s[1 - team]);
-            const won = g.winner === team;
-            for (const id of sides[team]) {
-                const r = rec.get(id) ?? { games: 0, wins: 0 };
-                r.games++;
-                if (won) r.wins++;
-                rec.set(id, r);
-            }
-            const ids = [...sides[team]].sort();
-            for (let i = 0; i < ids.length; i++)
-                for (let j = i + 1; j < ids.length; j++) {
-                    const k = `${ids[i]}|${ids[j]}`;
-                    const acc = pairs.get(k) ?? { a: ids[i], b: ids[j], games: 0, wins: 0, exp: 0, varSum: 0 };
-                    acc.games++;
-                    if (won) acc.wins++;
-                    acc.exp += pWin;
-                    acc.varSum += pWin * (1 - pWin);
-                    pairs.set(k, acc);
-                }
+    for (const g of ds.games)
+        for (const l of g.lines) {
+            const r = rec.get(l.playerId) ?? { games: 0, wins: 0 };
+            r.games++;
+            if (g.winner === l.team) r.wins++;
+            rec.set(l.playerId, r);
         }
-    }
 
     const strengths: Strength[] = [...theta.entries()]
         .map(([id, t]) => {
@@ -92,21 +95,5 @@ export function computeDuos(ds: Dataset): DuoResult {
         })
         .sort((a, b) => b.theta - a.theta);
 
-    const duos: DuoChem[] = [...pairs.values()]
-        .map((d) => {
-            const z = d.varSum > 0 ? (d.wins - d.exp) / Math.sqrt(d.varSum) : 0;
-            const p = pFromZ(z);
-            return {
-                a: who(d.a),
-                b: who(d.b),
-                games: d.games,
-                wins: d.wins,
-                expected: d.exp,
-                chemistry: ((d.wins - d.exp) / d.games) * 100,
-                p,
-                evidence: evidence(p, d.games)
-            };
-        })
-        .sort((x, y) => y.chemistry - x.chemistry || y.games - x.games);
-    return { lambda, strengths, duos };
+    return { lambda, strengths };
 }

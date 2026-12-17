@@ -5,7 +5,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const KINDS: NoteKind[] = ['group', 'trends', 'scout'];
+const KINDS: NoteKind[] = ['group', 'trends', 'scout', 'teams'];
 
 /**
  * Returns a Claude note, generating it if it's missing or the data changed.

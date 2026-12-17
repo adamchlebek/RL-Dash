@@ -64,7 +64,7 @@ import {
     Wind,
     Zap
 } from 'lucide-react';
-import { emptyInsightSums, getInsightSums, getOverview, type Mode, type PlayerAgg, type TeamAgg } from '@/lib/aggregate';
+import { emptyInsightSums, getInsightSums, getOverview, type Mode, type PlayerAgg } from '@/lib/aggregate';
 import { getLeaderData, safeTimeZone } from '@/lib/leaderQueries';
 import { getRecentGames } from '@/lib/queries';
 import { getGoalProfiles, getRatingBreakdown, getSeriesCareers, getSessions } from '@/lib/insights';
@@ -72,12 +72,17 @@ import { RatingRanking } from '@/components/overview/RatingRanking';
 import { HallOfShame } from '@/components/overview/HallOfShame';
 import { getHallOfShame } from '@/lib/roast';
 import { getRatingCalibration } from '@/lib/ratingCalibration';
+import { getWeightState } from '@/lib/ratingRetrain';
+import { MIN_GAMES as WEIGHT_MIN_GAMES } from '@/lib/ratingWeights';
 import { RATING_INFO, RATING_SHRINK_INFO } from '@/lib/rating';
 import { miles } from '@/lib/format';
 import { SeriesCareerTable } from '@/components/sessions/SeriesCareerTable';
 import { GoalStyles } from '@/components/overview/GoalStyles';
 import { LatestNight } from '@/components/overview/LatestNight';
-import { DuoTable, HeadToHead, WeekdayHeatmap } from '@/components/leaders/Social';
+import { HeadToHead, WeekdayHeatmap } from '@/components/leaders/Social';
+import { getChemistry } from '@/lib/chemistryQueries';
+import { CHEMISTRY_INFO } from '@/lib/chemistry';
+import { TeamsTeaser } from '@/components/teams/TeamsTeaser';
 import { TimeZoneSync } from '@/components/leaders/TimeZoneSync';
 import { SectionNav } from '@/components/ui/SectionNav';
 import {
@@ -85,8 +90,7 @@ import {
     LeaderCard,
     RecordCard,
     SectionTitle,
-    type LeaderRow,
-    type Tone
+    type LeaderRow
 } from '@/components/overview/Cards';
 import { PlayerTable } from '@/components/overview/PlayerTable';
 import { StackedBars } from '@/components/overview/Playstyle';
@@ -159,39 +163,6 @@ const games = (p: Ranked) => `${p.games} game${p.games === 1 ? '' : 's'}`;
 /** A share of time as a percentage; NaN (unranked) when nothing was tracked. */
 const share = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : NaN);
 
-function TeamCard({
-    label,
-    team,
-    tone,
-    icon,
-    info
-}: {
-    label: string;
-    team: TeamAgg | null;
-    tone: Tone;
-    icon: React.ReactNode;
-    info?: string;
-}): React.ReactElement {
-    return (
-        <RecordCard
-            label={label}
-            icon={icon}
-            tone={tone}
-            info={info}
-            record={
-                team
-                    ? {
-                          value: team.wins / team.games,
-                          display: `${((team.wins / team.games) * 100).toFixed(0)}%`,
-                          who: team.players,
-                          sub: `${team.wins}–${team.games - team.wins}`
-                      }
-                    : null
-            }
-        />
-    );
-}
-
 /** One category of leader cards: a quiet heading, a one-line description, then the grid. */
 function LeaderGroup({
     id,
@@ -235,7 +206,7 @@ export default async function Home({
     const mode: Mode = MODES.some((m) => m.id === sp.mode) ? (sp.mode as Mode) : 'all';
     const tzParam = typeof sp.tz === 'string' ? sp.tz : null;
     const tz = safeTimeZone(tzParam ?? undefined);
-    const [o, recent, profiles, careers, sessions, social, insight, ratings, ratingCal, shame] = await Promise.all([
+    const [o, recent, profiles, careers, sessions, social, insight, ratings, ratingCal, shame, weightState, chem] = await Promise.all([
         getOverview(mode),
         getRecentGames(8),
         getGoalProfiles(),
@@ -245,8 +216,13 @@ export default async function Home({
         getInsightSums(mode),
         getRatingBreakdown(mode === 'all' ? undefined : Number(mode)),
         getRatingCalibration(),
-        getHallOfShame()
+        getHallOfShame(),
+        getWeightState(),
+        getChemistry()
     ]);
+    const chemRated = chem.duos.filter((d) => d.score != null);
+    const chemBest = chemRated[0] ?? null;
+    const chemWorst = chemRated.length > 1 ? chemRated.at(-1)! : null;
     const latest = sessions[0];
     const P = o.players;
     /** The same players with every summed column (passes received, pads, time shares…). */
@@ -254,7 +230,6 @@ export default async function Home({
     const rateMin = Math.min(3, Math.max(1, ...P.map((p) => p.games)));
     const names = new Map(P.map((p) => [p.id, p]));
     const qualified = L.filter((p) => p.games >= rateMin);
-    const byId = new Map(L.map((p) => [p.id, p]));
     /** Per-game / percentage leader rows; only players with enough games qualify. */
     const rate = (
         v: (p: PlayerAgg) => number,
@@ -388,7 +363,18 @@ export default async function Home({
                             sub="Everyone ranked by average rating (adjusted for how many games they've played), and what their number is made of"
                             info={`${RATING_INFO} ${RATING_SHRINK_INFO}`}
                         />
-                        <RatingRanking rows={ratings} minGames={rateMin} calibration={ratingCal} />
+                        <RatingRanking
+                            rows={ratings}
+                            minGames={rateMin}
+                            calibration={ratingCal}
+                            weights={{
+                                games: weightState?.last?.games ?? null,
+                                minGames: WEIGHT_MIN_GAMES,
+                                learned: !!ratingCal.weights && Object.keys(ratingCal.weights).length > 0,
+                                decision: weightState?.last?.decision ?? null,
+                                reason: weightState?.last?.reason ?? null
+                            }}
+                        />
                     </section>
 
                     {/* Career leaders: per-game rates so playing more doesn't make you "better" */}
@@ -978,56 +964,21 @@ export default async function Home({
                         </div>
                     </section>
 
-                    {/* Teams: exact lineups up top, every teammate pair underneath */}
+                    {/* Teams: a teaser; the full chemistry lives on /teams */}
                     <section id="teams" className="scroll-mt-28">
                         <SectionTitle
                             icon={<Users />}
                             tone="green"
-                            title="Teams & chemistry"
-                            sub="Who wins together"
-                            info="The cards rank exact lineups (at least a few games together on the same side). The table below covers every teammate pair: win rate together compared with the average of each player's own overall win rate. Chemistry is the difference: positive means they win more together than they do on their own."
+                            title="Teams"
+                            sub="Who clicks and who clashes · every mode"
+                            info={CHEMISTRY_INFO}
+                            aside={
+                                <Link href="/teams" className="text-fg-3 hover:text-fg text-[13px] font-medium">
+                                    All teams →
+                                </Link>
+                            }
                         />
-                        <div className="flex flex-col gap-4">
-                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                                <TeamCard
-                                    label="Best 2s team"
-                                    info={`Highest win rate for an exact 2-player lineup on the same side, with at least ${o.teams.duo.minGames} games.`}
-                                    team={o.teams.duo.best}
-                                    tone="green"
-                                    icon={<Trophy />}
-                                />
-                                <TeamCard
-                                    label="Worst 2s team"
-                                    info={`Lowest win rate for an exact 2-player lineup on the same side, with at least ${o.teams.duo.minGames} games.`}
-                                    team={o.teams.duo.worst}
-                                    tone="red"
-                                    icon={<ThumbsDown />}
-                                />
-                                <TeamCard
-                                    label="Best 3s team"
-                                    info={`Highest win rate for an exact 3-player lineup on the same side, with at least ${o.teams.trio.minGames} games.`}
-                                    team={o.teams.trio.best}
-                                    tone="green"
-                                    icon={<Trophy />}
-                                />
-                                <TeamCard
-                                    label="Worst 3s team"
-                                    info={`Lowest win rate for an exact 3-player lineup on the same side, with at least ${o.teams.trio.minGames} games.`}
-                                    team={o.teams.trio.worst}
-                                    tone="red"
-                                    icon={<ThumbsDown />}
-                                />
-                            </div>
-                            <div>
-                                <h3 className="text-fg-2 mb-2 flex items-center gap-1.5 text-[14px] font-medium">
-                                    Duo chemistry
-                                    <span className="text-fg-4 font-normal">
-                                        · every pair with {rateMin}+ games together, best chemistry first
-                                    </span>
-                                </h3>
-                                <DuoTable duos={social.duos} players={byId} minGames={rateMin} />
-                            </div>
-                        </div>
+                        <TeamsTeaser best={chemBest} worst={chemWorst} pairs={chem.duos.length} />
                     </section>
 
                     {/* Rivalries: results against each other, then who demos whom */}

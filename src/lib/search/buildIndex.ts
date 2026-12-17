@@ -13,6 +13,7 @@ export const PAGES: SearchDoc[] = [
     { id: 'page:/games', kind: 'page', title: 'Games', href: '/games', keywords: ['matches', 'replays', 'history'] },
     { id: 'page:/sessions', kind: 'page', title: 'Sessions', href: '/sessions', keywords: ['nights', 'series', 'recaps'] },
     { id: 'page:/players', kind: 'page', title: 'Players', href: '/players', keywords: ['people', 'profiles', 'friends'] },
+    { id: 'page:/teams', kind: 'page', title: 'Teams', href: '/teams', keywords: ['chemistry', 'duos', 'trios', 'lineups', 'partners', 'teamwork', 'pinches', 'passing chains'] },
     { id: 'page:/stats', kind: 'page', title: 'All stats', href: '/stats', keywords: ['stats', 'statistics', 'numbers'] },
     { id: 'page:/analysis', kind: 'page', title: 'Analysis', href: '/analysis', keywords: ['ai', 'claude', 'chat', 'insights', 'report', 'what wins'] },
     { id: 'page:/upload', kind: 'page', title: 'Upload replays', href: '/upload', keywords: ['upload', 'add games', 'import'] },
@@ -32,7 +33,7 @@ const SECTIONS: [string, string, string[]][] = [
     ['leaders-boost', 'Boost & movement leaders', ['boost', 'speed', 'movement']],
     ['leaders-mechanics', 'Mechanics leaders', ['mechanics', 'flip resets', 'air dribbles', 'freestyle']],
     ['playstyle', 'Playstyle', ['rotation', 'positioning', 'field thirds', 'air time']],
-    ['teams', 'Teams & chemistry', ['teams', 'duos', 'chemistry', 'partners']],
+    ['teams', 'Best and worst duo', ['teams', 'chemistry', 'best duo', 'worst duo']],
     ['goal-styles', 'Goal styles', ['goal types', 'how they score']],
     ['rivalries', 'Rivalries', ['head to head', 'h2h', 'vs', 'demo rivalries']],
     ['weekdays', 'Days of the week', ['weekday', 'days', 'monday', 'friday']],
@@ -42,6 +43,14 @@ const SECTIONS: [string, string, string[]][] = [
     ['goal-records', 'Goal records', ['fastest goal', 'slowest goal', 'records']],
     ['streaks-achievements', 'Streaks', ['win streak', 'loss streak', 'hot', 'cold']],
     ['recent-games', 'Recent games', ['latest', 'last games']]
+];
+
+/** Sections of the Teams page. */
+const TEAM_SECTIONS: [string, string, string[]][] = [
+    ['lineups', 'Best and worst lineups', ['best team', 'worst team', 'lineups', '2s team', '3s team']],
+    ['duos', 'Duo chemistry', ['duos', 'chemistry', 'partners', 'same ball', 'double commit', 'spacing', 'passing chains', 'pinch']],
+    ['trios', 'Trio chemistry', ['trios', '3v3', 'third man', 'lineups']],
+    ['analysis', 'Team analysis', ['teamwork', 'write-up', 'strengths', 'frictions']]
 ];
 
 /** Individual record cards, so "highest rating" or "biggest win" lands on the right card. */
@@ -97,6 +106,8 @@ export async function buildSearchIndex(): Promise<SearchDoc[]> {
 
     const docs: SearchDoc[] = [...PAGES];
 
+    for (const [id, title, keywords] of TEAM_SECTIONS)
+        docs.push({ id: `teams:${id}`, kind: 'section', title, subtitle: 'Teams', href: `/teams#${id}`, keywords });
     for (const [id, title, keywords] of SECTIONS)
         docs.push({ id: `section:${id}`, kind: 'section', title, subtitle: 'Overview section', href: `/#${id}`, keywords });
 

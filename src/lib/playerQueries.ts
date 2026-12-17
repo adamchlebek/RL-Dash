@@ -2,7 +2,7 @@ import { cache } from 'react';
 import { prisma } from './prisma';
 import { BOOST_PADS, nearestPad } from './field';
 import type { GameRef, StatRecord, Who } from './aggregate';
-import { RATING_TYPICAL, rateGame, shrunkRating } from './rating';
+import { RATING_TYPICAL, pooledWithinSd, rateGame, ratingStdError, shrunkRating } from './rating';
 import { getRatingCalibration } from './ratingCalibration';
 
 /**
@@ -730,6 +730,11 @@ export const getPlayerProfile = cache(async (id: string) => {
         stat: vs('rating', 'Rating', (a) => ratingAdjusted(a.id), (v) => v.toFixed(1)),
         /** Plain average over their rated games (stat.value is the adjusted one the ranking uses). */
         plain: ratingMean(id),
+        /** One standard error of the adjusted average (ratingStdError, group-pooled game-to-game SD). */
+        se: ratingStdError(
+            ratedGames.length,
+            pooledWithinSd([...new Set(lines.map((l) => l.playerId))].map((pid) => lines.filter((l) => l.playerId === pid && l.rating != null).map((l) => l.rating!)))
+        ),
         games: ratedGames,
         best: byRating[0] ? { ...byRating[0], game: ref(byRating[0].gameId) } : null,
         worst: byRating.length > 1 ? { ...byRating.at(-1)!, game: ref(byRating.at(-1)!.gameId) } : null,

@@ -3,6 +3,8 @@ import { checkUploadKey } from '@/lib/auth';
 import { reanalyzeGame, type ReanalyzeOutcome } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
 import { recalibrateRatings } from '@/lib/ratingCalibration';
+import { maybeRetrainRatingWeights } from '@/lib/ratingRetrain';
+import { after } from 'next/server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -52,6 +54,8 @@ export async function POST(req: Request): Promise<NextResponse> {
         } catch (error) {
             console.error('reanalyze: rating refit failed', error);
         }
+        // Then retrain the learned weights on the new parts (after the response; adopts only if better).
+        after(() => maybeRetrainRatingWeights({ force: true }).catch((error) => console.error('reanalyze: weight retrain failed', error)));
     }
     return NextResponse.json({ total, done: before + results.length, results, cursor: next });
 }

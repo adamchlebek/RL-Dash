@@ -13,6 +13,10 @@
  *  - or someone asks (settings → "Refit rating calibration", or
  *    `scripts/ingest.ts --refit`; a full re-analysis also refits).
  * Otherwise new games are simply rated with the stored calibration.
+ *
+ * It also carries the learned per-line weights in use (ratingRetrain.ts sets
+ * them when a retrain is adopted, then refits through here). A refit keeps
+ * them while the rating model is unchanged and drops them when it changes.
  */
 import { cache } from 'react';
 import type { Prisma } from '@prisma/client';
@@ -61,13 +65,15 @@ const RATING_SELECT = {
 
 const valid = (v: Partial<RatingCalibration> | undefined): v is RatingCalibration => !!v && typeof v.start === 'number' && typeof v.scale === 'number';
 
-async function storedCalibration(): Promise<RatingCalibration | null> {
+export async function storedCalibration(): Promise<RatingCalibration | null> {
     const row = await prisma.appSetting.findUnique({ where: { key: KEY } });
     const v = row?.value as Partial<RatingCalibration> | undefined;
     return valid(v) ? { ...v, n: v.n ?? 0, legacy: v.legacy ?? DEFAULT_CALIBRATION.legacy } : null;
 }
 
 /** The current calibration (cached per request). */
+export { RATING_SELECT };
+
 export const getRatingCalibration = cache(async (): Promise<RatingCalibration> => {
     try {
         return (await storedCalibration()) ?? DEFAULT_CALIBRATION;
@@ -95,20 +101,33 @@ export function refitReason(current: RatingCalibration | null, lines: number): R
  * and rewrite every stored rating when it moved. Cheap otherwise (one count),
  * so it's safe to call after each ingest.
  */
-export async function recalibrateRatings({ refit = false } = {}): Promise<{
+export async function recalibrateRatings({
+    refit = false,
+    weights
+}: {
+    refit?: boolean;
+    /** New learned weights to apply (null = back to the hand-set weights); omitted = keep the stored ones for this model. */
+    weights?: Record<string, number> | null;
+} = {}): Promise<{
     calibration: RatingCalibration;
     updated: number;
     refitted: RefitReason | null;
 }> {
     const current = await storedCalibration();
-    const reason: RefitReason | null = refit ? 'forced' : refitReason(current, await prisma.gamePlayer.count());
+    const reason: RefitReason | null = refit || weights !== undefined ? 'forced' : refitReason(current, await prisma.gamePlayer.count());
     if (!reason) return { calibration: current ?? DEFAULT_CALIBRATION, updated: 0, refitted: null };
+    const w =
+        weights !== undefined
+            ? (weights ?? undefined)
+            : current?.model === RATING_MODEL_VERSION && current.weights && Object.keys(current.weights).length
+              ? current.weights
+              : undefined;
 
     const lines = await prisma.gamePlayer.findMany({ select: RATING_SELECT });
     const v2 = lines.filter(isV2);
     const v1 = lines.filter((l) => !isV2(l));
     const main = fitCalibration(
-        v2.map((l) => rawPoints(l, l.game.duration)),
+        v2.map((l) => rawPoints(l, l.game.duration, w)),
         DEFAULT_CALIBRATION,
         FIT_MIN_LINES
     );
@@ -121,12 +140,13 @@ export async function recalibrateRatings({ refit = false } = {}): Promise<{
     for (const size of new Set(v2.map((l) => l.game.teamSize))) {
         const own = v2.filter((l) => l.game.teamSize === size);
         // Only once a mode has enough games of its own; until then it shares the overall fit.
-        if (own.length >= FIT_MIN_LINES && own.length < v2.length) bySize[String(size)] = fitCalibration(own.map((l) => rawPoints(l, l.game.duration)));
+        if (own.length >= FIT_MIN_LINES && own.length < v2.length) bySize[String(size)] = fitCalibration(own.map((l) => rawPoints(l, l.game.duration, w)));
     }
     const fresh: RatingCalibration = {
         ...main,
         legacy,
         ...(Object.keys(bySize).length ? { bySize } : {}),
+        ...(w && Object.keys(w).length ? { weights: w } : {}),
         model: RATING_MODEL_VERSION,
         lines: lines.length,
         fittedAt: new Date().toISOString()

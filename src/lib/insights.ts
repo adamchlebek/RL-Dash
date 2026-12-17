@@ -10,8 +10,9 @@
 import { cache } from 'react';
 import { prisma } from './prisma';
 import { FINISH, GOAL_STYLES, VICTIM_STYLES, tagValue, type FinishDim, type GoalShot, type GoalStyle, type VictimStyle } from './goalStyle';
-import { rateGame, shrunkRating } from './rating';
+import { pooledWithinSd, rateGame, ratingStdError, shrunkRating } from './rating';
 import { getRatingCalibration } from './ratingCalibration';
+import { getChemistry } from './chemistryQueries';
 
 /** A gap longer than this between games starts a new session. */
 export const SESSION_GAP_MIN = 60;
@@ -584,10 +585,18 @@ export interface Pairing {
     /** Each player's rating in these games minus their overall average. */
     ratingDeltaA: number | null;
     ratingDeltaB: number | null;
+    /** Teammates only: their chemistry (chemistry.ts; the mode they've played most together). */
+    chemistry: { score: number | null; early: boolean; vsExpected: number | null; strength: string | null; friction: string | null } | null;
 }
 
 export const getPairings = cache(async (): Promise<{ together: Pairing[]; against: Pairing[] }> => {
-    const games = await loadGames();
+    const [games, chem] = await Promise.all([loadGames(), getChemistry()]);
+    const chemOf = (a: string, b: string): Pairing['chemistry'] => {
+        const d = chem.duos
+            .filter((x) => (x.players[0].playerId === a && x.players[1].playerId === b) || (x.players[0].playerId === b && x.players[1].playerId === a))
+            .sort((x, y) => y.games - x.games)[0];
+        return d ? { score: d.score, early: d.early, vsExpected: d.vsExpected, strength: d.strength?.text ?? null, friction: d.friction?.text ?? null } : null;
+    };
     const overall = new Map<string, { s: number; n: number }>();
     for (const g of games)
         for (const p of g.players)
@@ -609,7 +618,7 @@ export const getPairings = cache(async (): Promise<{ together: Pairing[]; agains
     const get = (m: Map<string, Acc>, x: LitePlayer, y: LitePlayer) => {
         const k = `${x.playerId}|${y.playerId}`;
         let a = m.get(k);
-        if (!a) m.set(k, (a = { a: who(x), b: who(y), games: 0, wins: 0, goalsFor: 0, goalsAgainst: 0, ratingDeltaA: null, ratingDeltaB: null, ra: 0, na: 0, rb: 0, nb: 0 }));
+        if (!a) m.set(k, (a = { a: who(x), b: who(y), games: 0, wins: 0, goalsFor: 0, goalsAgainst: 0, ratingDeltaA: null, ratingDeltaB: null, chemistry: null, ra: 0, na: 0, rb: 0, nb: 0 }));
         return a;
     };
     const addRatings = (acc: Acc, x: LitePlayer, y: LitePlayer) => {
@@ -658,7 +667,7 @@ export const getPairings = cache(async (): Promise<{ together: Pairing[]; agains
                 };
             })
             .sort((a, b) => b.games - a.games);
-    return { together: finish(together), against: finish(against) };
+    return { together: finish(together).map((p) => ({ ...p, chemistry: chemOf(p.a.playerId, p.b.playerId) })), against: finish(against) };
 });
 
 // ───────────────────────── one night, in depth ─────────────────────────
@@ -807,6 +816,11 @@ export interface RatingRow {
     rating: number;
     /** Average shrunk toward an ordinary game for small samples (shrunkRating): what the ranking sorts by. */
     adjusted: number;
+    /** One standard error of `adjusted` (ratingStdError with the group's pooled game-to-game SD). */
+    se: number;
+    /** `adjusted` ± 1.96 × se, for the interval bar. */
+    low: number;
+    high: number;
     /** Average points per game each event added or cost, by RATING_EVENTS key. */
     events: Record<string, number>;
     /** Average total of the positives / negatives per game. */
@@ -855,7 +869,7 @@ export async function getRatingBreakdown(teamSize?: number): Promise<RatingRow[]
         const res = rateGame(l, l.game.duration, cal);
         let r = map.get(l.playerId);
         if (!r) {
-            r = { playerId: l.playerId, name: l.player.name, img: l.player.imageUrl, games: 0, rating: 0, adjusted: 0, events: {}, plus: 0, minus: 0, best: null, worst: null, form: [], n: 0, sum: 0, ratings: [] };
+            r = { playerId: l.playerId, name: l.player.name, img: l.player.imageUrl, games: 0, rating: 0, adjusted: 0, se: 0, low: 0, high: 0, events: {}, plus: 0, minus: 0, best: null, worst: null, form: [], n: 0, sum: 0, ratings: [] };
             map.set(l.playerId, r);
         }
         r.n++;
@@ -867,10 +881,13 @@ export async function getRatingBreakdown(teamSize?: number): Promise<RatingRow[]
         if (!r.best || res.rating > r.best.rating) r.best = { gameId: l.gameId, rating: res.rating };
         if (!r.worst || res.rating < r.worst.rating) r.worst = { gameId: l.gameId, rating: res.rating };
     }
+    const sdWithin = pooledWithinSd([...map.values()].map((r) => r.ratings));
     return [...map.values()]
         .map(({ n, sum, ratings, ...r }) => {
             for (const k of Object.keys(r.events)) r.events[k] /= n;
-            return { ...r, games: n, rating: sum / n, adjusted: shrunkRating(sum, n), plus: r.plus / n, minus: r.minus / n, form: ratings.slice(-5) };
+            const adjusted = shrunkRating(sum, n);
+            const se = ratingStdError(n, sdWithin);
+            return { ...r, games: n, rating: sum / n, adjusted, se, low: adjusted - 1.96 * se, high: adjusted + 1.96 * se, plus: r.plus / n, minus: r.minus / n, form: ratings.slice(-5) };
         })
         .sort((a, b) => b.adjusted - a.adjusted);
 }

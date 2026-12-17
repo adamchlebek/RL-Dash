@@ -5,7 +5,8 @@ import { cache } from 'react';
 import { prisma } from '@/lib/prisma';
 import { loadDataset } from './data';
 import { computeWins } from './wins';
-import { computeDuos } from './duos';
+import { chemistryDuos, computeDuos } from './duos';
+import { getChemistry } from '../chemistryQueries';
 import { computeForm } from './form';
 import { computeArchetypes } from './archetypes';
 import { computeNights } from './nights';
@@ -54,7 +55,7 @@ function playerMeans(ds: Dataset): PlayerMeans[] {
 }
 
 export async function computeAnalysis() {
-    const ds = await loadDataset();
+    const [ds, chem] = await Promise.all([loadDataset(), getChemistry()]);
     const players = [...ds.players.values()].sort((a, b) => b.games - a.games);
     return {
         totals: {
@@ -68,7 +69,8 @@ export async function computeAnalysis() {
         players,
         means: playerMeans(ds),
         wins: computeWins(ds),
-        duos: computeDuos(ds),
+        duos: { ...computeDuos(ds), duos: chemistryDuos(chem) },
+        chemistry: chem,
         form: computeForm(ds),
         archetypes: computeArchetypes(ds),
         nights: computeNights(ds),

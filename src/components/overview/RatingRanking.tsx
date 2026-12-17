@@ -9,6 +9,7 @@ import {
     RATING_SCALE,
     RATING_SHRINK_INFO,
     RATING_TARGET_MEAN,
+    RATING_UNCERTAINTY_INFO,
     ratingBand,
     type RatingCalibration
 } from '@/lib/rating';
@@ -27,15 +28,35 @@ const signed = (v: number, d = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFix
  * Everyone ranked by average match rating out of 10, with what pushed it up
  * and dragged it down, plus how the rating is worked out.
  */
+/** Where the self-tuning weights stand (ratingRetrain.ts), for the explainer. */
+export interface WeightStatus {
+    /** Play-by-play games the last retrain saw (null = never run). */
+    games: number | null;
+    minGames: number;
+    /** Learned weights are in use (vs the hand-set defaults). */
+    learned: boolean;
+    /** The last run's decision and reason. */
+    decision: string | null;
+    reason: string | null;
+}
+
+function weightStatusText(w: WeightStatus): string {
+    if (w.learned) return `Learned weights are in use (last check on ${w.games} games: ${w.reason ?? w.decision ?? 'kept'}).`;
+    if (w.games == null || w.games < w.minGames) return `Using the hand-set weights until there are ${w.minGames} games${w.games != null ? ` (${w.games} so far)` : ''}.`;
+    return `Using the hand-set weights: the last refit on ${w.games} games didn’t predict results better (${w.reason ?? 'kept'}).`;
+}
+
 export function RatingRanking({
     rows,
     minGames,
-    calibration = DEFAULT_CALIBRATION
+    calibration = DEFAULT_CALIBRATION,
+    weights
 }: {
     rows: RatingRow[];
     minGames: number;
     /** The live calibration: where games start and how much each event is worth. */
     calibration?: RatingCalibration;
+    weights?: WeightStatus;
 }): React.ReactElement {
     const start = calibration.start;
     const ranked = rows.filter((r) => r.games >= minGames);
@@ -50,6 +71,10 @@ export function RatingRanking({
                     <span className="inline-flex items-center gap-1.5">
                         Average match rating out of 10, adjusted for games played · at least {minGames} games to rank
                         <InfoTip text={RATING_SHRINK_INFO} />
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                        ± = how sure we are
+                        <InfoTip text={RATING_UNCERTAINTY_INFO} />
                     </span>
                     <span className="ml-auto flex items-center gap-3 text-[12px]">
                         <span className="inline-flex items-center gap-1.5">
@@ -184,6 +209,13 @@ export function RatingRanking({
                                         {band.label}
                                     </span>
                                     <span
+                                        className="num text-fg-3 inline-flex items-center gap-1 text-[11px]"
+                                        title={`One standard error. Likely range ${r.low.toFixed(1)}–${r.high.toFixed(1)}.`}
+                                    >
+                                        ± {r.se.toFixed(1)}
+                                        <IntervalBar low={r.low} high={r.high} mid={r.adjusted} color={band.color} />
+                                    </span>
+                                    <span
                                         className="text-fg-3 text-[11px]"
                                         title={`Plain average over ${r.games} games. The big number is adjusted toward ${RATING_TARGET_MEAN.toFixed(1)} for small samples (as if ${RATING_PRIOR_GAMES} ordinary games were added) and is what the ranking uses.`}
                                     >
@@ -261,7 +293,16 @@ export function RatingRanking({
                             group so an ordinary game is about {RATING_TARGET_MEAN.toFixed(1)}{' '}
                             (&ldquo;Solid&rdquo;). The calibration stays put as games are added, so
                             your old ratings don&apos;t shift, and is refitted only when the rating
-                            model changes or the group doubles in size.
+                            model changes, the group doubles in size, or new learned weights are
+                            adopted.
+                        </li>
+                        <li>
+                            How much each line counts self-tunes to this group: once there
+                            are {weights?.minGames ?? 40} games, the weights are refitted
+                            every few uploads to whatever best predicts results, kept close
+                            to the hand-set ones and only switched when the new fit does
+                            better on games it hasn&apos;t seen.{' '}
+                            {weights && <span className="text-fg-2">{weightStatusText(weights)}</span>}
                         </li>
                         <li>
                             One goal against costs any one player at most{' '}
@@ -287,6 +328,20 @@ export function RatingRanking({
                 />
             </div>
         </div>
+    );
+}
+
+/** A small bar on a fixed 5–9 scale showing the likely range (± 1.96 SE) and the estimate. */
+function IntervalBar({ low, high, mid, color }: { low: number; high: number; mid: number; color: string }): React.ReactElement {
+    const pos = (v: number) => `${((Math.min(9, Math.max(5, v)) - 5) / 4) * 100}%`;
+    return (
+        <span className="bg-ink-3 relative inline-block h-1.5 w-12 rounded-full" aria-hidden>
+            <span
+                className="absolute top-0 h-full rounded-full opacity-50"
+                style={{ left: pos(low), right: `calc(100% - ${pos(high)})`, background: color }}
+            />
+            <span className="absolute top-[-1px] h-2 w-[2px] rounded-sm bg-white" style={{ left: pos(mid) }} />
+        </span>
     );
 }
 

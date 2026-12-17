@@ -152,13 +152,16 @@ export interface Analysis {
     players_meta?: PlayerMeta[];
     /** v3+: frame track for the play-by-play rating (parser/src/plays.rs). */
     track?: Track;
+    /** v4+: exact-time car events (parser/src/car_events.rs); not used by the rating yet. */
+    car_events?: CarEvents;
     /** v3+: per-goal shot physics (parser/src/goals.rs). */
     goal_detail?: GoalDetail[] | null;
 }
 
 /**
  * v3+: ball, cars and threat sampled at `hz` (see parser/src/plays.rs).
- * Flat arrays: `ball` has 6 numbers per sample, each player's `cars` 8, `threat` 2.
+ * Flat arrays: `ball` has 6 numbers per sample, each player's `cars`
+ * `car_columns.length` (8 on v3, 12 on v4+), `ball` `ball_columns.length` (6 on v3, 9 on v4+), `threat` 2.
  */
 export interface Track {
     hz: number;
@@ -167,7 +170,7 @@ export interface Track {
     t: number[];
     /** Live-play spans [start, end] in replay seconds. */
     live: [number, number][];
-    /** x, y, z, vx/10, vy/10, vz/10 per sample. */
+    /** x, y, z, vx/10, vy/10, vz/10 per sample, then v4+: spin wx, wy, wz (rad/s × 10). */
     ball: number[];
     /** P(team scores within 5 s) ×1000 for team 0, team 1 per sample; −1 = unavailable. */
     threat: number[];
@@ -175,7 +178,13 @@ export interface Track {
         player_id: RemoteId;
         is_team_0: boolean;
         name: string | null;
-        /** x, y, z, vx/10, vy/10, vz/10, boost 0–100, flags (1 present, 2 boosting, 4 on a surface, 8 dodging). */
+        /**
+         * x, y, z, vx/10, vy/10, vz/10, boost 0–100, flags (1 present, 2 boosting, 4 wheels on a surface,
+         * 8 dodging, v4+: 16 that surface is a wall/ramp/ceiling, 32 jump active, 64 double jump active,
+         * 128 powerslide, 256 supersonic (inferred), 512 airborne with a flip in reserve), then v4+:
+         * yaw, pitch, roll in degrees (see parser/src/plays.rs `orientation`, decoded by
+         * rating/track.ts axesFrom) and `ctl` = dodge direction·81 + (throttle+4)·9 + (steer+4).
+         */
         cars: number[];
     }[];
 }
@@ -243,4 +252,26 @@ export interface GoalDetail {
         goal_side: boolean;
         closest: number | null;
     }[];
+}
+
+/**
+ * v4+: exact-time car events from every replay frame (parser/src/car_events.rs).
+ * Each list is rows of numbers named by `columns[list]` (see the Rust doc for
+ * units: times in replay seconds, speeds in uu/s, angles in degrees, angular
+ * velocity in rad/s × 10, dodge dir 1 forward · 2 forward diagonal · 3 side ·
+ * 4 back diagonal · 5 back).
+ */
+export interface CarEvents {
+    columns: Record<'jump' | 'double_jump' | 'dodge' | 'landing' | 'touch' | 'camera', string[]>;
+    /** Same order as `track.players` / the roster. */
+    players: {
+        player_id: RemoteId;
+        jump: number[][];
+        double_jump: number[][];
+        dodge: number[][];
+        landing: number[][];
+        touch: number[][];
+    }[];
+    /** [player index, t, ball_cam (1/0/−1 unknown), behind_view (1/0/−1)]. */
+    camera: number[][];
 }

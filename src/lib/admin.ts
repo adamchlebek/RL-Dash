@@ -1,6 +1,8 @@
 import { prisma } from './prisma';
 import { getRatingCalibration, recalibrateRatings } from './ratingCalibration';
 import { RATING_MODEL_VERSION } from './rating';
+import { getWeightState, maybeRetrainRatingWeights } from './ratingRetrain';
+import { MIN_GAMES } from './ratingWeights';
 import { refreshSteamAvatars, type AvatarRefreshResult } from './avatars';
 import { analyzeReplay } from './parser/analyze';
 import { guidOf, ingestAnalysis } from './ingest';
@@ -31,6 +33,13 @@ export async function afterIngest(gameId: string): Promise<void> {
         await recalibrateRatings();
     } catch (error) {
         console.warn(`afterIngest ${gameId}: rating recalibration failed`, error);
+    }
+    // Self-tuning weights: debounced (every ~5 new games), cheap, and only re-rates when the weights change.
+    try {
+        const r = await maybeRetrainRatingWeights();
+        if (r.ran) console.log(`afterIngest ${gameId}: rating weights ${r.diagnostics.decision} (${r.diagnostics.reason}) · ${r.updated} ratings updated`);
+    } catch (error) {
+        console.warn(`afterIngest ${gameId}: rating weight retrain failed`, error);
     }
 }
 
@@ -78,7 +87,7 @@ export async function deleteGame(id: string): Promise<boolean> {
 }
 
 export async function adminStatus() {
-    const [games, players, events, withoutPicture, versions, recent, cal] = await Promise.all([
+    const [games, players, events, withoutPicture, versions, recent, cal, weights] = await Promise.all([
         prisma.game.count(),
         prisma.player.count(),
         prisma.gameEvent.count(),
@@ -97,7 +106,8 @@ export async function adminStatus() {
                 players: { select: { name: true, team: true }, orderBy: [{ team: 'asc' }, { score: 'desc' }] }
             }
         }),
-        getRatingCalibration()
+        getRatingCalibration(),
+        getWeightState()
     ]);
     return {
         storage: storageBackend,
@@ -105,7 +115,13 @@ export async function adminStatus() {
         counts: { games, players, events, withoutPicture },
         versions: versions.map((v) => ({ parser: v.parser, analysisVersion: v.analysisVersion, games: v._count._all })),
         games: recent,
-        rating: { start: cal.start, scale: cal.scale, n: cal.n, model: cal.model ?? null, currentModel: RATING_MODEL_VERSION, fittedAt: cal.fittedAt ?? null }
+        rating: { start: cal.start, scale: cal.scale, n: cal.n, model: cal.model ?? null, currentModel: RATING_MODEL_VERSION, fittedAt: cal.fittedAt ?? null },
+        weights: {
+            minGames: MIN_GAMES,
+            inUse: cal.model === RATING_MODEL_VERSION ? (cal.weights ?? {}) : {},
+            last: weights?.last ?? null,
+            history: weights?.history ?? []
+        }
     };
 }
 

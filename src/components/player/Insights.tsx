@@ -13,6 +13,7 @@ import { watchHref } from '@/components/viewer/links';
 import { mph } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { GREEN } from './Parts';
+import { chemColor } from '@/components/teams/ChemBar';
 
 // ───────────────────────── vs-group tiles ─────────────────────────
 
@@ -234,6 +235,8 @@ export interface PairRow {
     goalsFor: number;
     goalsAgainst: number;
     delta: number | null;
+    /** Partners: chemistry 0–100 (chemistry.ts), null under the minimum games. */
+    chem?: { score: number | null; early: boolean; strength: string | null; friction: string | null } | null;
     tag?: 'best' | 'worst' | 'nemesis' | 'favourite';
 }
 
@@ -264,7 +267,7 @@ export function PairList({ rows, against = false }: { rows: PairRow[]; against?:
         <div className="flex flex-col">
             <div className="text-fg-4 grid grid-cols-[minmax(0,1fr)_3.25rem_3rem_3.25rem] items-center gap-3 pb-1.5 text-[11.5px] sm:grid-cols-[minmax(0,1fr)_5rem_3.25rem_3rem_3.25rem]">
                 <span />
-                <span className="hidden sm:block" />
+                <span className="hidden text-right sm:block">{rows.some((x) => x.chem !== undefined) ? 'Chemistry' : ''}</span>
                 <span className="text-right">W–L</span>
                 <span className="text-right">Win %</span>
                 <span className="text-right">Rating</span>
@@ -286,9 +289,22 @@ export function PairList({ rows, against = false }: { rows: PairRow[]; against?:
                                 </span>
                             )}
                         </span>
-                        <span className="bg-loss/30 hidden h-1.5 overflow-hidden rounded-full sm:block">
-                            <span className="block h-full rounded-full bg-[#34d399]" style={{ width: `${r}%` }} />
-                        </span>
+                        {m.chem !== undefined ? (
+                            <span className="hidden justify-end sm:flex" title="Chemistry together, 0–100 (50 = an ordinary pairing)">
+                                {m.chem?.score != null ? (
+                                    <span className="num inline-flex items-center gap-1 text-[12.5px] font-semibold" style={{ color: chemColor(m.chem.score) }}>
+                                        {m.chem.score}
+                                        <span className="text-fg-4 text-[10.5px] font-normal">{m.chem.early ? 'early' : 'chem'}</span>
+                                    </span>
+                                ) : (
+                                    <span className="text-fg-4 text-[11.5px]">–</span>
+                                )}
+                            </span>
+                        ) : (
+                            <span className="bg-loss/30 hidden h-1.5 overflow-hidden rounded-full sm:block">
+                                <span className="block h-full rounded-full bg-[#34d399]" style={{ width: `${r}%` }} />
+                            </span>
+                        )}
                         <span className="num text-fg-3 text-right text-[12px]">
                             {m.wins}–{m.games - m.wins}
                         </span>
@@ -326,13 +342,22 @@ export function PairSpot({
                         <div className="num text-fg-3 text-[12px]">
                             {row.wins}–{row.games - row.wins} · rating <Delta v={row.delta} />
                         </div>
+                        {row.chem && (good ? row.chem.strength : row.chem.friction) && (
+                            <div className={cn('truncate text-[11.5px]', good ? 'text-[#34d399]' : 'text-loss')}>{good ? row.chem.strength : row.chem.friction}</div>
+                        )}
                     </div>
-                    <span
-                        className="num ml-auto text-[22px] font-semibold tracking-tight"
-                        style={{ color: good ? GREEN : 'var(--loss)' }}
-                    >
-                        {((row.wins / row.games) * 100).toFixed(0)}%
-                    </span>
+                    {row.chem?.score != null ? (
+                        <span className="ml-auto flex shrink-0 flex-col items-end">
+                            <span className="num text-[22px] leading-none font-semibold tracking-tight" style={{ color: chemColor(row.chem.score) }}>
+                                {row.chem.score}
+                            </span>
+                            <span className="text-fg-4 text-[10.5px]">{row.chem.early ? 'chemistry · early' : 'chemistry'}</span>
+                        </span>
+                    ) : (
+                        <span className="num ml-auto text-[22px] font-semibold tracking-tight" style={{ color: good ? GREEN : 'var(--loss)' }}>
+                            {((row.wins / row.games) * 100).toFixed(0)}%
+                        </span>
+                    )}
                 </Link>
             ) : (
                 <span className="text-fg-4 text-[13px]">Not enough games yet</span>

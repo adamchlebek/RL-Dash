@@ -6,6 +6,19 @@
 import type { Prisma } from '@prisma/client';
 import type { Analysis } from '../parser/types';
 import { analyzePlays, type Moment } from './plays';
+import type { PairStats, TeamClip } from './teamplay';
+
+/** Version of the `teamplay` event row's data (bump when PairStats changes meaning). */
+export const TEAMPLAY_ROW_VERSION = 1;
+
+/** `teamplay` GameEvent data: one per team per game, player ids are GamePlayer ids. */
+export interface TeamPlayRow {
+    v: number;
+    seconds: number;
+    pairs: (PairStats & { a: string; b: string })[];
+    trio: { frames: number; lastMan: number } | null;
+    clips: (TeamClip & { keys: string[] })[];
+}
 import type { StoredMoment } from '../rating';
 
 type Json = Prisma.InputJsonValue;
@@ -72,7 +85,7 @@ const PLAYER_FIELDS = ['facedBy', 'ownGoalBy', 'deflectedBy', 'shooter'];
 export function playsForIngest(analysis: Analysis, winner: number, idOf: (key: string) => string | null) {
     const res = analyzePlays(analysis, winner);
     const columns = new Map<string, PlayColumns>();
-    if (!res) return { columns, model: null, enrich: () => {}, missRows: () => [] as Prisma.GameEventCreateManyInput[] };
+    if (!res) return { columns, model: null, enrich: () => {}, missRows: () => [] as Prisma.GameEventCreateManyInput[], teamRows: () => [] as Prisma.GameEventCreateManyInput[] };
 
     const byPlayer = new Map<string, Moment[]>();
     for (const m of res.moments) {
@@ -86,7 +99,8 @@ export function playsForIngest(analysis: Analysis, winner: number, idOf: (key: s
         for (const m of mine) parts[m.k] = (parts[m.k] ?? 0) + m.d;
         for (const k of Object.keys(parts)) parts[k] = r3(parts[k]);
         const moments: StoredMoment[] = mine
-            .filter((m) => Math.abs(m.d) >= LIST_MIN)
+            // Waived blame (bumped just before) is listed at 0 so the breakdown can say why.
+            .filter((m) => Math.abs(m.d) >= LIST_MIN || !!m.why?.endsWith('bumped'))
             .map((m): StoredMoment => {
                 const out: StoredMoment = { t: m.t, k: m.k, d: m.d };
                 for (const f of ['why', 'v', 'dur', 'x', 'y', 'bx', 'by'] as const) if (m[f] != null) (out as unknown as Record<string, unknown>)[f] = m[f];
@@ -156,5 +170,18 @@ export function playsForIngest(analysis: Analysis, winner: number, idOf: (key: s
             data: m.data as Json
         }));
 
-    return { columns, model: res.model, enrich, missRows };
+    /**
+     * One `teamplay` row per team: the per-pair team-play counts chemistry is built from
+     * (rating/teamplay.ts → chemistry.ts), with player keys swapped for GamePlayer ids.
+     */
+    const teamRows = (gameId: string): Prisma.GameEventCreateManyInput[] =>
+        res.teamplay.flatMap((tp) => {
+            const pairs = tp.pairs.map((p) => ({ ...p, a: idOf(p.a), b: idOf(p.b) })).filter((p) => p.a && p.b);
+            if (!pairs.length) return [];
+            const clips = tp.clips.map((c) => ({ ...c, keys: c.keys.map(idOf).filter(Boolean) })).filter((c) => c.keys.length >= 2);
+            const data: TeamPlayRow = { v: TEAMPLAY_ROW_VERSION, seconds: tp.seconds, pairs: pairs as TeamPlayRow['pairs'], trio: tp.trio ?? null, clips: clips as TeamPlayRow['clips'] };
+            return [{ gameId, type: 'teamplay', time: 0, frame: 0, team: tp.team, tags: [], data: data as unknown as Json }];
+        });
+
+    return { columns, model: res.model, enrich, missRows, teamRows };
 }

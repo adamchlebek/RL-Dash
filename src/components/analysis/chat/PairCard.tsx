@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { EvidenceBadge } from '@/components/analysis/parts';
 import { cn } from '@/lib/utils';
 import { Card, Face } from './Card';
 import type { ToolUi } from './types';
@@ -72,16 +71,18 @@ export function PairCard({ d }: { d: ToolUi<'pair'> }): React.ReactElement {
                 </div>
             </div>
 
-            {t && t.chemistry != null && t.expected != null && (
+            {t && t.chemistry != null && (
                 <div className="bg-ink-2/70 mt-3 flex items-center gap-2.5 rounded-lg px-2.5 py-2">
-                    <span className={cn('num text-[15px] font-semibold', t.chemistry >= 5 ? 'text-[#34d399]' : t.chemistry <= -5 ? 'text-loss' : 'text-fg-2')}>
-                        {sign(t.chemistry, 0)}
-                        <span className="text-[11px] font-medium"> pts</span>
+                    <span className={cn('num text-[15px] font-semibold', t.chemistry >= 55 ? 'text-[#34d399]' : t.chemistry <= 45 ? 'text-loss' : 'text-fg-2')}>
+                        {t.chemistry}
+                        <span className="text-fg-4 text-[11px] font-medium">/100</span>
                     </span>
                     <span className="text-fg-3 min-w-0 flex-1 text-[11.5px] leading-snug">
-                        chemistry: won {t.wins}, their solo form predicts {t.expected.toFixed(1)}
+                        chemistry{t.vsExpected != null ? ` · ${sign(t.vsExpected, 1)} goals a game vs expected` : ''}
+                        {t.strength ? ` · ${t.strength}` : ''}
+                        {t.friction ? ` · ${t.friction}` : ''}
                     </span>
-                    {t.evidence && <EvidenceBadge e={t.evidence} className="!text-[10.5px]" />}
+                    {t.early && <span className="bg-ink-3 text-fg-3 rounded px-1.5 py-px text-[10px] font-medium">early</span>}
                 </div>
             )}
         </Card>

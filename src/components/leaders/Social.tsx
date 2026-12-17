@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import { Avatar } from '@/components/ui/primitives';
-import { cn } from '@/lib/utils';
-import { WEEKDAYS, type Duo, type LeaderPlayer } from '@/lib/leaderQueries';
+import { WEEKDAYS, type LeaderPlayer } from '@/lib/leaderQueries';
 
 const pct = (w: number, g: number) => (g > 0 ? (w / g) * 100 : 0);
 
@@ -19,88 +18,6 @@ function Person({ p, size = 20 }: { p: LeaderPlayer; size?: number }): React.Rea
             <Avatar name={p.name} src={p.img} size={size} className="!rounded-full" />
             <span className="truncate font-medium text-fg-2 group-hover:text-fg">{p.name}</span>
         </Link>
-    );
-}
-
-/* ───────────────────────── Duo chemistry ───────────────────────── */
-
-export function DuoTable({ duos, players, minGames }: { duos: Duo[]; players: Map<string, LeaderPlayer>; minGames: number }): React.ReactElement {
-    const rows = duos
-        .filter((d) => d.games >= minGames && players.has(d.a) && players.has(d.b))
-        .map((d) => {
-            const a = players.get(d.a)!;
-            const b = players.get(d.b)!;
-            const together = pct(d.wins, d.games);
-            const solo = (pct(a.wins, a.games) + pct(b.wins, b.games)) / 2;
-            return { d, a, b, together, solo, lift: together - solo };
-        })
-        .sort((x, y) => y.lift - x.lift || y.d.games - x.d.games);
-
-    if (rows.length === 0) {
-        return <div className="panel px-6 py-10 text-center text-[13px] text-fg-4">No teammate pairs with at least {minGames} game{minGames === 1 ? '' : 's'} together yet.</div>;
-    }
-
-    const maxLift = Math.max(...rows.map((r) => Math.abs(r.lift)), 1);
-
-    return (
-        <div className="panel overflow-x-auto">
-            <table className="w-full min-w-[720px] text-[13px]">
-                <thead>
-                    <tr className="border-b border-line text-left text-[12px] text-fg-3">
-                        <th className="px-4 py-2.5 font-normal">Duo</th>
-                        <th className="px-3 py-2.5 text-right font-normal">Games</th>
-                        <th className="px-3 py-2.5 text-right font-normal">W–L</th>
-                        <th className="px-3 py-2.5 text-right font-normal">Together</th>
-                        <th className="px-3 py-2.5 text-right font-normal" title="Each player's own win rate across all their games">
-                            Individually
-                        </th>
-                        <th className="w-[30%] px-4 py-2.5 font-normal" title="Win rate together minus the average of their individual win rates">
-                            Chemistry
-                        </th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {rows.map(({ d, a, b, together, lift }) => (
-                        <tr key={`${d.a}|${d.b}`} className="border-t border-line first:border-t-0 hover:bg-white/[0.02]">
-                            <td className="px-4 py-2.5">
-                                <div className="flex items-center gap-3">
-                                    <Person p={a} />
-                                    <span className="text-fg-4">+</span>
-                                    <Person p={b} />
-                                </div>
-                            </td>
-                            <td className="num px-3 py-2.5 text-right text-fg-2">{d.games}</td>
-                            <td className="num px-3 py-2.5 text-right text-fg-2">
-                                {d.wins}–{d.games - d.wins}
-                            </td>
-                            <td className="num px-3 py-2.5 text-right font-semibold">{together.toFixed(0)}%</td>
-                            <td className="num px-3 py-2.5 text-right text-fg-3">
-                                {pct(a.wins, a.games).toFixed(0)}% · {pct(b.wins, b.games).toFixed(0)}%
-                            </td>
-                            <td className="px-4 py-2.5">
-                                <div className="flex items-center gap-3">
-                                    <div className="relative h-1.5 flex-1 rounded-full bg-ink-3">
-                                        <span className="absolute inset-y-[-3px] left-1/2 w-px bg-line-2" />
-                                        <span
-                                            className="absolute inset-y-0 rounded-full"
-                                            style={{
-                                                width: `${(Math.abs(lift) / maxLift) * 50}%`,
-                                                left: lift >= 0 ? '50%' : `${50 - (Math.abs(lift) / maxLift) * 50}%`,
-                                                background: lift >= 0 ? '#34d399' : 'var(--loss)'
-                                            }}
-                                        />
-                                    </div>
-                                    <span className={cn('num w-12 text-right font-medium', lift > 0.5 ? 'text-[#34d399]' : lift < -0.5 ? 'text-loss' : 'text-fg-3')}>
-                                        {lift > 0 ? '+' : ''}
-                                        {lift.toFixed(0)}
-                                    </span>
-                                </div>
-                            </td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-        </div>
     );
 }
 

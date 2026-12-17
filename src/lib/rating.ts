@@ -44,8 +44,26 @@ export const RATING_TARGET_SD = 1.0;
  *  4: pressure-aware loose touches (and a per-game limit on them), on the
  *     ball under pressure, holding attacks up without the ball, setting up
  *     chances, kickoffs, support spacing, recoveries.
+ *  5: v4+ parser tracks (real orientation, wheel contact, jump/dodge state):
+ *     shadows need the nose toward the ball, recoveries use real wheel contact
+ *     and nose direction, double commits need the car actually going for it,
+ *     a tiny charge for boosting at top speed (where it adds nothing). Learned component
+ *     weights (ratingWeights.ts) are tied to this version.
+ *  6: v4 car events (jumps, dodges): double commits need one car to have
+ *     actually committed (jumped or flipped in) and never count an intentional
+ *     pinch (teamplay.ts); a bump-only double commit now fires (it was dead
+ *     code); over-commits and lost 50/50s as last back weigh more flipped, less
+ *     grounded and low; fakes (closing down without jumping in, after which
+ *     the attacker's touch went wrong) count as holding the attack up; whiffs
+ *     without a jump or flip are fakes and not charged; blame for a whiff or a
+ *     goal against is waived when you were bumped in the second before;
+ *     pre-jumps that read a pass or shot earn a little ("Read the play");
+ *     kickoff moments carry the technique and time to the ball; a goal-side
+ *     boost-grab is no longer blamed for a kickoff goal; the Boost line's
+ *     charges are capped per game; shadows and recoveries need real
+ *     orientation (v4+ tracks).
  */
-export const RATING_MODEL_VERSION = 4;
+export const RATING_MODEL_VERSION = 6;
 
 /**
  * Rankings by average rating shrink small samples toward an ordinary game:
@@ -61,6 +79,31 @@ export const RATING_PRIOR_GAMES = 5;
 /** Average rating adjusted for sample size (see RATING_PRIOR_GAMES); used for ranking. */
 export const shrunkRating = (sum: number, games: number, prior = RATING_TARGET_MEAN, k = RATING_PRIOR_GAMES): number =>
     games + k > 0 ? (sum + k * prior) / (games + k) : prior;
+
+/**
+ * Uncertainty of a player's adjusted average: one standard error,
+ * sdWithin / √(games + K), where sdWithin is how much one player's ratings
+ * vary game to game (pooled over the group) and K = RATING_PRIOR_GAMES (the
+ * shrinkage's pseudo-games). With a few games it's about ±0.4; it halves only
+ * with four times the games.
+ */
+export const ratingStdError = (games: number, sdWithin = RATING_TARGET_SD, k = RATING_PRIOR_GAMES): number => sdWithin / Math.sqrt(Math.max(0, games) + k);
+
+/** Pooled within-player SD of game ratings (each player's ratings around their own mean). */
+export function pooledWithinSd(byPlayer: number[][], fallback = RATING_TARGET_SD): number {
+    let ss = 0;
+    let df = 0;
+    for (const r of byPlayer) {
+        if (r.length < 2) continue;
+        const m = r.reduce((a, b) => a + b, 0) / r.length;
+        ss += r.reduce((a, b) => a + (b - m) ** 2, 0);
+        df += r.length - 1;
+    }
+    return df >= 5 ? Math.sqrt(ss / df) : fallback;
+}
+
+export const RATING_UNCERTAINTY_INFO =
+    'The ± is one standard error: how far this average could plausibly be from the player’s true level, given how much a single game’s rating swings. With a handful of games most gaps between players are within each other’s ± and are mostly noise; it narrows as more games are added (four times the games halves it).';
 
 export const RATING_SHRINK_INFO = `Ranked on an adjusted average: every player is counted as if they'd also played ${RATING_PRIOR_GAMES} ordinary (${RATING_TARGET_MEAN.toFixed(1)}) games, so a couple of big games can't top the table on their own. The more games someone plays, the closer it gets to their plain average, which is shown underneath.`;
 
@@ -85,6 +128,12 @@ export interface RatingCalibration {
      * each mode is centred on its own ordinary game.
      */
     bySize?: Record<string, { start: number; scale: number; n: number }>;
+    /**
+     * Learned per-line multipliers (ratingWeights.ts) in use for play-by-play
+     * lines, fitted on this RATING_MODEL_VERSION; missing lines are 1.0. The
+     * start/scale above were fitted on points with these applied.
+     */
+    weights?: Record<string, number>;
 }
 
 /** Used until there are enough games to calibrate (and as the fallback). */
@@ -184,6 +233,15 @@ export const RATING_EVENTS: RatingEvent[] = [
         color: '#34d399'
     },
     {
+        key: 'read',
+        label: 'Read the play',
+        one: 'pre-jump',
+        sign: 1,
+        rule: (s) => `${pts(W.read, s)} each, at most ${pts(W.readCap, s)} a game`,
+        info: 'Leaving the ground before the ball arrived because you read the pass, shot or clear coming (a pre-jump), then meeting it within a second with a shot, a pass, or a touch that clearly raised your team’s chances. Only counted when the touch came off; just jumping early earns nothing.',
+        color: '#a99dff'
+    },
+    {
         key: 'save',
         label: 'Saves',
         one: 'save',
@@ -216,8 +274,8 @@ export const RATING_EVENTS: RatingEvent[] = [
         one: 'attack held up',
         sign: 1,
         rule: (s) =>
-            `${pts(W.stallBase, s)}–${pts(W.stallBase + 2 * W.stallPerSec, s)} per shadow · up to ${pts(W.heldMax, s)} per chance kept from becoming a shot · at most ${pts(W.defenceCap, s)} a game`,
-        info: `Defending without the ball. Shadowing: as your team’s last player, an opponent brings the ball at you in your half and you stay goal-side, on the line to your goal and moving with them for ${W.stallMin}+ seconds, buying time instead of diving in, and it only counts if your teammate got back and no real chance followed. Holding: their chance of scoring climbed past ${Math.round(W.heldDanger * 100)}% and fizzled out without a real shot while you were the goal-side defender nearest goal, and nobody needed to clear it. Good defending often means the shot never happens, which touch-based numbers can’t see.`,
+            `${pts(W.stallBase, s)}–${pts(W.stallBase + 2 * W.stallPerSec, s)} per shadow · up to ${pts(W.heldMax, s)} per chance kept from becoming a shot · ${pts(W.fake, s)} per fake that forced a mistake · at most ${pts(W.defenceCap, s)} a game`,
+        info: `Defending without the ball. Faking: closing the attacker down in your half without jumping or flipping in, after which their touch made things worse for them. Shadowing: as your team’s last player, an opponent brings the ball at you in your half and you stay goal-side, on the line to your goal and moving with them for ${W.stallMin}+ seconds, buying time instead of diving in, and it only counts if your teammate got back and no real chance followed. Holding: their chance of scoring climbed past ${Math.round(W.heldDanger * 100)}% and fizzled out without a real shot while you were the goal-side defender nearest goal, and nobody needed to clear it. Good defending often means the shot never happens, which touch-based numbers can’t see.`,
         color: '#22d3ee'
     },
     {
@@ -272,8 +330,9 @@ export const RATING_EVENTS: RatingEvent[] = [
         label: 'Boost',
         one: 'boost play',
         sign: 0,
-        rule: (s) => `${pts(W.bigSteal, s)} per big pad stolen · ${pts(W.emptyTank * 10, s)} per 10 s last back on empty · ${pts(W.lowBoostGoal, s)} per goal let in on empty`,
-        info: 'Boost management. Taking the opponents’ big pads starves them; grabbing a big pad when you already have plenty wastes it; defending as your team’s last player with (almost) no boost while the ball is in your half costs a little per second, and so does a goal let in while you had under 10 boost.',
+        rule: (s) =>
+            `${pts(W.bigSteal, s)} per big pad stolen · ${pts(W.emptyTank * 10, s)} per 10 s last back on empty · ${pts(W.lowBoostGoal, s)} per goal let in on empty · ${pts(W.supersonicBoost, s)} per second boosting at top speed · charges at most ${pts(W.boostCap, s)} a game`,
+        info: 'Boost management, all in one line. Taking the opponents’ big pads starves them. Charges: grabbing a big pad when you already have plenty (wasted boost), defending as your team’s last player with (almost) no boost while the ball is in your half (per second), a goal let in while you had under 10 boost, and holding boost on the ground at top speed where it can’t make you faster. The charges together are capped per game, so boost habits can’t sink a rating on their own.',
         color: '#ff9f43'
     },
     {
@@ -338,7 +397,7 @@ export const RATING_EVENTS: RatingEvent[] = [
         one: 'double commit',
         sign: -1,
         rule: (s) => `${pts(W.doubleCommit, s)}, ${pts(W.doubleCommit + W.doubleCommitGoal, s)} if they scored`,
-        info: 'You and a teammate both went for the same ball (both within 900 uu and closing on it, or bumping each other) and the opponents came away with it. Charged to whoever arrived second or came from further back to cut in, and only when it cost the ball.',
+        info: 'You and a teammate both went for the same ball (both within 900 uu, closing on it and pointed at it, or bumping into each other right at it), at least one of you actually committed (jumped or flipped into it), and the opponents came away with it. Charged to whoever arrived second or came from further back to cut in, and only when it cost the ball. Two teammates hitting it together on purpose (a pinch: from different angles, the ball flying off faster and somewhere useful) is a team play, never a double commit.',
         color: '#ff8a5c'
     },
     {
@@ -356,7 +415,7 @@ export const RATING_EVENTS: RatingEvent[] = [
         one: 'last-man over-commit',
         sign: -1,
         rule: (s) => `${pts(W.overcommit, s)}, ${pts(W.overcommit + W.overcommitGoal, s)} if they scored`,
-        info: 'You were your team’s last defender, stepped up out of your third to challenge, lost it, nobody was back, and the opponents got a shot or a big chance.',
+        info: `You were your team’s last defender, stepped up out of your third to challenge, lost it, nobody was back, and the opponents got a shot or a big chance. Flipping into it as last back is the bigger gamble (×${W.commitFlip}); a grounded, low challenge costs less (×${W.commitLow}). Lost 50/50s as last back are weighed the same way.`,
         color: '#ff5d6c'
     },
     {
@@ -383,7 +442,7 @@ export const RATING_EVENTS: RatingEvent[] = [
         one: 'whiff',
         sign: -1,
         rule: (s) => `${pts(W.whiff, s)}, ${pts(W.whiffOwnThird, s)} in your third, more if it led to a shot`,
-        info: 'Going for the ball and missing it completely.',
+        info: 'Going for the ball and missing it completely: a committed attempt (you jumped or flipped at it). Closing down without leaving the ground is a fake, not a whiff, and isn’t charged; neither is a miss right after you were bumped.',
         color: '#fb7185'
     },
     {
@@ -515,12 +574,24 @@ function legacyCounts(p: RatingInput): Record<string, number> {
     return out;
 }
 
-/** Sum of uncalibrated points for one game, time-scaled (what calibration is fitted on). */
-export function rawPoints(p: RatingInput, durationSeconds: number): number {
-    const parts = partsOf(p) ?? legacyParts(p);
+/** Multiplier for one line: learned weights apply to play-by-play lines only. */
+const weightOf = (weights: Record<string, number> | undefined, key: string, v2: boolean) => (v2 ? (weights?.[key] ?? 1) : 1);
+
+/** Sum of uncalibrated points for one game, time-scaled, with learned `weights` applied (what calibration is fitted on). */
+export function rawPoints(p: RatingInput, durationSeconds: number, weights?: Record<string, number>): number {
+    const v2 = partsOf(p);
+    const parts = v2 ?? legacyParts(p);
     let raw = 0;
-    for (const v of Object.values(parts)) raw += v;
+    for (const [k, v] of Object.entries(parts)) raw += v * weightOf(weights, k, !!v2);
     return raw * timeScale(durationSeconds);
+}
+
+/** Time-scaled raw points per line (unweighted): what the weight learner works on. */
+export function scaledParts(p: RatingInput, durationSeconds: number): Record<string, number> | null {
+    const parts = partsOf(p);
+    if (!parts) return null;
+    const ts = timeScale(durationSeconds);
+    return Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, v * ts]));
 }
 
 /** Whether a line is rated by the play-by-play formula. */
@@ -562,7 +633,7 @@ export function rateGame(
     const minus: RatingLine[] = [];
     let r = c.start;
     for (const [key, raw] of Object.entries(parts)) {
-        const points = raw * scale;
+        const points = raw * scale * weightOf(cal.weights, key, !!v2parts);
         if (Math.abs(points) < 0.005) continue;
         r += points;
         const label = RATING_EVENT.get(key)?.label ?? key;
@@ -570,7 +641,7 @@ export function rateGame(
     }
     plus.sort((a, b) => b.points - a.points);
     minus.sort((a, b) => a.points - b.points);
-    const moments = canon?.map((m) => ({ t: m.t, key: m.k, points: m.d * scale, why: m.why, with: m.w, v: m.v, dur: m.dur }));
+    const moments = canon?.map((m) => ({ t: m.t, key: m.k, points: m.d * scale * weightOf(cal.weights, m.k, !!v2parts), why: m.why, with: m.w, v: m.v, dur: m.dur }));
     return { rating: Math.round(Math.max(1, Math.min(10, r)) * 10) / 10, plus, minus, start: c.start, moments, model: v2parts ? 'v2' : 'v1' };
 }
 
@@ -583,6 +654,8 @@ export function performanceRating(
 ): number {
     return rateGame(p, durationSeconds, cal, teamSize).rating;
 }
+
+const KICKOFF_TECH: Record<string, string> = { speedflip: 'speed flip', frontflip: 'front flip', plain: 'no early flip' };
 
 /** Plain-English line for one moment, e.g. "Gave the ball away in your own third". */
 export function momentText(m: Pick<RatedMoment, 'key' | 'why' | 'dur' | 'v'>, withName?: string | null): string {
@@ -624,6 +697,7 @@ export function momentText(m: Pick<RatedMoment, 'key' | 'why' | 'dur' | 'v'>, wi
         case 'boost':
             if (m.why === 'empty-goal') return 'Under 10 boost when they scored';
             if (m.why === 'empty') return `Last back on an empty tank for ${m.dur?.toFixed(1) ?? '?'}s`;
+            if (m.why === 'supersonic') return `Boosted at top speed for ${m.dur?.toFixed(1) ?? '?'}s`;
             return m.why === 'overfill' ? `Wasted ${m.v ?? ''} boost grabbing a big pad` : m.why === 'steal-big' ? 'Stole their big boost' : 'Stole a small pad';
         case 'result':
             return m.why === 'win' ? 'Win' : 'Loss';
@@ -633,19 +707,25 @@ export function momentText(m: Pick<RatedMoment, 'key' | 'why' | 'dur' | 'v'>, wi
             return m.why === 'goal' ? 'Error leading to a goal' : 'Error leading to a shot';
         case 'looseTouch':
             return `Loose touch${m.why === 'pressed' ? ' under pressure' : m.why === 'free' ? ' with time on the ball' : ''}`;
+        case 'read':
+            return `Read the play${w}: jumped early${m.dur != null ? ` (${m.dur.toFixed(1)}s before contact)` : ''} into a ${m.why === 'shot' ? 'shot' : m.why === 'pass' ? 'pass' : 'dangerous touch'}`;
         case 'setup':
             return `Set up a ${m.why === 'goal' ? 'goal' : 'shot'}${w}${m.v != null ? ` · ${Math.round(m.v * 100)}% chance` : ''}`;
         case 'defence':
+            if (m.why === 'fake') return `Faked the challenge and forced a bad touch${w}`;
             return m.why === 'stall' ? `Shadowed their attack for ${m.dur?.toFixed(1) ?? '?'}s${w}` : `Held up a dangerous attack${m.v != null ? ` (${Math.round(m.v * 100)}% chance)` : ''}`;
         case 'possession':
             if (m.why === 'pass') return `Pass under pressure${w}`;
             if (m.why === 'free-giveaway') return `Gave it away with nobody on you${w}`;
             if (m.why === 'clear-wide') return 'Cleared it wide';
             return `Cleared it through the middle${w}`;
-        case 'kickoff':
+        case 'kickoff': {
             if (m.why === 'goal-taker') return 'Lost the kickoff, they scored';
             if (m.why === 'goal-support') return 'Out of position on the kickoff, they scored';
-            return m.why === 'won' ? 'Won the kickoff' : 'Lost the kickoff';
+            const [res, tech] = (m.why ?? '').split(':');
+            const how = [tech && KICKOFF_TECH[tech], m.dur != null ? `first touch ${m.dur.toFixed(1)}s` : null].filter(Boolean).join(', ');
+            return `${res === 'won' ? 'Won the kickoff' : 'Lost the kickoff'}${how ? ` · ${how}` : ''}`;
+        }
         case 'spacing': {
             const how = m.why?.startsWith('close') ? 'too close behind' : m.why?.startsWith('far') ? 'too far away' : 'upfield of the ball';
             return `Support ${how} when your teammate lost it${w}${m.why?.endsWith('goal') ? ', they scored' : ', they shot'}`;
@@ -657,13 +737,15 @@ export function momentText(m: Pick<RatedMoment, 'key' | 'why' | 'dur' | 'v'>, wi
         case 'doubleCommit':
             return `Double commit${w}${m.why?.includes('goal') ? ', they scored' : m.why?.includes('shot') ? ', they shot' : ''}`;
         case 'overcommit':
-            return `Over-committed as last back${m.why === 'goal' ? ', they scored' : ', they got a chance'}`;
+            return `Over-committed as last back${m.why?.endsWith('flip') ? ' (flipped in)' : m.why?.endsWith('low') ? ' (grounded challenge)' : ''}${m.why?.startsWith('goal') ? ', they scored' : ', they got a chance'}`;
         case 'caughtOut':
-            return 'Caught upfield when they scored';
-        case 'lastBack':
-            return m.v != null ? `Beaten as last back (${Math.round(m.v * 100)}% to go in once struck)` : 'Beaten as last back';
+            return m.why === 'bumped' ? 'Caught upfield when they scored · bumped just before, not charged' : 'Caught upfield when they scored';
+        case 'lastBack': {
+            const base = m.v != null ? `Beaten as last back (${Math.round(m.v * 100)}% to go in once struck)` : 'Beaten as last back';
+            return m.why === 'bumped' ? `${base} · bumped just before, not charged` : base;
+        }
         case 'whiff':
-            return `Whiffed${m.why?.startsWith('def') ? ' in your third' : ''}${m.why?.endsWith('shot') ? ', led to a shot' : ''}`;
+            return `Whiffed${m.why?.startsWith('def') ? ' in your third' : ''}${m.why?.includes('shot') ? ', led to a shot' : ''}${m.why?.endsWith('bumped') ? ' · bumped just before, not charged' : ''}`;
         case 'demoed':
             return `Demoed${w}${m.why === 'goal' ? ', they scored while you respawned' : ''}`;
         case 'bigMiss':

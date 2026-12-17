@@ -11,6 +11,7 @@ import { SectionTitle } from '@/components/overview/Cards';
 import type { AdminStatus } from '@/lib/admin';
 import type { AvatarRefreshResult } from '@/lib/avatars';
 import { plural } from '@/lib/format';
+import { RATING_EVENT } from '@/lib/rating';
 import { cn } from '@/lib/utils';
 
 type Status = Omit<AdminStatus, 'games'> & {
@@ -106,6 +107,7 @@ export function SettingsPanel(): React.ReactElement {
                     <Avatars status={status} call={call} onDone={load} />
                     <Reanalyze total={status.counts.games} call={call} onDone={load} />
                     <Recalibrate rating={status.rating} call={call} onDone={load} />
+                    <Retrain weights={status.weights} call={call} onDone={load} />
                     <DeleteGames games={status.games} call={call} onDone={load} />
                 </>
             )}
@@ -335,6 +337,102 @@ function Recalibrate({ rating, call, onDone }: { rating: Status['rating']; call:
                     The calibration stays fixed so ratings don&apos;t shift every time someone uploads. It refits by itself when the rating model changes or the
                     number of rated games doubles, and after a full re-analysis. Refitting rewrites every stored rating.
                     {stale && ` The current model is v${rating.currentModel}: re-analyze games so they're rated with it, which refits at the end.`}
+                </p>
+                {summary && <p className="text-[13px] text-fg-2">{summary}</p>}
+            </div>
+        </section>
+    );
+}
+
+const fmtMse = (v: number | null | undefined) => (v == null ? '–' : v.toFixed(3));
+
+function Retrain({ weights, call, onDone }: { weights: Status['weights']; call: Call; onDone: () => void }): React.ReactElement {
+    const [running, setRunning] = useState(false);
+    const [summary, setSummary] = useState<string | null>(null);
+    const last = weights.last;
+    const inUse = Object.entries(weights.inUse).filter(([, v]) => Math.abs(v - 1) >= 0.005);
+    const candidate = last ? Object.entries(last.candidate).filter(([, v]) => v != null && Math.abs(v - 1) >= 0.005) : [];
+
+    const run = async () => {
+        setRunning(true);
+        setSummary(null);
+        try {
+            const r = await call<{ diagnostics: NonNullable<Status['weights']['last']>; updated: number }>('/api/admin/retrain', { method: 'POST' });
+            setSummary(`${r.diagnostics.decision === 'adopted' ? 'Adopted new weights' : 'Kept the current weights'}: ${r.diagnostics.reason} · ${plural(r.updated, 'rating')} changed.`);
+            toast.success('Rating weights retrained');
+            onDone();
+        } catch (error) {
+            if (!(error instanceof Unauthorized)) {
+                setSummary(`Failed: ${error instanceof Error ? error.message : 'request failed'}`);
+                toast.error('Retrain failed');
+            }
+        } finally {
+            setRunning(false);
+        }
+    };
+
+    return (
+        <section>
+            <SectionTitle icon={<Activity />} tone="violet" title="Rating weights" sub="How much each rating line counts, tuned to this group's games" />
+            <div className="panel flex flex-col gap-4 p-5">
+                <div className="flex flex-wrap items-center gap-3">
+                    <button onClick={run} disabled={running} className={primary}>
+                        <RefreshCw className={cn('h-3.5 w-3.5', running && 'animate-spin')} />
+                        {running ? 'Retraining…' : 'Retrain now'}
+                    </button>
+                    <span className="num text-[13px] text-fg-3">
+                        {inUse.length ? `learned weights in use (${inUse.length} lines changed)` : 'hand-set weights in use'}
+                        {last ? ` · last run ${format(new Date(last.ranAt), 'MMM d, yyyy HH:mm')} on ${plural(last.games, 'game')} · model v${last.model}` : ' · never run'}
+                    </span>
+                </div>
+                {last && (
+                    <div className="grid grid-cols-1 gap-3 text-[13px] sm:grid-cols-2">
+                        <div className="flex flex-col gap-1">
+                            <span className={last.decision === 'adopted' ? 'text-[#6ee7b7]' : 'text-fg-2'}>
+                                {last.decision === 'adopted' ? 'Adopted' : last.decision === 'kept' ? 'Kept current weights' : 'Not enough games yet'}
+                            </span>
+                            <span className="text-fg-3">{last.reason}</span>
+                        </div>
+                        <div className="num text-fg-3 flex flex-col gap-0.5">
+                            <span>
+                                Held-out error (goal diff², leave-one-game-out): in use {fmtMse(last.cv.current)} · hand-set {fmtMse(last.cv.defaults)} · refit{' '}
+                                {fmtMse(last.cv.candidate)}
+                            </span>
+                            <span>
+                                Later games from earlier ones ({last.forward.games}): in use {fmtMse(last.forward.current)} · refit {fmtMse(last.forward.candidate)}
+                            </span>
+                        </div>
+                    </div>
+                )}
+                {(inUse.length > 0 || candidate.length > 0) && (
+                    <div className="flex flex-col gap-1.5 text-[12px]">
+                        {inUse.length > 0 && (
+                            <div className="text-fg-2">
+                                In use:{' '}
+                                {inUse.map(([k, v]) => (
+                                    <span key={k} className="num bg-ink-3 mr-1.5 inline-block rounded px-1.5 py-0.5">
+                                        {RATING_EVENT.get(k)?.label ?? k} ×{v.toFixed(2)}
+                                    </span>
+                                ))}
+                            </div>
+                        )}
+                        {last && last.decision !== 'adopted' && candidate.length > 0 && (
+                            <div className="text-fg-3">
+                                Last refit (not adopted):{' '}
+                                {candidate.map(([k, v]) => (
+                                    <span key={k} className="num mr-1.5 inline-block">
+                                        {RATING_EVENT.get(k)?.label ?? k} ×{(v as number).toFixed(2)}
+                                    </span>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+                <p className="text-[13px] text-fg-3">
+                    Each line (created danger, giving the ball away, …) gets a multiplier between {0.5} and {1.5}, fitted so each team&apos;s total
+                    predicts the goal difference, pulled strongly toward the hand-set 1.0. It only switches when there are {weights.minGames}+ games and
+                    the new weights predict games they weren&apos;t fitted on at least 3% better. It runs by itself every few uploads; switching
+                    refits the calibration and rewrites stored ratings.
                 </p>
                 {summary && <p className="text-[13px] text-fg-2">{summary}</p>}
             </div>

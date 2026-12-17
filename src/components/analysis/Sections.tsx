@@ -16,6 +16,7 @@ import {
     Who
 } from './parts';
 import { cn } from '@/lib/utils';
+import { ChemChip, ChemScore } from '@/components/teams/ChemBar';
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -190,7 +191,7 @@ export function WhatWins({ a }: { a: Analysis }): React.ReactElement {
 export function Duos({ a }: { a: Analysis }): React.ReactElement {
     const { strengths, duos } = a.duos;
     if (!strengths.length) return <Empty>No games yet.</Empty>;
-    const maxChem = Math.max(10, ...duos.map((d) => Math.abs(d.chemistry)));
+    const multiMode = new Set(duos.map((d) => d.mode)).size > 1;
     return (
         <div className="flex flex-col gap-4">
             <div className="panel p-4">
@@ -223,63 +224,45 @@ export function Duos({ a }: { a: Analysis }): React.ReactElement {
                 </ol>
             </div>
             <div className="panel overflow-hidden">
-                <div className="text-fg-4 hidden grid-cols-[minmax(0,1.6fr)_4rem_5.5rem_minmax(0,1fr)_6.5rem] gap-3 px-4 pt-3 pb-2 text-[12px] sm:grid">
+                <div className="text-fg-4 hidden grid-cols-[minmax(0,1.6fr)_4rem_5.5rem_minmax(0,1fr)_minmax(0,1.2fr)] gap-3 px-4 pt-3 pb-2 text-[12px] sm:grid">
                     <span>Duo</span>
                     <span className="text-right">Record</span>
-                    <span className="text-right">Actual vs exp.</span>
-                    <span className="text-center">Chemistry</span>
-                    <span />
+                    <span className="text-right">vs expected</span>
+                    <span>Chemistry</span>
+                    <span>Strength · friction</span>
                 </div>
                 <ol>
                     {duos.map((d) => (
                         <li
-                            key={`${d.a.playerId}${d.b.playerId}`}
-                            className="border-line grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-t px-4 py-2.5 sm:grid-cols-[minmax(0,1.6fr)_4rem_5.5rem_minmax(0,1fr)_6.5rem]"
+                            key={`${d.mode}${d.a.playerId}${d.b.playerId}`}
+                            className="border-line grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-t px-4 py-2.5 sm:grid-cols-[minmax(0,1.6fr)_4rem_5.5rem_minmax(0,1fr)_minmax(0,1.2fr)]"
                         >
                             <div className="flex min-w-0 items-center gap-1.5">
                                 <span className="flex -space-x-1.5">
-                                    <Avatar
-                                        name={d.a.name}
-                                        src={d.a.img}
-                                        size={22}
-                                        className="ring-ink-1 !rounded-full ring-2"
-                                    />
-                                    <Avatar
-                                        name={d.b.name}
-                                        src={d.b.img}
-                                        size={22}
-                                        className="ring-ink-1 !rounded-full ring-2"
-                                    />
+                                    <Avatar name={d.a.name} src={d.a.img} size={22} className="ring-ink-1 !rounded-full ring-2" />
+                                    <Avatar name={d.b.name} src={d.b.img} size={22} className="ring-ink-1 !rounded-full ring-2" />
                                 </span>
                                 <span className="truncate text-[13px] font-medium">
                                     {d.a.name} <span className="text-fg-4">+</span> {d.b.name}
+                                    {multiMode && <span className="text-fg-4 font-normal"> · {d.mode}v{d.mode}</span>}
                                 </span>
                             </div>
                             <span className="num text-fg-2 text-right text-[13px]">
                                 {d.wins}–{d.games - d.wins}
                             </span>
-                            <span className="num text-right text-[13px] sm:order-none">
-                                {fmtPct((d.wins / d.games) * 100)}
-                                <span className="text-fg-4">
-                                    {' '}
-                                    / {fmtPct((d.expected / d.games) * 100)}
-                                </span>
+                            <span
+                                className={cn(
+                                    'num hidden text-right text-[13px] sm:block',
+                                    d.vsExpected == null || Math.abs(d.vsExpected) < 0.05 ? 'text-fg-3' : d.vsExpected > 0 ? 'text-[#34d399]' : 'text-loss'
+                                )}
+                            >
+                                {d.vsExpected != null ? signed(d.vsExpected, 1) : '–'}
                             </span>
-                            <div className="flex items-center gap-2">
-                                <Diverging value={d.chemistry} max={maxChem} />
-                                <span
-                                    className={cn(
-                                        'num w-12 shrink-0 text-right text-[12px] font-semibold',
-                                        d.chemistry >= 0 ? 'text-[#34d399]' : 'text-loss'
-                                    )}
-                                >
-                                    {signed(d.chemistry, 0)}
-                                </span>
-                            </div>
-                            <EvidenceBadge
-                                e={d.evidence}
-                                className="col-span-2 justify-self-start sm:col-span-1 sm:justify-self-end"
-                            />
+                            <ChemScore score={d.score} early={d.early} games={d.games} className="col-span-2 sm:col-span-1" />
+                            <span className="col-span-2 flex min-w-0 flex-wrap gap-1 sm:col-span-1">
+                                {d.strength && <ChemChip text={d.strength} good />}
+                                {d.friction && <ChemChip text={d.friction} good={false} />}
+                            </span>
                         </li>
                     ))}
                 </ol>

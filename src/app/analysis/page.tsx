@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { FileText, ScanSearch, Sparkles } from 'lucide-react';
 import { getAnalysis } from '@/lib/analysis';
+import { CHEMISTRY_INFO } from '@/lib/chemistry';
 import { aiConfigured } from '@/lib/analysis/ai/config';
 import { readNotes, type NoteState } from '@/lib/analysis/ai/notes';
 import { starterQuestions } from '@/lib/analysis/ai/starters';
@@ -135,8 +136,8 @@ export default async function AnalysisPage(): Promise<React.ReactElement> {
                             <Head
                                 id="duos"
                                 title="Duo chemistry"
-                                sub="Teammates' actual win % vs what their individual strengths predict"
-                                info="A logistic team-strength model is fitted to every result: each player gets a strength, and a team's win chance is based on the sum of its strengths minus the opponents'. Strengths are pulled towards average (ridge prior) so a few games can't make anyone look elite. A duo's expected win % uses their strengths against the opponents they actually faced. Chemistry is actual minus expected: positive means they win more together than two players of their level should."
+                                sub="How every pair plays together, and how they do vs what their individual levels predict · full breakdown on Teams"
+                                info={`${CHEMISTRY_INFO} Skill-adjusted win % above is a separate logistic team-strength model on results only: each player's win chance with an average teammate against average opponents, pulled toward 50% until there are enough games.`}
                             />
                             <Duos a={a} />
                         </section>

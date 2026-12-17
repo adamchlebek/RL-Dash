@@ -1,15 +1,15 @@
 /**
- * Claude-written notes (state of the group, how the group plays, scouting reports),
+ * Claude-written notes (state of the group, how the group plays, teamwork, scouting reports),
  * cached in AiNote and regenerated only when the data behind them changes.
  */
 import { generateText } from 'ai';
 import { prisma } from '@/lib/prisma';
 import { getAnalysis, dataFingerprint, type Analysis } from '../index';
 import { AI, aiConfigured, aiErrorMessage } from './config';
-import { groupContext, playerContext } from './context';
+import { groupContext, playerContext, teamsContext } from './context';
 import { checkLimits, record, reserve } from './usage';
 
-export type NoteKind = 'group' | 'trends' | 'scout';
+export type NoteKind = 'group' | 'trends' | 'scout' | 'teams';
 
 export interface NoteState {
     kind: NoteKind;
@@ -35,6 +35,7 @@ Rules:
 const TASKS: Record<NoteKind, string> = {
     group: 'TL;DR "State of the group" across ALL games: exactly 3 short, punchy sentences, under 60 words total. Who is carrying, who is slumping, and the one duo worth knowing about. No intro, no sign-off, never about a single night or game.',
     trends: 'TL;DR "How this group plays" across ALL games: exactly 3 short, punchy sentences, under 60 words total. The general patterns: what tends to win games, how goals usually come, and one quirky habit of the group. No intro, no sign-off, never about a single night or game.',
+    teams: 'TL;DR on the group\'s teamwork across ALL games, for the Teams page: exactly 3 short, punchy sentences, under 60 words total. The duo that clicks best and why (use their chemistry score and strength), the duo that clashes and how (their friction), and one teamwork habit of the whole group. Only duos with a chemistry score count as judged; call early scores early. No intro, no sign-off.',
     scout: 'TL;DR scouting report on this player across ALL their games: exactly 3 short, punchy sentences, under 60 words total. Their style, their biggest strength, and the weakness to exploit. Address the player as "you". No intro, no sign-off.'
 };
 
@@ -68,6 +69,7 @@ export async function readNotes(wanted: { kind: NoteKind; key: string }[]): Prom
 
 async function contextFor(kind: NoteKind, key: string, a: Analysis): Promise<unknown | null> {
     if (kind === 'group' || kind === 'trends') return a.totals.games ? groupContext(a) : null;
+    if (kind === 'teams') return a.duos.duos.length ? teamsContext(a) : null;
     return a.players.some((p) => p.id === key) ? playerContext(a, key) : null;
 }
 
