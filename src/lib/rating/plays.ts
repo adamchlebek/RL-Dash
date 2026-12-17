@@ -31,11 +31,15 @@ export const MOMENT_KINDS = [
     'decisive',
     'assist',
     'shot',
+    'setup',
     'save',
     'created',
     'cleared',
+    'defence',
     'won',
-    'fifty',
+    'possession',
+    'kickoff',
+    'recovery',
     'demo',
     'boost',
     'result',
@@ -44,15 +48,22 @@ export const MOMENT_KINDS = [
     'error',
     'outOfPlay',
     'doubleCommit',
+    'spacing',
     'overcommit',
     'caughtOut',
     'lastBack',
     'whiff',
     'demoed',
-    'emptyTank',
     'bigMiss'
 ] as const;
 export type MomentKind = (typeof MOMENT_KINDS)[number];
+
+/**
+ * Kinds older stored games still carry, and the line they now belong to:
+ * 50/50s fold into "Won the ball", empty-tank defending into "Boost".
+ */
+export const LEGACY_KINDS = { fifty: 'won', emptyTank: 'boost' } as const satisfies Record<string, MomentKind>;
+export type LegacyKind = keyof typeof LEGACY_KINDS;
 
 /**
  * Raw points (goal-equivalents). Priors: football action-value practice
@@ -63,18 +74,33 @@ export type MomentKind = (typeof MOMENT_KINDS)[number];
  * threat model (a goal ≈ 1.0, V moves ≤ ~0.3 on an ordinary touch).
  */
 export const RATING_WEIGHTS = {
-    /** Finishing: every goal gets goalBase + goalDifficulty·(1 − chance quality before the strike). */
-    goalBase: 0.5,
-    goalDifficulty: 0.5,
+    /**
+     * Goals: goalBase for scoring, plus the chance you got (goalChance × xG
+     * before the strike) plus your finishing (goalFinish × how much the strike
+     * itself raised it: post-strike xG − xG, never negative). The rest of a
+     * goal (1 − post-strike xG: the keeper misjudging it, a lucky bounce) earns
+     * nothing extra, so finishing luck moves the rating less.
+     */
+    goalBase: 0.55,
+    goalChance: 0.3,
+    goalFinish: 0.25,
     gameWinner: 0.15,
     equalizer: 0.1,
     assist: 0.35,
+    /** Shots that didn't score: shotBase + the same chance + finishing credit as a goal, capped. */
     shotBase: 0.03,
+    shotCap: 0.25,
     saveBase: 0.1,
     /** Multiplies every touch's ΔD (value added). */
     touchValue: 1.0,
+    /** Unlabelled touches moving ΔD by less than this are noise: not listed as created / cleared / loose. */
+    touchDeadband: 0.02,
+    /** A single loose touch costs at most this (most of the tail was big swings on ordinary touches). */
+    looseCap: -0.25,
     turnover: { def: -0.12, mid: -0.05, off: -0.015 } as Record<Zone, number>,
+    /** Winning the ball, only when the change of possession swung ΔD by at least wonMinSwing. */
     won: { def: 0.06, mid: 0.05, off: 0.04 } as Record<Zone, number>,
+    wonMinSwing: 0.05,
     errorShot: -0.08,
     errorGoal: -0.25,
     fiftyWin: 0.04,
@@ -101,17 +127,92 @@ export const RATING_WEIGHTS = {
     overcommit: -0.1,
     overcommitGoal: -0.25,
     caughtOut: -0.2,
-    /** Beaten as last defender: base + k·(1 − chance quality), so soft goals cost more. */
-    lastBackBase: -0.05,
-    lastBackSoft: -0.25,
+    /**
+     * Beaten as last defender: base + soft × softness, softness = 1 − post-strike
+     * xG / lastBackHard (0 once the strike was that likely to go in). Judged on
+     * the strike itself, so a well-placed shot costs almost nothing and a
+     * slow roller that went in costs the most.
+     */
+    lastBackBase: -0.03,
+    lastBackSoft: -0.3,
+    lastBackHard: 0.8,
     lowBoostGoal: -0.04,
+    /** Most a single player can lose for one goal against, all moments in its build-up together. */
+    goalBlameCap: -0.5,
     whiff: -0.04,
     whiffOwnThird: -0.08,
     whiffShot: -0.08,
     win: 0.1,
     loss: -0.1,
     /** A clear chance (open net or ≥ 0.6 post-strike xG) that didn't go in. */
-    bigMiss: -0.12
+    bigMiss: -0.12,
+
+    // ── v4: context the touch value misses ──
+    /**
+     * Pressure on a touch: each opponent's time to the ball, distance ÷
+     * max(closing speed, pressSpeed); within pressHorizon seconds an opponent
+     * presses with p = 1 − time / pressHorizon, combined as P = 1 − ∏(1 − p).
+     * One opponent arriving in a second is P ≈ 0.33 ("pressured"); nobody
+     * within ~1.3 s is P < 0.15 ("free").
+     */
+    pressSpeed: 1400,
+    pressHorizon: 1.5,
+    pressured: 0.33,
+    pressFree: 0.15,
+    /** Loose-touch charge × this with nobody near (P = 0), sliding to loosePressed at P = 1. */
+    looseFree: 1.2,
+    /** Per game, loose touches together: full charge to looseKnee, half beyond, at most looseFloor. */
+    looseKnee: -0.4,
+    looseFloor: -0.6,
+    loosePressed: 0.6,
+    /** Gave the ball away with nobody pressing (on top of the turnover charge). */
+    freeGiveaway: -0.04,
+    /** Completed a pass under pressure: passBase + keepPressed × P. */
+    keepPressed: 0.04,
+    passBase: 0.01,
+    /** Clear out of your half: wide (|x| > 2,000) and out of your third, or through the middle and collected by them. */
+    clearWide: 0.02,
+    clearCentral: -0.03,
+    possessionCap: 0.3,
+    /** Shadow / stall as last back: stallBase at stallMin seconds, + stallPerSec per extra second (up to 2 more). */
+    stallBase: 0.05,
+    stallPerSec: 0.025,
+    stallMin: 1.2,
+    /** Stall geometry: attacker within stallControl of the ball; you within stallLane of the ball→goal line, 250–stallFar off the ball, velocity within stallMatch of the ball's. */
+    stallControl: 1200,
+    stallLane: 1000,
+    stallFar: 2500,
+    stallMatch: 1500,
+    /** Danger (their V ≥ heldDanger) that ended without a real shot while you were the goal-side defender. */
+    heldDanger: 0.35,
+    /** Samples (15 Hz) at or above heldDanger before it counts as a chance. */
+    heldMinSamples: 5,
+    heldBase: 0.03,
+    heldSlope: 0.1,
+    heldMax: 0.06,
+    defenceCap: 0.3,
+    /** The passer/creator gets setup × xG of the shot or goal their touch set up. */
+    setup: 0.15,
+    setupCap: 0.3,
+    /** Kickoff taker: kickoffValue × ΔD 2–3 s after first contact, capped either way. */
+    kickoffValue: 0.25,
+    kickoffMax: 0.05,
+    kickoffCap: 0.15,
+    /** A goal within kickoffGoalWindow s of the first touch, charged to the player responsible. */
+    kickoffGoal: -0.2,
+    kickoffGoalWindow: 5,
+    /** Supporting player's spacing made a lost challenge unrecoverable (too close / too far / ahead of it). */
+    spacingShot: -0.04,
+    spacingGoal: -0.08,
+    spacingClose: 1200,
+    spacingFar: 5000,
+    spacingCap: -0.2,
+    /** Back on your wheels after an aerial / flip / challenge, when the opponents had a chance meanwhile. */
+    recoveryFast: 0.01,
+    recoveryFastS: 0.8,
+    recoverySlow: -0.012,
+    recoverySlowS: 2.0,
+    recoveryCap: 0.05
 };
 
 export interface Moment {
@@ -349,6 +450,17 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         return null;
     };
 
+    /** Post-strike xG: the toucher's team V just after contact, before anyone else touches it (1 if it went straight in). */
+    const postXg = (x: Touch): number | null => {
+        const k = touches.indexOf(x);
+        const next = nextOf(k);
+        if (goals.some((g) => g.team === x.team && g.t > x.t && g.t <= x.t + 0.4 && (!next || next.t > g.t))) return 1;
+        const j = Math.max(x.t + 0.05, Math.min(x.t + 0.3, next ? next.t - 0.05 : x.t + 0.3));
+        const i = liveAt(j);
+        return i == null ? null : teamValue(tr, x.team, i);
+    };
+    const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
     // Touch value ΔD.
     for (let k = 0; k < touches.length; k++) {
         const x = touches[k];
@@ -409,6 +521,25 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         if (danger != null && danger >= 0.2) x.value = { ...x.value, d: -0.1 };
     }
 
+    // Pressure on every touch (see W.pressSpeed): how soon an opponent could be on the ball.
+    const pressureAt = (team: 0 | 1, i: number): number => {
+        const b = tr.ball(i);
+        let keep = 1;
+        for (const p of tr.players) {
+            if (p.team === team) continue;
+            const c = tr.car(p.idx, i);
+            if (!c.present) continue;
+            const tt = dist3(c, b) / Math.max(closingSpeed(c, b), W.pressSpeed);
+            keep *= 1 - clamp01(1 - tt / W.pressHorizon);
+        }
+        return 1 - keep;
+    };
+    const pressureOf = new Map<Touch, number>();
+    for (const x of touches) {
+        const i = liveAt(x.t - 0.07);
+        pressureOf.set(x, i == null ? 0 : pressureAt(x.team, i));
+    }
+
     /** A defender's last touch put it in: the ball wasn't already going in (scorers' V < 0.5 just before). */
     const isOwnGoal = (x: Touch, scoringTeam: 0 | 1) => {
         // Touched at the same moment as an attacker's strike: a deflection, not an own goal.
@@ -428,11 +559,13 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         const touch = lastTouchBefore(g.key, g.t, 5);
         if (touch && touch.team === g.team) touch.label = 'goal';
         const ownGoal = teamOfKey(g.key) != null && teamOfKey(g.key) !== g.team;
-        const q = touch?.pre ?? 0.5;
+        const q = touch && touch.team === g.team ? (touch.pre ?? 0.5) : 0.5;
+        const post = touch && touch.team === g.team ? (postXg(touch) ?? q) : q;
         // Own goals (a defender redirected it in) still count for the credited scorer, but only the base.
         const lastAny = [...touches].reverse().find((y) => y.t <= g.t + 0.1 && y.t >= g.t - 8);
         const og = !!lastAny && lastAny.team !== g.team && isOwnGoal(lastAny, g.team);
-        if (!ownGoal) push({ t: touch?.t ?? g.t, k: 'goal', d: og ? W.goalBase : W.goalBase + W.goalDifficulty * (1 - q), p: g.key, v: r3(q) });
+        const credit = W.goalBase + W.goalChance * clamp01(q) + W.goalFinish * clamp01(post - q);
+        if (!ownGoal) push({ t: touch?.t ?? g.t, k: 'goal', d: og ? W.goalBase : credit, p: g.key, v: r3(q), why: og ? 'og' : `post${Math.round(clamp01(post) * 100)}` });
         if (winner != null && g.team === winner) {
             winnerGoals++;
             if (winnerGoals === loserFinal + 1 && !ownGoal) push({ t: g.t, k: 'decisive', d: W.gameWinner, p: g.key, why: 'winner' });
@@ -449,8 +582,11 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         const touch = lastTouchBefore(s.key, s.t, 2.5);
         if (!touch || touch.label) continue;
         touch.label = 'shot';
-        const dv = touch.value?.d ?? 0;
-        push({ t: touch.t, k: 'shot', d: W.shotBase + Math.max(0, dv) * W.touchValue, p: s.key, v: r3(dv) });
+        // Same chance + finishing credit as a goal (xG before the strike, plus what the strike added), capped.
+        const q = clamp01(touch.pre ?? 0);
+        const post = postXg(touch) ?? q;
+        const d = Math.min(W.shotCap, W.shotBase + W.goalChance * q + W.goalFinish * clamp01(post - q));
+        push({ t: touch.t, k: 'shot', d, p: s.key, v: r3(q), why: `post${Math.round(clamp01(post) * 100)}` });
     }
     for (const s of saves) {
         const touch = lastTouchBefore(s.key, s.t, 2.5);
@@ -488,7 +624,15 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         if (!next.kickoff && !(x.label === 'shot' || x.action === 'shot')) {
             const wz = zoneOf(next.by * sgn(next.team));
             st(next.key).possessionsWon++;
-            push({ t: next.t, k: 'won', d: W.won[wz], p: next.key, why: wz, w: x.key });
+            // Only wins that changed things count toward the rating (collecting a ball nobody
+            // wanted isn't a skill): the swing in ΔD for the winning team from before the
+            // opponents' touch to after the regain.
+            const iX = liveAt(x.t - 0.12);
+            const iN = liveAt(next.t - 0.12);
+            const dX = iX == null ? null : D(x.team, iX);
+            const dN = iN == null ? null : D(next.team, iN);
+            const swing = dX && dN && next.value ? dN.d + next.value.d + dX.d : null;
+            if (swing != null && swing >= W.wonMinSwing) push({ t: next.t, k: 'won', d: W.won[wz], p: next.key, why: wz, w: x.key, v: r3(swing) });
         }
     }
     for (const x of touches) {
@@ -515,9 +659,15 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             }
             continue;
         }
-        if (Math.abs(dv) < 0.005) continue;
+        if (Math.abs(dv) < W.touchDeadband) continue;
         if (dv > 0) push({ t: x.t, k: x.value.own >= -x.value.opp ? 'created' : 'cleared', d: dv, p: x.key, v: r3(x.value.d) });
-        else push({ t: x.t, k: 'looseTouch', d: dv, p: x.key, v: r3(x.value.d) });
+        // A shot attempt the game didn't count as a shot isn't a loose touch.
+        // Charged less when an opponent was on you (a contested touch) than with time on the ball.
+        else if (x.action !== 'shot') {
+            const P = pressureOf.get(x) ?? 0;
+            const f = W.looseFree - (W.looseFree - W.loosePressed) * P;
+            push({ t: x.t, k: 'looseTouch', d: Math.max(W.looseCap, dv * f), p: x.key, v: r3(x.value.d), why: P >= W.pressured ? 'pressed' : P < W.pressFree ? 'free' : undefined });
+        }
     }
 
     // ── 50/50s ──
@@ -532,10 +682,11 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             [keyOf(e.team_one_player), 1]
         ] as [string, 0 | 1][]) {
             const own = zoneOf(mid.y * sgn(team)) === 'def';
-            if (team === wt) push({ t, k: 'fifty', d: W.fiftyWin * (own ? W.fiftyOwnThird : 1), p: key, why: own ? 'won-def' : 'won' });
+            // Rated under "Won the ball" (why starts with "fifty-").
+            if (team === wt) push({ t, k: 'won', d: W.fiftyWin * (own ? W.fiftyOwnThird : 1), p: key, why: own ? 'fifty-won-def' : 'fifty-won' });
             else {
                 const shot = shotOrGoalBy(wt as 0 | 1, t, t + 4);
-                push({ t, k: 'fifty', d: W.fiftyLoss * (own ? W.fiftyOwnThird : 1) + (shot ? W.fiftyLossShot : 0), p: key, why: (own ? 'lost-def' : 'lost') + (shot ? '-shot' : '') });
+                push({ t, k: 'won', d: W.fiftyLoss * (own ? W.fiftyOwnThird : 1) + (shot ? W.fiftyLossShot : 0), p: key, why: (own ? 'fifty-lost-def' : 'fifty-lost') + (shot ? '-shot' : '') });
             }
         }
     }
@@ -633,7 +784,7 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             if (tank && tank.t1 - tank.t0 >= 1.0) {
                 const dur = tank.t1 - tank.t0;
                 st(p.key).emptyTankSeconds += dur;
-                push({ t: tank.t0, k: 'emptyTank', d: W.emptyTank * dur, p: p.key, dur: Math.round(dur * 10) / 10 });
+                push({ t: tank.t0, k: 'boost', d: W.emptyTank * dur, p: p.key, why: 'empty', dur: Math.round(dur * 10) / 10 });
             }
             tank = null;
         };
@@ -786,24 +937,451 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         const i = tr.at(ts);
         const b = tr.ball(i);
         const bny = b.y * s;
-        const iq = liveAt(ts - 0.12);
-        const quality = iq != null ? teamValue(tr, g.team, iq) : null;
+        // How stoppable the strike was: post-strike xG of the scoring touch (what goalkeeping's
+        // "goals saved above expected" uses), not the chance before it.
+        const post = touch && touch.team === g.team ? postXg(touch) : null;
         const defenders = tr.players.filter((p) => p.team === conceding).map((p) => ({ p, c: tr.car(p.idx, i) }));
         const toGoal = (c: { x: number; y: number }) => Math.hypot(c.x, c.y * s + HALF_LENGTH);
         // Last back = the defender nearest their own goal when it was struck.
         const deepest = defenders.filter(({ c }) => c.present).sort((a, c) => toGoal(a.c) - toGoal(c.c))[0];
         for (const { p, c } of defenders) {
             if (!c.present) continue; // demoed: handled with the demo
-            // Caught upfield: clearly ahead of the ball, far from your goal and not on the ball.
-            const upfield = c.y * s > bny + 500 && toGoal(c) > 3000 && Math.hypot(c.x - b.x, c.y - b.y) > 1000;
-            if (upfield) push({ t: ts, k: 'caughtOut', d: W.caughtOut, p: p.key, v: quality != null ? r3(quality) : undefined });
+            // Caught upfield: well ahead of the ball, far from your goal and the play, and not
+            // getting back (driving away from your goal or barely retreating), or stranded far upfield.
+            const ahead = c.y * s - bny;
+            const retreating = c.vy * s < -300;
+            const upfield = ahead > 1200 && toGoal(c) > 3500 && Math.hypot(c.x - b.x, c.y - b.y) > 1500 && (!retreating || ahead > 3000);
+            if (upfield) push({ t: ts, k: 'caughtOut', d: W.caughtOut, p: p.key, v: post != null ? r3(post) : undefined });
             else if (deepest && deepest.p === p) {
-                // Soft goals (low chance quality before the strike) cost the last defender more.
-                const q = quality ?? 0.5;
-                push({ t: ts, k: 'lastBack', d: W.lastBackBase + W.lastBackSoft * (1 - q), p: p.key, v: r3(q) });
+                const q = post ?? 0.5;
+                const soft = clamp01(1 - q / W.lastBackHard);
+                push({ t: ts, k: 'lastBack', d: W.lastBackBase + W.lastBackSoft * soft, p: p.key, v: r3(q) });
             }
-            if (c.boost < 10 && c.y * s < bny) push({ t: ts, k: 'emptyTank', d: W.lowBoostGoal, p: p.key, why: 'goal' });
+            if (c.boost < 10 && c.y * s < bny) push({ t: ts, k: 'boost', d: W.lowBoostGoal, p: p.key, why: 'empty-goal' });
         }
+    }
+
+    // ══ v4: context the touch value misses (pressure, defending without the ball, ══
+    // ══ creating chances, kickoffs, support spacing, recoveries). Each is small,  ══
+    // ══ outcome-gated where it's about positioning, and capped per game.          ══
+    const opp = (team: 0 | 1) => (1 - team) as 0 | 1;
+    const towardGoal = (team: 0 | 1, c: { x: number; y: number }) => Math.hypot(c.x, c.y * sgn(team) + HALF_LENGTH);
+    /** The touch that struck a shot or goal, and the strike's xG (before contact). */
+    const strikeXg = (ev: StatEvent, window: number) => {
+        const x = lastTouchBefore(ev.key, ev.t, window);
+        return x && x.team === ev.team ? { x, xg: clamp01(x.pre ?? 0) } : null;
+    };
+    /** A shot or goal by `team` in (t0, t1] worth at least `minXg` (goals always count). */
+    const realChance = (team: 0 | 1, t0: number, t1: number, minXg: number) =>
+        goals.some((g) => g.team === team && g.t > t0 && g.t <= t1) ||
+        shots.some((sh) => {
+            if (sh.team !== team || sh.t <= t0 || sh.t > t1) return false;
+            const st2 = strikeXg(sh, 2.5);
+            return !st2 || Math.max(st2.xg, postXg(st2.x) ?? 0) >= minXg;
+        });
+
+    // ── 1. On the ball under pressure ──
+    const passOf = new Map<Touch, string>();
+    for (const e of list('pass')) {
+        const t0 = num(e.start_time, NaN);
+        const key = keyOf(e.passer);
+        const x = touches.find((y) => y.key === key && Math.abs(y.t - t0) < 0.08);
+        if (x) passOf.set(x, keyOf(e.receiver));
+    }
+    for (let k = 0; k < touches.length; k++) {
+        const x = touches[k];
+        if (x.kickoff || x.label || !x.value || x.action === 'shot' || x.action === 'save') continue;
+        const P = pressureOf.get(x) ?? 0;
+        const next = nextOf(k);
+        const prev = k > 0 && sameSpan(touches[k - 1], x) ? touches[k - 1] : undefined;
+        const s = sgn(x.team);
+        const to = turnoverAt.get(x);
+        if (to) {
+            // Handing it over with nobody on you is a choice, not a lost duel.
+            if (P < W.pressFree && x.value.d < 0) push({ t: x.t, k: 'possession', d: W.freeGiveaway, p: x.key, why: 'free-giveaway', w: to.regain.key, v: r3(P) });
+            continue;
+        }
+        // Found a teammate (a completed pass, as the parser detects them) with an opponent arriving,
+        // and things didn't get worse. Keeping it yourself under pressure isn't credited: on our
+        // games that just counted dribble touches.
+        const pass = passOf.get(x);
+        if (pass && x.value.d >= -0.01 && P >= W.pressured) {
+            push({ t: x.t, k: 'possession', d: W.passBase + W.keepPressed * P, p: x.key, why: 'pass', w: pass, v: r3(P) });
+            continue;
+        }
+        // Clears from your own half: wide (into the corners / side wall) is safe, through the middle invites a quick return.
+        if (x.by * s >= 0 || (x.action !== 'clear' && x.action !== 'boom')) continue;
+        const duel = (prev && prev.team !== x.team && x.t - prev.t < 0.25) || (next && next.team !== x.team && next.t - x.t < 0.25);
+        if (duel) continue;
+        const iA = liveAt(x.t + 0.2);
+        if (iA == null || (next && next.t < x.t + 0.25)) continue;
+        const bA = tr.ball(iA);
+        if (bA.vy * s < 1000) continue;
+        const iE = liveAt(Math.min(next ? next.t - 0.05 : Infinity, x.t + 1.2));
+        const bE = iE != null ? tr.ball(iE) : bA;
+        const wide = Math.abs(bE.x) > 2000 || (Math.abs(bE.x) > 1400 && Math.abs(bA.vx) > 0.5 * Math.abs(bA.vy) && Math.sign(bA.vx) === Math.sign(bE.x));
+        const central = Math.abs(bE.x) < 1200 && Math.abs(bA.vx) < 0.4 * Math.abs(bA.vy);
+        const o = opp(x.team);
+        if (central && next && next.team === o && next.t - x.t <= 3 && secured(k + 1) && next.by * s < THIRD)
+            push({ t: x.t, k: 'possession', d: W.clearCentral, p: x.key, why: 'clear-central', w: next.key, v: r0(bE.x) });
+        else if (wide && bE.y * s > -THIRD && !shotOrGoalBy(o, x.t, x.t + 4)) push({ t: x.t, k: 'possession', d: W.clearWide, p: x.key, why: 'clear-wide', v: r0(bE.x) });
+    }
+
+    // ── 2a. Last-man shadow / stall ──
+    // You're your team's deepest player, an opponent has the ball under control in your half,
+    // and you hold position goal-side, on the line to your goal, 250–2,500 uu off the ball and
+    // moving with it, for 1.2+ s. Credited only if your teammate got goal-side before any shot
+    // and no real chance (≥ 0.3 xG) or goal followed: a stall that ends in a goal isn't one.
+    for (const team of [0, 1] as const) {
+        const s = sgn(team);
+        const o = opp(team);
+        let ep: { t0: number; t1: number; def: number; att: string } | null = null;
+        let ti = 0;
+        const closeStall = () => {
+            if (!ep) return;
+            const e = ep;
+            ep = null;
+            const dur = e.t1 - e.t0;
+            if (dur < W.stallMin) return;
+            if (realChance(o, e.t0, e.t1 + 4, 0.3)) return;
+            const firstShot = [...shots, ...goals].filter((sh) => sh.team === o && sh.t > e.t0).sort((a, b) => a.t - b.t)[0];
+            const until = Math.min(firstShot ? firstShot.t : Infinity, e.t1 + 1.5);
+            let covered = false;
+            for (let i = tr.at(e.t0); i < tr.n && tr.t[i] <= until && !covered; i++) {
+                const by = tr.ball(i).y * s;
+                covered = tr.players.some((q) => q.team === team && q.idx !== e.def && tr.car(q.idx, i).present && tr.car(q.idx, i).y * s < by - 100);
+            }
+            if (!covered) return;
+            const key = tr.players[e.def].key;
+            push({ t: e.t0, k: 'defence', d: W.stallBase + W.stallPerSec * Math.min(2, dur - W.stallMin), p: key, why: 'stall', w: e.att, dur: Math.round(dur * 10) / 10 });
+        };
+        for (let i = 0; i < tr.n; i++) {
+            const t = tr.t[i];
+            while (ti < touches.length && touches[ti].t <= t) ti++;
+            const last = ti > 0 ? touches[ti - 1] : undefined;
+            let ok = false;
+            let def = -1;
+            if (tr.isLive(i) && last && last.team === o && t - last.t <= 2.5 && last.span === tr.spanOf(t)) {
+                const b = tr.ball(i);
+                const bny = b.y * s;
+                const att = tr.car(pIdx.get(last.key)!.idx, i);
+                // On the ground (a dribble or carry, not an air dribble), and coming at you or across, not away.
+                if (bny < 0 && b.z < 800 && b.vy * s < 300 && att.present && dist3(att, b) < W.stallControl) {
+                    const d = mostBack(team, i);
+                    const c = d == null ? null : tr.car(d, i);
+                    if (c && c.present && c.grounded && c.z < 60 && c.vy * s < 300) {
+                        // Distance from the car to the line ball → own goal centre.
+                        const gx = 0;
+                        const gy = -HALF_LENGTH * s;
+                        const lx = gx - b.x;
+                        const ly = gy - b.y;
+                        const len = Math.hypot(lx, ly) || 1;
+                        const off = Math.abs((c.x - b.x) * ly - (c.y - b.y) * lx) / len;
+                        const dist = Math.hypot(c.x - b.x, c.y - b.y);
+                        const rel = Math.hypot(c.vx - b.vx, c.vy - b.vy);
+                        ok = c.y * s < bny - 100 && off < W.stallLane && dist >= 250 && dist <= W.stallFar && rel < W.stallMatch;
+                        def = d!;
+                    }
+                }
+            }
+            if (ok) {
+                if (ep && ep.def === def && t - ep.t1 <= 0.4) ep.t1 = t;
+                else {
+                    closeStall();
+                    ep = { t0: t, t1: t, def, att: last!.key };
+                }
+            } else if (ep && t - ep.t1 > 0.4) closeStall();
+        }
+        closeStall();
+    }
+
+    // ── 2b. Chances held down ──
+    // Their scoring chance climbed past heldDanger and fizzled out without a real shot, and
+    // nobody on your team killed it with a touch (that's already "cleared danger"): the
+    // goal-side defender nearest goal at the peak gets the credit for being in the way.
+    for (const team of [0, 1] as const) {
+        const s = sgn(team);
+        const o = opp(team);
+        let ep: { t0: number; t1: number; peak: number; ip: number; hot: number } | null = null;
+        const closeHeld = () => {
+            if (!ep) return;
+            const e = ep;
+            ep = null;
+            // A one-frame spike in the threat model isn't a chance.
+            if (e.hot < W.heldMinSamples) return;
+            // Danger left over from a shot that just went wide or was saved isn't "held".
+            if (realChance(o, e.t0 - 2, e.t1 + 1.5, 0.2)) return;
+            if (touches.some((y) => y.team === team && y.t >= e.t0 - 0.3 && y.t <= e.t1 + 0.3 && (y.label === 'save' || (y.value?.d ?? 0) >= W.touchDeadband))) return;
+            const b = tr.ball(e.ip);
+            const guard = tr.players
+                .filter((q) => q.team === team && tr.car(q.idx, e.ip).present && tr.car(q.idx, e.ip).y * s < b.y * s)
+                .sort((a, c) => towardGoal(team, tr.car(a.idx, e.ip)) - towardGoal(team, tr.car(c.idx, e.ip)))[0];
+            if (!guard) return;
+            if (moments.some((mo) => mo.p === guard.key && mo.k === 'defence' && mo.t <= e.t1 && mo.t + (mo.dur ?? 0) + 1 >= e.t0)) return;
+            push({ t: tr.t[e.ip], k: 'defence', d: Math.min(W.heldMax, W.heldBase + W.heldSlope * (e.peak - W.heldDanger)), p: guard.key, why: 'held', v: r3(e.peak) });
+        };
+        let li = 0;
+        for (let i = 0; i < tr.n; i++) {
+            const v = teamValue(tr, o, i);
+            const t = tr.t[i];
+            while (li < tr.live.length && tr.live[li][1] < t) li++;
+            // Play stopped (a goal or the end) isn't held; the kickoff's first seconds are noise.
+            if (v == null || li >= tr.live.length || t - tr.live[li][0] < 3) {
+                ep = null;
+                continue;
+            }
+            if (v >= W.heldDanger) {
+                if (!ep) ep = { t0: t, t1: t, peak: v, ip: i, hot: 0 };
+                ep.t1 = t;
+                ep.hot++;
+                if (v > ep.peak) {
+                    ep.peak = v;
+                    ep.ip = i;
+                }
+            } else if (ep && v < 0.2) closeHeld();
+            else if (ep) ep.t1 = t;
+        }
+    }
+
+    // ── 3. Setting up chances ──
+    // The teammate whose touch set up a shot or goal (the touch right before the strike, within
+    // 3 s, nobody else in between) shares in its quality: setup × xG before the strike.
+    {
+        const seen = new Set<Touch>();
+        for (const ev of [...goals, ...shots]) {
+            const st2 = strikeXg(ev, goals.includes(ev) ? 5 : 2.5);
+            if (!st2 || seen.has(st2.x)) continue;
+            seen.add(st2.x);
+            const k = touches.indexOf(st2.x);
+            const prev = k > 0 && sameSpan(touches[k - 1], st2.x) ? touches[k - 1] : undefined;
+            if (!prev || prev.team !== st2.x.team || prev.key === st2.x.key || st2.x.t - prev.t > 3 || prev.kickoff) continue;
+            if (st2.xg * W.setup < 0.005) continue;
+            push({ t: prev.t, k: 'setup', d: W.setup * st2.xg, p: prev.key, w: st2.x.key, v: r3(st2.xg), why: goals.includes(ev) ? 'goal' : 'shot' });
+        }
+    }
+
+    // ── 4a. Kickoffs ──
+    // The taker is judged on where the kickoff left their team 2–3 s after first contact
+    // (ΔD, both teams' scoring chances), and a goal straight off a kickoff (≤ 5 s) is charged
+    // to whoever lost it: the taker if they were beaten clearly, otherwise a teammate who
+    // wasn't back (not goal-side or far from goal when it was struck).
+    for (const e of list('kickoff')) {
+        const tf = num(e.first_touch_time, NaN);
+        if (!Number.isFinite(tf)) continue;
+        const span = tr.spanOf(tf);
+        if (!span) continue;
+        const sideOf = (team: 0 | 1) => (team === 0 ? 'team_zero' : 'team_one');
+        const g = goals.find((gg) => gg.t > tf && gg.t <= Math.min(span[1] + 0.5, tf + W.kickoffGoalWindow));
+        for (const team of [0, 1] as const) {
+            const taker = keyOf((e[`${sideOf(team)}_taker`] as { player?: unknown } | null)?.player);
+            if (!pIdx.has(taker)) continue;
+            // Play goes live at the first contact; a kickoff starts level (D = 0 by symmetry).
+            const before = 0;
+            let after: number | null = null;
+            const gEarly = goals.find((gg) => gg.t > tf && gg.t <= tf + 3 && gg.t <= span[1] + 0.5);
+            if (gEarly) after = gEarly.team === team ? 1 : -1;
+            else {
+                let sum = 0;
+                let n = 0;
+                for (let i = tr.at(tf + 2); i < tr.n && tr.t[i] <= tf + 3; i++) {
+                    const d = tr.t[i] <= span[1] ? D(team, i) : null;
+                    if (d) {
+                        sum += d.d;
+                        n++;
+                    }
+                }
+                after = n ? sum / n : null;
+            }
+            if (after == null) continue;
+            const dd = after - before;
+            const pts2 = Math.max(-W.kickoffMax, Math.min(W.kickoffMax, W.kickoffValue * dd));
+            if (Math.abs(pts2) >= 0.01) push({ t: tf, k: 'kickoff', d: pts2, p: taker, why: pts2 > 0 ? 'won' : 'lost', v: r3(dd) });
+        }
+        if (!g) continue;
+        const c = opp(g.team);
+        const scorersWon = e.outcome === `${sideOf(g.team)}_win`;
+        const band = String(e.win_strength_band ?? '');
+        const takerC = keyOf((e[`${sideOf(c)}_taker`] as { player?: unknown } | null)?.player);
+        const blamed: string[] = [];
+        if (scorersWon && (band === 'clear' || band === 'strong') && pIdx.has(takerC)) blamed.push(takerC);
+        else {
+            const strike = lastTouchBefore(g.key, g.t, 5);
+            const i = tr.at(strike?.t ?? g.t - 0.5);
+            const b = tr.ball(i);
+            const sc = sgn(c);
+            const mates = ((e[`${sideOf(c)}_non_takers`] as { player?: unknown }[] | null) ?? []).map((q) => keyOf(q.player)).filter((k) => pIdx.has(k));
+            for (const k of mates) {
+                const car = tr.car(pIdx.get(k)!.idx, i);
+                if (!car.present) continue;
+                if (car.y * sc > b.y * sc - 100 || towardGoal(c, car) > 3000) blamed.push(k);
+            }
+        }
+        for (const k of blamed) push({ t: tf, k: 'kickoff', d: W.kickoffGoal, p: k, why: k === takerC ? 'goal-taker' : 'goal-support' });
+    }
+
+    // ── 4b. Support spacing ──
+    // Your teammate challenged and lost it (gave it away or lost a 50/50) and the opponents
+    // shot or scored before your team touched it again. Charged to the supporting player only
+    // when their spacing made it unrecoverable: right on top of the challenge (< 1,200 uu),
+    // miles away (> 5,000 uu from the ball), or upfield of the ball and not getting back.
+    // Not charged when a double commit or the goal-against positional charge already covers it.
+    {
+        const lost: { t: number; key: string; team: 0 | 1 }[] = [];
+        for (const x of turnoverAt.keys()) lost.push({ t: x.t, key: x.key, team: x.team });
+        for (const e of list('fifty_fifty')) {
+            if (e.is_kickoff) continue;
+            const wt = e.winning_team_is_team_0 === true ? 0 : e.winning_team_is_team_0 === false ? 1 : null;
+            if (wt == null) continue;
+            const lt = opp(wt);
+            lost.push({ t: num(e.start_time), key: keyOf(lt === 0 ? e.team_zero_player : e.team_one_player), team: lt });
+        }
+        lost.sort((a, b) => a.t - b.t);
+        const lastAt = [-Infinity, -Infinity];
+        for (const ch of lost) {
+            if (!pIdx.has(ch.key) || ch.t - lastAt[ch.team] < 2) continue;
+            const o = opp(ch.team);
+            const back = touches.find((y) => y.t > ch.t + 0.3 && y.team === ch.team);
+            const goal = goalBy(o, ch.t, Math.min(back ? back.t : Infinity, ch.t + 7));
+            if (!goal && !shotOrGoalBy(o, ch.t, Math.min(back ? back.t : Infinity, ch.t + 5))) continue;
+            lastAt[ch.team] = ch.t;
+            if (moments.some((mo) => mo.k === 'doubleCommit' && teamOfKey(mo.p) === ch.team && Math.abs(mo.t - ch.t) <= 1.5)) continue;
+            const i = tr.at(ch.t);
+            const b = tr.ball(i);
+            const s = sgn(ch.team);
+            const chCar = tr.car(pIdx.get(ch.key)!.idx, i);
+            const sup = tr.players
+                .filter((q) => q.team === ch.team && q.key !== ch.key && tr.car(q.idx, i).present)
+                .sort((a, c) => dist3(tr.car(a.idx, i), b) - dist3(tr.car(c.idx, i), b))[0];
+            if (!sup) continue;
+            const c = tr.car(sup.idx, i);
+            const close = chCar.present && Math.hypot(c.x - chCar.x, c.y - chCar.y) < W.spacingClose;
+            const far = Math.hypot(c.x - b.x, c.y - b.y) > W.spacingFar;
+            const ahead = c.y * s > b.y * s + 200 && c.vy * s > -900;
+            if (!close && !far && !ahead) continue;
+            if (goal && moments.some((mo) => mo.p === sup.key && (mo.k === 'caughtOut' || mo.k === 'lastBack') && mo.t >= ch.t - 0.5 && mo.t <= goal.t + 0.5)) continue;
+            push({
+                t: ch.t,
+                k: 'spacing',
+                d: goal ? W.spacingGoal : W.spacingShot,
+                p: sup.key,
+                w: ch.key,
+                why: (close ? 'close' : far ? 'far' : 'ahead') + (goal ? '-goal' : '-shot')
+            });
+        }
+    }
+
+    // ── 5. Recoveries ──
+    // After an aerial, a flip or a contested touch (the ones that can leave you upside down
+    // or out of the play), the seconds until you're back on your wheels, moving at 1,400+
+    // uu/s or goal-side, and heading toward the ball or your goal. Only scored when it
+    // mattered: the opponents had a chance (V ≥ 0.3 or a shot) while you were recovering.
+    // No reward for speed itself.
+    for (const p of tr.players) {
+        const s = sgn(p.team);
+        const o = opp(p.team);
+        const mine = touches.filter((x) => x.key === p.key);
+        for (let j = 0; j < mine.length; j++) {
+            const x = mine[j];
+            const nextMine = mine[j + 1];
+            if (x.label === 'goal' || x.kickoff || (nextMine && nextMine.t - x.t < 1.0)) continue;
+            const i0 = tr.at(x.t);
+            const c0 = tr.car(p.idx, i0);
+            const contested = touches.some((y) => y.team !== x.team && Math.abs(y.t - x.t) < 0.3);
+            if (!c0.present || !(!c0.grounded || c0.z > 150 || c0.dodging || contested)) continue;
+            const stop = Math.min(x.t + 4, nextMine ? nextMine.t : Infinity, x.span![1]);
+            let T: number | null = null;
+            let cut = false;
+            for (let i = tr.at(x.t + 0.1); i < tr.n && tr.t[i] <= stop; i++) {
+                const c = tr.car(p.idx, i);
+                if (!tr.isLive(i) || !c.present) {
+                    cut = true;
+                    break;
+                }
+                const b = tr.ball(i);
+                const sp = Math.hypot(c.vx, c.vy);
+                const goalside = c.y * s < b.y * s;
+                const db = Math.hypot(b.x - c.x, b.y - c.y) || 1;
+                const heading = sp < 300 ? goalside : Math.max((c.vx * (b.x - c.x) + c.vy * (b.y - c.y)) / (sp * db), (-c.vy * s) / sp) > 0.3;
+                if (c.grounded && Math.abs(c.vz) < 300 && (sp >= 1400 || goalside) && heading) {
+                    T = tr.t[i] - x.t;
+                    break;
+                }
+            }
+            if (T == null) {
+                if (cut || stop < x.t + 4) continue;
+                T = 4;
+            }
+            const mattered = maxV(o, x.t, x.t + Math.max(T, 0.5)) >= 0.3 || shotOrGoalBy(o, x.t, x.t + T + 0.5);
+            if (!mattered) continue;
+            if (T <= W.recoveryFastS) push({ t: x.t, k: 'recovery', d: W.recoveryFast, p: p.key, why: 'fast', dur: Math.round(T * 10) / 10 });
+            else if (T >= W.recoverySlowS)
+                push({ t: x.t, k: 'recovery', d: W.recoverySlow * (1 + Math.min(1, (T - W.recoverySlowS) / 2)), p: p.key, why: 'slow', dur: Math.round(T * 10) / 10 });
+        }
+    }
+
+    // Per-game caps on the v4 components (so busy players can't farm them).
+    const capKind = (kind: MomentKind, lo: number, hi: number, pick: (mo: Moment) => boolean = () => true) => {
+        for (const p of tr.players) {
+            const mine = moments.filter((mo) => mo.p === p.key && mo.k === kind && pick(mo));
+            const pos = mine.filter((mo) => mo.d > 0);
+            const neg = mine.filter((mo) => mo.d < 0);
+            const sp = pos.reduce((a, mo) => a + mo.d, 0);
+            const sn = neg.reduce((a, mo) => a + mo.d, 0);
+            if (sp > hi) for (const mo of pos) mo.d = r3((mo.d * hi) / sp);
+            if (sn < lo) for (const mo of neg) mo.d = r3((mo.d * lo) / sn);
+        }
+    };
+    // Loose touches, all together: full charge down to looseKnee, half rate beyond, never past looseFloor.
+    for (const p of tr.players) {
+        const mine = moments.filter((mo) => mo.p === p.key && mo.k === 'looseTouch');
+        const total = mine.reduce((a, mo) => a + mo.d, 0);
+        if (total >= W.looseKnee) continue;
+        const target = Math.max(W.looseFloor, W.looseKnee + (total - W.looseKnee) * 0.5);
+        for (const mo of mine) mo.d = r3((mo.d * target) / total);
+    }
+    capKind('possession', -W.possessionCap, W.possessionCap);
+    capKind('defence', 0, W.defenceCap);
+    capKind('setup', 0, W.setupCap);
+    capKind('kickoff', -W.kickoffCap, W.kickoffCap, (mo) => !mo.why?.startsWith('goal'));
+    capKind('spacing', W.spacingCap, 0);
+    capKind('recovery', -W.recoveryCap, W.recoveryCap);
+
+    // ── one goal, one bill: cap what each defender loses for a single goal against ──
+    // A named mistake that led to it (error, last-man over-commit, double commit) replaces
+    // the positional blame (beaten as last back / caught upfield) rather than adding to it,
+    // then everything charged to that player in the build-up (≤ 8 s, same live span) is
+    // scaled down to at most goalBlameCap.
+    const BLAME = new Set<MomentKind>(['turnover', 'error', 'looseTouch', 'whiff', 'doubleCommit', 'overcommit', 'lastBack', 'caughtOut', 'demoed', 'spacing', 'kickoff', 'possession', 'recovery']);
+    const isBlame = (mo: Moment) =>
+        BLAME.has(mo.k) || (mo.k === 'boost' && !!mo.why?.startsWith('empty')) || (mo.k === 'won' && !!mo.why?.startsWith('fifty-lost'));
+    const drop = new Set<Moment>();
+    for (const g of goals) {
+        const span = tr.spanOf(g.t);
+        const t0 = Math.max(g.t - 8, span ? span[0] : -Infinity);
+        const conceding = (1 - g.team) as 0 | 1;
+        for (const p of tr.players) {
+            if (p.team !== conceding) continue;
+            const mine = moments.filter((mo) => mo.p === p.key && mo.d < 0 && mo.t >= t0 && mo.t <= g.t + 0.5 && isBlame(mo) && !drop.has(mo));
+            const named = mine.some(
+                (mo) =>
+                    (mo.k === 'error' && mo.why === 'goal') ||
+                    (mo.k === 'overcommit' && mo.why === 'goal') ||
+                    (mo.k === 'doubleCommit' && !!mo.why?.includes('goal')) ||
+                    (mo.k === 'kickoff' && !!mo.why?.startsWith('goal'))
+            );
+            if (named) for (const mo of mine) if (mo.k === 'lastBack' || mo.k === 'caughtOut') drop.add(mo);
+            const kept = mine.filter((mo) => !drop.has(mo));
+            const total = kept.reduce((a, mo) => a + mo.d, 0);
+            if (total < W.goalBlameCap) {
+                const f = W.goalBlameCap / total;
+                for (const mo of kept) mo.d = r3(mo.d * f);
+            }
+        }
+    }
+    if (drop.size) {
+        const keep = moments.filter((mo) => !drop.has(mo));
+        moments.length = 0;
+        moments.push(...keep);
     }
 
     // ── per-event data: shot xG, save difficulty, open-net misses, own goals ──
@@ -816,14 +1394,6 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         const sc = [0, 0];
         for (const g of goals) if (g.t < t) sc[g.team]++;
         return sc;
-    };
-    const postXg = (x: Touch): number | null => {
-        const k = touches.indexOf(x);
-        const next = nextOf(k);
-        if (goals.some((g) => g.team === x.team && g.t > x.t && g.t <= x.t + 0.4 && (!next || next.t > g.t))) return 1;
-        const j = Math.max(x.t + 0.05, Math.min(x.t + 0.3, next ? next.t - 0.05 : x.t + 0.3));
-        const i = liveAt(j);
-        return i == null ? null : teamValue(tr, x.team, i);
     };
     /** Nobody defending the goal mouth: no opponent within 1,400 uu of goal or inside the ball→posts cone. */
     const openNet = (team: 0 | 1, i: number) => {

@@ -72,7 +72,7 @@ import { RatingRanking } from '@/components/overview/RatingRanking';
 import { HallOfShame } from '@/components/overview/HallOfShame';
 import { getHallOfShame } from '@/lib/roast';
 import { getRatingCalibration } from '@/lib/ratingCalibration';
-import { RATING_INFO } from '@/lib/rating';
+import { RATING_INFO, RATING_SHRINK_INFO } from '@/lib/rating';
 import { miles } from '@/lib/format';
 import { SeriesCareerTable } from '@/components/sessions/SeriesCareerTable';
 import { GoalStyles } from '@/components/overview/GoalStyles';
@@ -385,8 +385,8 @@ export default async function Home({
                             icon={<Star />}
                             tone="violet"
                             title="Player ranking"
-                            sub="Everyone ranked by average rating, and what their number is made of"
-                            info={RATING_INFO}
+                            sub="Everyone ranked by average rating (adjusted for how many games they've played), and what their number is made of"
+                            info={`${RATING_INFO} ${RATING_SHRINK_INFO}`}
                         />
                         <RatingRanking rows={ratings} minGames={rateMin} calibration={ratingCal} />
                     </section>

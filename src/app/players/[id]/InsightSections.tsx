@@ -25,7 +25,7 @@ import {
 import type { PlayerProfile } from '@/lib/playerQueries';
 import type { GoalProfile, Pairing, SeriesCareer, Session, StyleVictim } from '@/lib/insights';
 import { CLUTCH, GOAL_STYLES, type GoalStyle } from '@/lib/goalStyle';
-import { RATING_EVENTS, RATING_INFO, RATING_SCALE, RATING_TYPICAL, ratingBand } from '@/lib/rating';
+import { RATING_EVENTS, RATING_INFO, RATING_SCALE, RATING_SHRINK_INFO, RATING_TYPICAL, ratingBand } from '@/lib/rating';
 import { RatingPill } from '@/components/overview/RatingPill';
 import { InfoTip, SectionTitle } from '@/components/overview/Cards';
 import { Card, GREEN, Mini, MiniGrid, ShareBar } from '@/components/player/Parts';
@@ -72,7 +72,7 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
                 info={RATING_INFO}
             />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                <Card title="Average rating" icon={<Activity />} tone="violet" info={RATING_INFO}>
+                <Card title="Average rating" icon={<Activity />} tone="violet" info={`${RATING_INFO} ${RATING_SHRINK_INFO}`}>
                     <div className="flex items-end gap-3">
                         <div className="flex flex-col items-start gap-1">
                             <RatingPill value={v} size="lg" />
@@ -83,6 +83,11 @@ export function RatingSection({ p }: { p: PlayerProfile }): React.ReactElement |
                             )}
                         </div>
                         <div className="text-fg-3 pb-1 text-[12.5px] leading-snug">
+                            {r.plain != null && (
+                                <div className="num" title={RATING_SHRINK_INFO}>
+                                    Plain average {r.plain.toFixed(2)} · adjusted for {plural(r.games.length, 'game')}
+                                </div>
+                            )}
                             {r.stat.rank != null && r.stat.of > 1 && (
                                 <div>
                                     <RankBadge label="Rating" board={r.stat.board} info={RATING_INFO}>

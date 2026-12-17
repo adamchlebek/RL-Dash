@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { checkUploadKey } from '@/lib/auth';
 import { reanalyzeGame, type ReanalyzeOutcome } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
+import { recalibrateRatings } from '@/lib/ratingCalibration';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -43,6 +44,14 @@ export async function POST(req: Request): Promise<NextResponse> {
     else if (batch.length === MAX_PER_CALL && last) {
         const more = await prisma.game.findFirst({ where: { id: { gt: last } }, select: { id: true } });
         if (more) next = last;
+    }
+    // Finished a full pass: refit the rating calibration on the freshly analysed games.
+    if (!next && results.some((r) => r.status === 'replaced')) {
+        try {
+            await recalibrateRatings({ refit: true });
+        } catch (error) {
+            console.error('reanalyze: rating refit failed', error);
+        }
     }
     return NextResponse.json({ total, done: before + results.length, results, cursor: next });
 }

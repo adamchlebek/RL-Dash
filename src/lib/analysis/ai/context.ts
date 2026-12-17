@@ -111,7 +111,7 @@ export async function playerContext(a: Analysis, playerId: string) {
         winPct: r1(s?.winRate),
         skillAdjustedWinPct: r1(s?.impact),
         ratingRank: ratings.findIndex((x) => x.playerId === playerId) + 1 || null,
-        rating: rr ? { avg: r2(rr.rating), best: r1(rr.best?.rating), worst: r1(rr.worst?.rating), sd: r2(c?.sd), lastFive: rr.form.map(r1), adds: Object.entries(rr.events).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, v]) => `${label(k)} +${r2(v)}/game`), costs: Object.entries(rr.events).filter(([, v]) => v < 0).sort((x, y) => x[1] - y[1]).slice(0, 3).map(([k, v]) => `${label(k)} ${r2(v)}/game`) } : null,
+        rating: rr ? { avg: r2(rr.rating), rankedOn: r2(rr.adjusted), best: r1(rr.best?.rating), worst: r1(rr.worst?.rating), sd: r2(c?.sd), lastFive: rr.form.map(r1), adds: Object.entries(rr.events).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, v]) => `${label(k)} +${r2(v)}/game`), costs: Object.entries(rr.events).filter(([, v]) => v < 0).sort((x, y) => x[1] - y[1]).slice(0, 3).map(([k, v]) => `${label(k)} ${r2(v)}/game`) } : null,
         form: f ? { status: f.status, recentGames: f.recent.games, recentRating: r2(f.recent.rating), recentWins: f.recent.wins, before: r2(f.before?.rating), evidence: ev(f.evidence), streak: f.streak } : null,
         archetype: arch ? { name: arch.name, blurb: arch.blurb } : null,
         standout: st?.traits.map((t) => `${t.label} ${t.z > 0 ? '+' : ''}${r1(t.z)}σ vs group (${t.display})`),

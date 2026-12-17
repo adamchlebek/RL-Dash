@@ -2,9 +2,13 @@ import Link from 'next/link';
 import type { RatingRow } from '@/lib/insights';
 import {
     DEFAULT_CALIBRATION,
+    GOAL_BLAME_CAP,
     RATING_EVENT,
     RATING_EVENTS,
+    RATING_PRIOR_GAMES,
     RATING_SCALE,
+    RATING_SHRINK_INFO,
+    RATING_TARGET_MEAN,
     ratingBand,
     type RatingCalibration
 } from '@/lib/rating';
@@ -43,7 +47,10 @@ export function RatingRanking({
         <div className="flex flex-col gap-4">
             <div className="panel overflow-hidden">
                 <div className="border-line text-fg-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-3 text-[13px]">
-                    <span>Average match rating out of 10 · at least {minGames} games to rank</span>
+                    <span className="inline-flex items-center gap-1.5">
+                        Average match rating out of 10, adjusted for games played · at least {minGames} games to rank
+                        <InfoTip text={RATING_SHRINK_INFO} />
+                    </span>
                     <span className="ml-auto flex items-center gap-3 text-[12px]">
                         <span className="inline-flex items-center gap-1.5">
                             <span className="bg-loss h-2 w-2 rounded-sm" /> took away
@@ -56,7 +63,7 @@ export function RatingRanking({
                 <ol>
                     {[...ranked, ...unranked].map((r, i) => {
                         const isRanked = i < ranked.length;
-                        const band = ratingBand(r.rating);
+                        const band = ratingBand(r.adjusted);
                         const entries = Object.entries(r.events);
                         const ups = entries
                             .filter(([, v]) => v > 0.005)
@@ -169,12 +176,18 @@ export function RatingRanking({
                                     </div>
                                 </div>
                                 <div className="flex flex-col items-end gap-1 pt-0.5">
-                                    <RatingPill value={r.rating} size="lg" />
+                                    <RatingPill value={r.adjusted} size="lg" />
                                     <span
                                         className="text-[11.5px] font-medium"
                                         style={{ color: band.color }}
                                     >
                                         {band.label}
+                                    </span>
+                                    <span
+                                        className="text-fg-3 text-[11px]"
+                                        title={`Plain average over ${r.games} games. The big number is adjusted toward ${RATING_TARGET_MEAN.toFixed(1)} for small samples (as if ${RATING_PRIOR_GAMES} ordinary games were added) and is what the ranking uses.`}
+                                    >
+                                        avg <span className="num">{r.rating.toFixed(2)}</span>
                                     </span>
                                     {r.best && (
                                         <Link
@@ -210,7 +223,10 @@ export function RatingRanking({
                             scoring next versus theirs; goals, assists and saves add their own
                             credit; mistakes on and off the ball are charged at the moment they
                             happen. Tap any rating in a game to see every moment. Your ranking is
-                            your average over all your games.
+                            your average over all your games, adjusted toward{' '}
+                            {RATING_TARGET_MEAN.toFixed(1)} as if you&apos;d also played{' '}
+                            {RATING_PRIOR_GAMES} ordinary games, so a few big games can&apos;t top
+                            the table on their own (your plain average is shown under it).
                         </p>
                     </div>
 
@@ -240,10 +256,19 @@ export function RatingRanking({
 
                     <ul className="text-fg-3 border-line flex flex-col gap-1.5 border-t pt-3 text-[12px] leading-relaxed">
                         <li>
-                            It calibrates itself from all{' '}
-                            {calibration.n ? `${calibration.n} player-games` : 'games'} in the
-                            group, so an ordinary game stays around 7.0 as players and games are
-                            added.
+                            It&apos;s calibrated on{' '}
+                            {calibration.n ? `${calibration.n} player-games` : 'the games'} in the
+                            group so an ordinary game is about {RATING_TARGET_MEAN.toFixed(1)}{' '}
+                            (&ldquo;Solid&rdquo;). The calibration stays put as games are added, so
+                            your old ratings don&apos;t shift, and is refitted only when the rating
+                            model changes or the group doubles in size.
+                        </li>
+                        <li>
+                            One goal against costs any one player at most{' '}
+                            <span className="num">
+                                {Math.abs(GOAL_BLAME_CAP * calibration.scale).toFixed(2)}
+                            </span>
+                            , everything in its build-up together.
                         </li>
                         <li>
                             Overtime is scaled back to five minutes, so long games aren&apos;t

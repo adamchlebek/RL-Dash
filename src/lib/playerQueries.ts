@@ -2,7 +2,7 @@ import { cache } from 'react';
 import { prisma } from './prisma';
 import { BOOST_PADS, nearestPad } from './field';
 import type { GameRef, StatRecord, Who } from './aggregate';
-import { RATING_TYPICAL, rateGame } from './rating';
+import { RATING_TYPICAL, rateGame, shrunkRating } from './rating';
 import { getRatingCalibration } from './ratingCalibration';
 
 /**
@@ -696,6 +696,14 @@ export const getPlayerProfile = cache(async (id: string) => {
     };
 
     const ratingMean = meanOf((l) => l.rating);
+    // Ranked on the average shrunk toward an ordinary game for small samples (shrunkRating).
+    const ratingN = new Map<string, number>();
+    for (const l of lines) if (l.rating != null) ratingN.set(l.playerId, (ratingN.get(l.playerId) ?? 0) + 1);
+    const ratingAdjusted = (pid: string) => {
+        const m = ratingMean(pid);
+        const n = ratingN.get(pid) ?? 0;
+        return m == null ? null : shrunkRating(m * n, n);
+    };
     const ratedGames: RatedGame[] = myLines
         .filter((l) => l.rating != null)
         .map((l) => ({ gameId: l.gameId, gp: l.id, at: l.game.playedAt.toISOString(), rating: l.rating!, won: l.won, score: l.score, goals: l.goals, assists: l.assists, saves: l.saves }));
@@ -719,7 +727,9 @@ export const getPlayerProfile = cache(async (id: string) => {
     for (const a of pool) for (const [k, v] of Object.entries(avgEvents(a.id))) groupEvents[k] = (groupEvents[k] ?? 0) + v / pool.length;
     const totalOf = (ev: Record<string, number>, sign: 1 | -1) => Object.values(ev).reduce((t, v) => (Math.sign(v) === sign ? t + v : t), 0);
     const rating = {
-        stat: vs('rating', 'Rating', (a) => ratingMean(a.id), (v) => v.toFixed(1)),
+        stat: vs('rating', 'Rating', (a) => ratingAdjusted(a.id), (v) => v.toFixed(1)),
+        /** Plain average over their rated games (stat.value is the adjusted one the ranking uses). */
+        plain: ratingMean(id),
         games: ratedGames,
         best: byRating[0] ? { ...byRating[0], game: ref(byRating[0].gameId) } : null,
         worst: byRating.length > 1 ? { ...byRating.at(-1)!, game: ref(byRating.at(-1)!.gameId) } : null,

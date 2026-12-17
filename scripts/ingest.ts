@@ -5,6 +5,10 @@
  *   npx tsx scripts/ingest.ts <file-or-folder>... [--replace]
  *   npx tsx scripts/ingest.ts --reanalyze        # re-run every stored game
  *   npx tsx scripts/ingest.ts --reingest         # rebuild rows from stored analysis JSON (no parsing)
+ *   npx tsx scripts/ingest.ts --refit            # just refit the rating calibration and rewrite ratings
+ *
+ * The rating calibration is refitted after --reanalyze / --reingest / --refit,
+ * otherwise only when it's due (see ratingCalibration.ts).
  *
  * Same rule as uploads: only private matches from 2026 onward are kept.
  */
@@ -90,8 +94,10 @@ async function main() {
 
 main()
     .then(async () => {
-        const { calibration, updated } = await recalibrateRatings({ force: flag('--reingest') || flag('--reanalyze') });
-        console.log(`rating calibration: start ${calibration.start}, scale ${calibration.scale} (${calibration.n} player-games) · ${updated} ratings updated`);
+        const { calibration, updated, refitted } = await recalibrateRatings({ refit: flag('--reingest') || flag('--reanalyze') || flag('--refit') });
+        console.log(
+            `rating calibration${refitted ? ` refitted (${refitted})` : ' kept'}: start ${calibration.start}, scale ${calibration.scale} (${calibration.n} player-games, model v${calibration.model ?? '?'}) · ${updated} ratings updated`
+        );
     })
     .catch((e) => {
         console.error(e);

@@ -10,7 +10,7 @@
 import { cache } from 'react';
 import { prisma } from './prisma';
 import { FINISH, GOAL_STYLES, VICTIM_STYLES, tagValue, type FinishDim, type GoalShot, type GoalStyle, type VictimStyle } from './goalStyle';
-import { rateGame } from './rating';
+import { rateGame, shrunkRating } from './rating';
 import { getRatingCalibration } from './ratingCalibration';
 
 /** A gap longer than this between games starts a new session. */
@@ -803,8 +803,10 @@ export interface RatingRow {
     name: string;
     img: string | null;
     games: number;
-    /** Average match rating out of 10. */
+    /** Average match rating out of 10 (plain mean over their games). */
     rating: number;
+    /** Average shrunk toward an ordinary game for small samples (shrunkRating): what the ranking sorts by. */
+    adjusted: number;
     /** Average points per game each event added or cost, by RATING_EVENTS key. */
     events: Record<string, number>;
     /** Average total of the positives / negatives per game. */
@@ -853,7 +855,7 @@ export async function getRatingBreakdown(teamSize?: number): Promise<RatingRow[]
         const res = rateGame(l, l.game.duration, cal);
         let r = map.get(l.playerId);
         if (!r) {
-            r = { playerId: l.playerId, name: l.player.name, img: l.player.imageUrl, games: 0, rating: 0, events: {}, plus: 0, minus: 0, best: null, worst: null, form: [], n: 0, sum: 0, ratings: [] };
+            r = { playerId: l.playerId, name: l.player.name, img: l.player.imageUrl, games: 0, rating: 0, adjusted: 0, events: {}, plus: 0, minus: 0, best: null, worst: null, form: [], n: 0, sum: 0, ratings: [] };
             map.set(l.playerId, r);
         }
         r.n++;
@@ -868,7 +870,7 @@ export async function getRatingBreakdown(teamSize?: number): Promise<RatingRow[]
     return [...map.values()]
         .map(({ n, sum, ratings, ...r }) => {
             for (const k of Object.keys(r.events)) r.events[k] /= n;
-            return { ...r, games: n, rating: sum / n, plus: r.plus / n, minus: r.minus / n, form: ratings.slice(-5) };
+            return { ...r, games: n, rating: sum / n, adjusted: shrunkRating(sum, n), plus: r.plus / n, minus: r.minus / n, form: ratings.slice(-5) };
         })
-        .sort((a, b) => b.rating - a.rating);
+        .sort((a, b) => b.adjusted - a.adjusted);
 }

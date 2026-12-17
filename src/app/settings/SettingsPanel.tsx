@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
-import { Database, ImageIcon, KeyRound, Lock, RefreshCw, Trash2 } from 'lucide-react';
+import { Activity, Database, ImageIcon, KeyRound, Lock, RefreshCw, Trash2 } from 'lucide-react';
 import { useUploads } from '@/components/upload/UploadProvider';
 import { KeyForm } from '@/components/upload/UploadTray';
 import { SectionTitle } from '@/components/overview/Cards';
@@ -105,6 +105,7 @@ export function SettingsPanel(): React.ReactElement {
                     <Overview status={status} />
                     <Avatars status={status} call={call} onDone={load} />
                     <Reanalyze total={status.counts.games} call={call} onDone={load} />
+                    <Recalibrate rating={status.rating} call={call} onDone={load} />
                     <DeleteGames games={status.games} call={call} onDone={load} />
                 </>
             )}
@@ -288,6 +289,54 @@ function Reanalyze({ total, call, onDone }: { total: number; call: Call; onDone:
                         ))}
                     </ul>
                 )}
+            </div>
+        </section>
+    );
+}
+
+function Recalibrate({ rating, call, onDone }: { rating: Status['rating']; call: Call; onDone: () => void }): React.ReactElement {
+    const [running, setRunning] = useState(false);
+    const [summary, setSummary] = useState<string | null>(null);
+    const stale = rating.model !== rating.currentModel;
+
+    const run = async () => {
+        setRunning(true);
+        setSummary(null);
+        try {
+            const r = await call<{ start: number; scale: number; n: number; updated: number }>('/api/admin/recalibrate', { method: 'POST' });
+            setSummary(`Refitted on ${plural(r.n, 'player-game')}: start ${r.start.toFixed(2)}, scale ${r.scale.toFixed(3)} · ${plural(r.updated, 'rating')} changed.`);
+            toast.success('Rating calibration refitted');
+            onDone();
+        } catch (error) {
+            if (!(error instanceof Unauthorized)) {
+                setSummary(`Failed: ${error instanceof Error ? error.message : 'request failed'}`);
+                toast.error('Refit failed');
+            }
+        } finally {
+            setRunning(false);
+        }
+    };
+
+    return (
+        <section>
+            <SectionTitle icon={<Activity />} tone="violet" title="Rating calibration" sub="Where every game starts and how much each point is worth" />
+            <div className="panel flex flex-col gap-4 p-5">
+                <div className="flex flex-wrap items-center gap-3">
+                    <button onClick={run} disabled={running} className={primary}>
+                        <RefreshCw className={cn('h-3.5 w-3.5', running && 'animate-spin')} />
+                        {running ? 'Refitting…' : 'Refit rating calibration'}
+                    </button>
+                    <span className="num text-[13px] text-fg-3">
+                        start {rating.start.toFixed(2)} · scale {rating.scale.toFixed(3)} · {plural(rating.n, 'player-game')} · model v{rating.model ?? '?'}
+                        {rating.fittedAt ? ` · fitted ${format(new Date(rating.fittedAt), 'MMM d, yyyy')}` : ''}
+                    </span>
+                </div>
+                <p className="text-[13px] text-fg-3">
+                    The calibration stays fixed so ratings don&apos;t shift every time someone uploads. It refits by itself when the rating model changes or the
+                    number of rated games doubles, and after a full re-analysis. Refitting rewrites every stored rating.
+                    {stale && ` The current model is v${rating.currentModel}: re-analyze games so they're rated with it, which refits at the end.`}
+                </p>
+                {summary && <p className="text-[13px] text-fg-2">{summary}</p>}
             </div>
         </section>
     );

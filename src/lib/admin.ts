@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
-import { recalibrateRatings } from './ratingCalibration';
+import { getRatingCalibration, recalibrateRatings } from './ratingCalibration';
+import { RATING_MODEL_VERSION } from './rating';
 import { refreshSteamAvatars, type AvatarRefreshResult } from './avatars';
 import { analyzeReplay } from './parser/analyze';
 import { guidOf, ingestAnalysis } from './ingest';
@@ -25,7 +26,7 @@ export async function afterIngest(gameId: string): Promise<void> {
     } catch (error) {
         console.warn(`afterIngest ${gameId}: avatar refresh failed`, error);
     }
-    // Keep the 10-point rating calibrated to the whole group (cheap when nothing moved).
+    // Rate against the stored calibration; refits only when it's due (model change, group doubled).
     try {
         await recalibrateRatings();
     } catch (error) {
@@ -77,7 +78,7 @@ export async function deleteGame(id: string): Promise<boolean> {
 }
 
 export async function adminStatus() {
-    const [games, players, events, withoutPicture, versions, recent] = await Promise.all([
+    const [games, players, events, withoutPicture, versions, recent, cal] = await Promise.all([
         prisma.game.count(),
         prisma.player.count(),
         prisma.gameEvent.count(),
@@ -95,14 +96,16 @@ export async function adminStatus() {
                 orangeScore: true,
                 players: { select: { name: true, team: true }, orderBy: [{ team: 'asc' }, { score: 'desc' }] }
             }
-        })
+        }),
+        getRatingCalibration()
     ]);
     return {
         storage: storageBackend,
         steamApiKey: !!process.env.STEAM_API_KEY,
         counts: { games, players, events, withoutPicture },
         versions: versions.map((v) => ({ parser: v.parser, analysisVersion: v.analysisVersion, games: v._count._all })),
-        games: recent
+        games: recent,
+        rating: { start: cal.start, scale: cal.scale, n: cal.n, model: cal.model ?? null, currentModel: RATING_MODEL_VERSION, fittedAt: cal.fittedAt ?? null }
     };
 }
 

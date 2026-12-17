@@ -26,7 +26,10 @@ export interface Car {
     boost: number;
     present: boolean;
     boosting: boolean;
+    /** Parser heuristic: near the floor, or hugging a wall / the ceiling with little vertical speed. */
     grounded: boolean;
+    /** A dodge (flip) is active. */
+    dodging: boolean;
 }
 
 export interface Ball {
@@ -122,7 +125,8 @@ export class FrameTrack {
             boost: c[o + 6],
             present: (f & 1) === 1,
             boosting: (f & 2) === 2,
-            grounded: (f & 4) === 4
+            grounded: (f & 4) === 4,
+            dodging: (f & 8) === 8
         };
     }
 
