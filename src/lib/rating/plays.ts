@@ -122,8 +122,8 @@ export const RATING_WEIGHTS = {
      * chance-and-finish credit, the same for shots whether they go in or not, carries more of it.
      */
     goalBase: 0.3,
-    /** Share of goalBase the scorer keeps for touching in a ball that was already going in (the striker gets the rest). */
-    stolenShare: 0.5,
+    /** Share of goalBase the scorer keeps for touching in a ball that was already going in (the striker gets a full goal's credit). */
+    stolenShare: 0.4,
     goalChance: 0.3,
     goalFinish: 0.25,
     gameWinner: 0.15,
@@ -821,12 +821,13 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         const lastAny = [...touches].reverse().find((y) => y.t <= g.t + 0.1 && y.t >= g.t - 8);
         const og = !!lastAny && lastAny.team !== g.team && isOwnGoal(lastAny, g.team);
         const credit = W.goalBase + W.goalChance * clamp01(q) + W.goalFinish * clamp01(post - q);
-        // v8: a "stolen" goal. The ball was already going in before the scorer's touch (its
+        // v9: a "stolen" goal. The ball was already going in before the scorer's touch (its
         // "without your touch" path crosses the opponents' goal line within 3 s with no
-        // defender in the way), so the touch added nothing: the scorer keeps half the goal
-        // base and no chance/finish credit, and the teammate whose strike it was gets the goal
-        // credit for that strike (the other half of the base + their chance + finish). A ball
-        // that WASN'T going in and gets touched in is a normal goal.
+        // defender in the way), so the touch added nothing: the scorer keeps a small share of
+        // the goal base and no chance/finish credit, and the teammate whose strike it was gets
+        // the full goal credit for that strike (base + their chance + finish) and any
+        // game-winner / equalizer bonus, as if they'd scored it. A ball that WASN'T going in and
+        // gets touched in is a normal goal.
         // Only a teammate's strike counts: the last touch before the scorer's was a teammate's and
         // it sent the ball on its way into the net (touching in your own shot or dribble is your goal).
         const prev = touch ? [...touches].reverse().find((y) => y.t < touch.t - 0.02 && y.t >= touch.t - 4) : undefined;
@@ -841,13 +842,15 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             const q2 = clamp01(prev.pre ?? 0.5);
             const post2 = psxgOf(sb, g.team) ?? postXg(prev) ?? q2;
             stolenFrom.push({ key: prev.key, t: g.t });
-            push({ t: prev.t, k: 'goal', d: W.goalBase * (1 - W.stolenShare) + W.goalChance * q2 + W.goalFinish * clamp01(post2 - q2), p: prev.key, v: r3(q2), why: `stolen${Math.round(clamp01(post2) * 100)}` });
+            push({ t: prev.t, k: 'goal', d: W.goalBase + W.goalChance * q2 + W.goalFinish * clamp01(post2 - q2), p: prev.key, v: r3(q2), why: `stolen${Math.round(clamp01(post2) * 100)}` });
         } else if (!ownGoal) push({ t: touch?.t ?? g.t, k: 'goal', d: og ? W.goalBase : credit, p: g.key, v: r3(q), why: og ? 'og' : `post${Math.round(clamp01(post) * 100)}` });
+        // A stolen goal's game-winner / equalizer bonus goes to the player whose shot it was.
+        const realScorer = stolenFrom.find((x) => x.t === g.t)?.key ?? g.key;
         if (winner != null && g.team === winner) {
             winnerGoals++;
-            if (winnerGoals === loserFinal + 1 && !ownGoal) push({ t: g.t, k: 'decisive', d: W.gameWinner, p: g.key, why: 'winner' });
+            if (winnerGoals === loserFinal + 1 && !ownGoal) push({ t: g.t, k: 'decisive', d: W.gameWinner, p: realScorer, why: 'winner' });
         }
-        if (score[0] === score[1] && !ownGoal) push({ t: g.t, k: 'decisive', d: W.equalizer, p: g.key, why: 'equalizer' });
+        if (score[0] === score[1] && !ownGoal) push({ t: g.t, k: 'decisive', d: W.equalizer, p: realScorer, why: 'equalizer' });
     }
     // v8: the assist is worth more the better the chance it set up (the strike's xG before contact).
     /** Assisting touches, so "Set up chances" doesn't credit the same pass a second time. */
