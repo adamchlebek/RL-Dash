@@ -71,3 +71,36 @@ export const CAM_IDS: readonly CamMode[] = [
 export function isCamMode(v: unknown): v is CamMode {
     return typeof v === 'string' && (CAM_IDS as readonly string[]).includes(v);
 }
+
+/**
+ * A cross-game highlight reel at /reel: clips from any games played back to back in the 3D
+ * viewer (each clip runs CLIP_BEFORE s before `t` to CLIP_AFTER s after, following `player`
+ * when given). Used by the AI chat's compilations and anywhere a list of moments spans games.
+ *
+ *   /reel?c=<gameId>~<t>[~<gamePlayerId>],...&title=<text>
+ */
+export type ReelClip = { gameId: string; t: number; player?: string | null; label?: string };
+
+/** Most clips a reel link carries (URL length and watch time). */
+export const REEL_MAX = 25;
+
+export function reelHref(clips: ReelClip[], title?: string): string {
+    const c = clips
+        .slice(0, REEL_MAX)
+        .map((x) => [x.gameId, x.t.toFixed(2), x.player ?? ''].filter((v, i) => i < 2 || v).join('~'))
+        .join(',');
+    const q = new URLSearchParams({ c });
+    if (title) q.set('title', title.slice(0, 80));
+    return `/reel?${q.toString()}`;
+}
+
+/** Parses reelHref's `c` param; skips malformed entries. */
+export function parseReel(c: string | null | undefined): ReelClip[] {
+    if (!c) return [];
+    return c
+        .split(',')
+        .map((s) => s.split('~'))
+        .filter((p) => p.length >= 2 && /^[0-9a-f-]{8,}$/i.test(p[0]) && Number.isFinite(Number(p[1])))
+        .slice(0, REEL_MAX)
+        .map((p) => ({ gameId: p[0], t: Number(p[1]), player: p[2] || null }));
+}

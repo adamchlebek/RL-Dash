@@ -25,6 +25,26 @@ import { POWER_APM_MORE, POWER_BAND_LEVEL, POWER_MEAN, POWER_SCALE, POWER_MARGIN
 import { CHEM_PILLARS, CHEMISTRY_MORE } from '@/lib/chemistry';
 import { CARD_STATS, CARD_STATS_INFO, ROLES } from '@/lib/playerCard';
 import { duoLine, groupContext, nightContext, playerContext, r1, r2, splitLine } from './context';
+import {
+    CLUTCH_KEYS,
+    FINISH_TAGS,
+    GAME_SORTS,
+    GOAL_PRESETS,
+    GOAL_SORTS,
+    GOAL_STYLE_KEYS,
+    MOMENT_KINDS,
+    MOMENT_SORTS,
+    findGames,
+    findGoals,
+    findMoments,
+    gameDetail,
+    headToHead,
+    playerStreaks,
+    playerTrend,
+    dayIn,
+    type Ctx
+} from './search';
+import { QUERY_EXAMPLES, QUERY_FNS, QUERY_OPS, QUERY_SETS, describeFields, fieldList, runQuery } from './query';
 
 /* ───────────────────────── shared UI shapes ───────────────────────── */
 
@@ -145,7 +165,6 @@ export interface UiNight {
 /* ───────────────────────── helpers ───────────────────────── */
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-const day = (d: Date) => d.toISOString().slice(0, 10);
 
 /** The model sees everything except the `ui` payload. */
 function forModel({ output }: { output: unknown }): { type: 'json'; value: JSONValue } {
@@ -218,9 +237,21 @@ const RECORD_LABEL: Record<string, Record<string, string>> = {
 const RECORD_GROUP: Record<string, string> = { singleGame: 'Single game', goals: 'Goals', games: 'Games', streaks: 'Career' };
 const RECORD_HIGHLIGHTS = ['singleGame.goals', 'singleGame.saves', 'singleGame.rating', 'singleGame.hardestHit', 'games.biggestComeback', 'streaks.winStreak'];
 
+/** Which games a search covers; every field optional. */
+const SCOPE = {
+    from: z.string().optional().describe('YYYY-MM-DD, inclusive'),
+    to: z.string().optional().describe('YYYY-MM-DD, inclusive'),
+    night: z.number().int().min(0).max(200).optional().describe('One night: 0 = the latest, 1 = the one before…'),
+    gameId: z.string().optional().describe('One game (ids from findGames / gameDetail)'),
+    mode: z.enum(['1v1', '2v2', '3v3']).optional(),
+    lastGames: z.number().int().min(1).max(500).optional().describe('Only the latest N games')
+};
+
 /* ───────────────────────── tools ───────────────────────── */
 
-export function buildTools(a: Analysis) {
+export function buildTools(a: Analysis, opts: { tz?: string } = {}) {
+    const tz = opts.tz ?? 'America/Chicago';
+    const day = (d: Date) => dayIn(tz, d);
     const find = (name: string) => {
         const n = norm(name);
         if (!n) return null;
@@ -237,6 +268,7 @@ export function buildTools(a: Analysis) {
         return { id, name: p?.name ?? '?', img: p?.img ?? null };
     };
     const minGames = minGamesFor(a.players.map((p) => p.games));
+    const ctx: Ctx = { find, whoOf, names: a.players.map((p) => p.name).join(', '), tz };
 
     /** One board from the analysis' per-game means (per 5 minutes / shares). */
     const featureBoard = (stat: string, lowestFirst: boolean): UiBoard => {
@@ -375,8 +407,8 @@ export function buildTools(a: Analysis) {
                 if (pick === 'best') g = games.reduce((x, y) => ((y.rating ?? 0) > (x.rating ?? 0) ? y : x));
                 if (pick === 'worst') g = games.reduce((x, y) => ((y.rating ?? 10) < (x.rating ?? 10) ? y : x));
                 if (pick === 'date' && date) {
-                    const hit = games.find((x) => x.game.playedAt.toISOString().slice(0, 10) === date);
-                    if (!hit) return { error: `${p.name} has no game on ${date}.`, recent: games.slice(0, 8).map((x) => x.game.playedAt.toISOString().slice(0, 10)), ui: null };
+                    const hit = games.find((x) => day(x.game.playedAt) === date);
+                    if (!hit) return { error: `${p.name} has no game on ${date}.`, recent: games.slice(0, 8).map((x) => day(x.game.playedAt)), ui: null };
                     g = hit;
                 }
                 const info = await gameRatingInfo(g.gameId, p.id);
@@ -386,14 +418,14 @@ export function buildTools(a: Analysis) {
                 const line = (x: { label: string; count: number; points: number }) => ({ line: x.label, times: x.count || undefined, points: r2(x.points) });
                 return {
                     player: p.name,
-                    date: g.game.playedAt.toISOString().slice(0, 10),
+                    date: day(g.game.playedAt),
                     result: `${own > opp ? 'won' : 'lost'} ${own}-${opp}`,
                     rating: r1(info.rating),
                     start: r2(info.breakdown.start),
                     added: info.breakdown.plus.map(line),
                     takenAway: info.breakdown.minus.map(line),
                     note: 'start + added + takenAway = rating (before rounding and the 1–10 clamp). The game page lists every moment.',
-                    recent: games.slice(0, 8).map((x) => ({ date: x.game.playedAt.toISOString().slice(0, 10), rating: r1(x.rating) })),
+                    recent: games.slice(0, 8).map((x) => ({ date: day(x.game.playedAt), rating: r1(x.rating) })),
                     ui: null
                 };
             }
@@ -837,6 +869,204 @@ export function buildTools(a: Analysis) {
                         };
                 }
             }
+        }),
+
+        findGoals: tool({
+            description: `Search every goal ever scored and build a clip compilation: a card listing each goal (who, how, mph, xG, date) linking into the 3D viewer at that moment, with a "Watch all in 3D" reel button. Use for any "compilation / montage / reel / clips / show me / every / all the … goals" request, and for questions about specific goals (fastest, slowest, luckiest, someone's best). Filters combine (AND). Speeds are ball speed crossing the line in mph. xg = the chance before the strike (0–1), psxg = after the strike (post-shot). Presets: poop = poop shots / soft / trickler / dribbler / slow scrappy goals (${'tagged poop shot, or under 34 mph from a chance under 50% xG, or under 40 mph from under 15% xG'}), sorted slowest first; banger = 60+ mph, fastest first; lucky = under 12% xG or deflected, luckiest first; sitter = 60%+ xG, tap-ins, empty nets. Styles (any of): ${GOAL_STYLE_KEYS.join(', ')}. finish tags (all of): height/side/power/range/angle/strike/touch/build/def/path, e.g. strike:aerial, build:kickoff, def:open, path:ceiling. clutch (any of): gwg (game winner), equalizer, go_ahead, late (last minute, close game), ot (overtime winner). Own goals: with a scorer they're excluded unless ownGoals='only' (then the scorer is who put it in their own net).`,
+            inputSchema: z.object({
+                scorer: z.string().optional(),
+                assister: z.string().optional(),
+                teammate: z.string().optional().describe('Scorer had this player on their team'),
+                opponent: z.string().optional().describe('Scored against a team with this player'),
+                preset: z.enum(GOAL_PRESETS).optional(),
+                styles: z.array(z.enum(GOAL_STYLE_KEYS)).optional(),
+                finish: z.array(z.enum(FINISH_TAGS)).optional(),
+                clutch: z.array(z.enum(CLUTCH_KEYS)).optional(),
+                assisted: z.boolean().optional().describe('true = assisted only, false = solo only'),
+                minMph: z.number().optional(),
+                maxMph: z.number().optional(),
+                minXg: z.number().min(0).max(1).optional(),
+                maxXg: z.number().min(0).max(1).optional(),
+                minPsxg: z.number().min(0).max(1).optional(),
+                maxPsxg: z.number().min(0).max(1).optional(),
+                ownGoals: z.enum(['include', 'exclude', 'only']).optional(),
+                deflected: z.boolean().optional(),
+                ...SCOPE,
+                sort: z.enum(GOAL_SORTS).optional().describe('Default: recent (or the preset order). luckiest = lowest xG, best_chance = highest xG'),
+                limit: z.number().int().min(1).max(50).optional().describe('Rows you see (default 12); the card always carries up to 25 clips')
+            }),
+            toModelOutput: forModel,
+            execute: async (q) => findGoals(ctx, q)
+        }),
+
+        findMoments: tool({
+            description: `Search every non-goal moment and build a clip compilation card (each clip links into the 3D viewer, plus a "Watch all in 3D" reel button and a per-player tally). Kinds: save, clutch_save (stopped a 50%+ chance or last minute/OT of a close game: "epic/clutch/best saves"), shot, open_net_miss (big chances and open nets missed: "sitters missed"), whiff (swung and missed), costly_whiff (whiff that led to a goal), demo, revenge_demo (demoed back the player who just demoed you), own_goal, bump, flip_reset, air_dribble, flick, musty_flick, double_tap, one_timer, wall_shot, center, pass, pass_chain (team passing plays, 2+ passes), fifty (50/50s), kickoff_fifty (kickoff challenges), hard_hit (hardest touches by ball speed), and rating moments: double_commit, error (mistake leading to a shot/goal), caught_out (caught upfield on a goal), turnover, big_play (the biggest rating swings up), blunder (biggest swings down). player = who did it; target = the other one involved (demo/bump victim, pass receiver, shooter they saved from, 50/50 opponent). biggest = most dangerous save/shot/miss, hardest hit, longest chain, biggest rating swing, quickest revenge. Also answers "who whiffs / misses / demos the most" via byPlayer.`,
+            inputSchema: z.object({
+                kind: z.enum(MOMENT_KINDS),
+                player: z.string().optional(),
+                target: z.string().optional(),
+                minXg: z.number().min(0).max(1).optional().describe('Saves/shots/misses/whiffs: at least this chance (0–1)'),
+                ...SCOPE,
+                sort: z.enum(MOMENT_SORTS).optional(),
+                limit: z.number().int().min(1).max(50).optional()
+            }),
+            toModelOutput: forModel,
+            execute: async (q) => findMoments(ctx, q)
+        }),
+
+        findGames: tool({
+            description:
+                'Find games: by who played (side = teammates on one side, opponents = the other side, played = anywhere), result for the first side/played player, overtime, comebacks (won from 2+ down), margin, total goals, dates/night/mode; sorted (recent, oldest, biggest_margin = blowouts, closest, most_goals, fewest_goals, longest, best_rating, worst_rating). Returns the record and a games card (each links to its page and the 3D viewer). Game ids it returns can be passed to gameDetail / findGoals / findMoments.',
+            inputSchema: z.object({
+                side: z.array(z.string()).max(3).optional(),
+                opponents: z.array(z.string()).max(3).optional(),
+                played: z.array(z.string()).max(6).optional(),
+                result: z.enum(['win', 'loss']).optional(),
+                overtime: z.boolean().optional(),
+                comeback: z.boolean().optional(),
+                minMargin: z.number().int().optional(),
+                maxMargin: z.number().int().optional(),
+                minGoals: z.number().int().optional().describe('Both teams combined'),
+                ...SCOPE,
+                sort: z.enum(GAME_SORTS).optional(),
+                limit: z.number().int().min(1).max(50).optional()
+            }),
+            toModelOutput: forModel,
+            execute: async (q) => findGames(ctx, q)
+        }),
+
+        gameDetail: tool({
+            description:
+                "Everything about ONE game: score, xG, threat share by half (momentum), every goal with clock time, style and speed, each player's box score and rating with their top rating adds/costs, and the biggest plays and worst moments. Shows a game card with every goal and moment linked into the 3D viewer. Pick by gameId, or night (0 = latest) + n (game number in that night, default its last game), or date, or player + pick best/worst. No arguments = the latest game.",
+            inputSchema: z.object({
+                gameId: z.string().optional(),
+                night: z.number().int().min(0).max(200).optional(),
+                n: z.number().int().min(1).max(40).optional(),
+                date: z.string().optional().describe('YYYY-MM-DD'),
+                player: z.string().optional(),
+                pick: z.enum(['best', 'worst', 'latest']).optional()
+            }),
+            toModelOutput: forModel,
+            execute: async (q) => gameDetail(ctx, q)
+        }),
+
+        headToHead: tool({
+            description: 'Two players as OPPONENTS: record, their goals, average rating and demos on each other in those games, and the recent games (card). For as-teammates use pair.',
+            inputSchema: z.object({ a: z.string(), b: z.string(), ...SCOPE }),
+            toModelOutput: forModel,
+            execute: async ({ a: x, b: y, ...scope }) => headToHead(ctx, x, y, scope)
+        }),
+
+        playerTrend: tool({
+            description: `One stat over time for 1–4 players, per night (default), per game or per month: "is X improving", "Y's saves lately", "rating by night". Stats: ${CATALOG.map((s) => s.slug).join(', ')}. Shows a trend chart.`,
+            inputSchema: z.object({
+                names: z.array(z.string()).min(1).max(4),
+                stat: z.enum(CATALOG.map((s) => s.slug) as [string, ...string[]]),
+                by: z.enum(['night', 'game', 'month']).optional(),
+                last: z.number().int().min(2).max(40).optional().describe('How many nights/games/months (default 12)')
+            }),
+            toModelOutput: forModel,
+            execute: async ({ names, stat, by, last }) => playerTrend(ctx, names, stat, by ?? 'night', last ?? 12)
+        }),
+
+        compare: tool({
+            description: 'Compare 2–4 named players on up to 4 stats side by side (same stats as leaderboard; e.g. defense = saves, defThird, behind, lastBack; attack = goals, shots, xg). Shows a board with only those players.',
+            inputSchema: z.object({ names: z.array(z.string()).min(2).max(4), stats: z.array(z.enum(STAT_KEYS)).min(1).max(4) }),
+            toModelOutput: forModel,
+            execute: async ({ names, stats }) => {
+                const ps = names.map((n) => ({ n, p: find(n) }));
+                const miss = ps.find((x) => !x.p);
+                if (miss) return { ...unknown(miss.n), ui: null };
+                const ids = new Set(ps.map((x) => x.p!.id));
+                const boards = (
+                    await Promise.all([...new Set(stats)].map((k) => (FEATURE[k] || k === 'rating' || k === 'winRate' || k === 'skillAdjustedWin' ? featureBoard(k, false) : catalogBoard(k, false))))
+                )
+                    .filter((b): b is UiBoard => b != null)
+                    .map((b): UiBoard => {
+                        const rows = [...b.rows.map(({ rank: _r, tied: _t, ...r }) => (void _r, void _t, r)), ...b.few.map((f) => ({ ...f, value: Number.NaN }))].filter((r) => ids.has(r.id));
+                        const known = rows.filter((r) => Number.isFinite(r.value));
+                        const fromFew = b.few.filter((f) => ids.has(f.id));
+                        return { ...b, rows: rank(known), few: fromFew };
+                    });
+                return {
+                    boards: boards.map((b) => ({
+                        stat: `${b.label} (${b.unit})`,
+                        order: b.asc ? 'lowest is best' : 'highest is best',
+                        rows: b.rows.map((r) => ({ name: r.name, games: r.games, value: r.display })),
+                        ...(b.few.length ? { tooFewGames: b.few.map((r) => `${r.name} ${r.display} (${r.games}g)`) } : {})
+                    })),
+                    ui: { boards, focusId: null }
+                };
+            }
+        }),
+
+        rankings: tool({
+            description: "Power rankings: everyone's Power (1–99 group overall), its 80% likely range, rank range, chance of being #1, team impact in goals a game. For 'who's the best overall / power rankings / tiers'. Shows a board.",
+            inputSchema: z.object({}),
+            toModelOutput: forModel,
+            execute: async () => {
+                const rows = a.power.rows.filter((r) => r.power != null).sort((x, y) => (y.power ?? 0) - (x.power ?? 0));
+                const board: UiBoard = {
+                    key: 'power',
+                    label: 'Power',
+                    unit: '1–99',
+                    slug: null,
+                    asc: false,
+                    rows: rank(
+                        rows.map((r) => {
+                            const b = a.power.bands[r.playerId];
+                            return { ...whoOf(r.playerId), games: r.games, value: r.power ?? 0, display: `${r.power}${r.early ? '*' : ''}`, total: b ? `${b.low}–${b.high}` : undefined };
+                        })
+                    ),
+                    few: a.power.rows.filter((r) => r.power == null).map((r) => ({ ...whoOf(r.playerId), games: r.games, display: `needs ${r.needs}` })),
+                    minGames: a.power.minGames
+                };
+                return {
+                    note: 'Power is relative to this group. Players whose ranges overlap are too close to call. * = early (few games).',
+                    rows: rows.map((r) => {
+                        const b = a.power.bands[r.playerId];
+                        return { name: whoOf(r.playerId).name, power: r.power, games: r.games, early: r.early || undefined, range80: b ? `${b.low}–${b.high}` : undefined, rankRange: b ? `#${b.rankLow}–#${b.rankHigh}` : undefined, chanceNo1: b ? `${Math.round(b.pTop * 100)}%` : undefined, teamImpact: r2(r.apm) };
+                    }),
+                    ui: { boards: [board], focusId: null }
+                };
+            }
+        }),
+
+        query: tool({
+            description: `General structured query for ANY question no other tool answers exactly (records with conditions, splits, "highest X in a Y", averages by weekday/teammate/opponent, counts). from = playerGames (one row per player per game), games (one row per game) or events (one row per event; ALWAYS filter type). where: [{field, op, value}] ANDed; ops ${QUERY_OPS.join(' ')} (on list fields eq/contains = includes all values, in = includes any). Optional groupBy fields + aggregate [{fn: ${QUERY_FNS.join('|')}, field, as}] (+ having on aliases, e.g. games >= 3 for averages) , orderBy [{field or alias, dir}], select extra columns, limit ≤ 50. A min/max aggregate also returns 'at' (where it happened). Names are matched loosely. Weekday/hour/date are local time. Fields — playerGames: ${fieldList('playerGames').join(', ')}. games: ${fieldList('games').join(', ')}. events: ${fieldList('events').join(', ')}. Call describeData for field meanings and examples. Shows a table card with game links (events also get a "Watch all in 3D" reel).`,
+            inputSchema: z.object({
+                from: z.enum(QUERY_SETS),
+                where: z.array(z.object({ field: z.string(), op: z.enum(QUERY_OPS), value: z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))]) })).max(20).optional(),
+                groupBy: z.array(z.string()).max(4).optional(),
+                aggregate: z.array(z.object({ fn: z.enum(QUERY_FNS), field: z.string().optional(), as: z.string() })).max(8).optional(),
+                having: z.array(z.object({ field: z.string(), op: z.enum(QUERY_OPS), value: z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))]) })).max(6).optional(),
+                orderBy: z.array(z.object({ field: z.string(), dir: z.enum(['asc', 'desc']) })).max(4).optional(),
+                select: z.array(z.string()).max(12).optional(),
+                limit: z.number().int().min(1).max(50).optional(),
+                title: z.string().optional().describe('Short card title, e.g. "Highest rating in a loss"')
+            }),
+            toModelOutput: forModel,
+            execute: async (q) => runQuery(ctx, tz, q)
+        }),
+
+        describeData: tool({
+            description: 'Field meanings, ops and worked examples for the query tool. Call it when unsure which field or shape to use. No card.',
+            inputSchema: z.object({ from: z.enum(QUERY_SETS).optional() }),
+            toModelOutput: forModel,
+            execute: async ({ from }) => ({
+                ops: 'eq ne gt gte lt lte in contains. Booleans as true/false. Dates YYYY-MM-DD. weekday Mon..Sun. Lists (teammates, opponents, tags, clutch, blue, orange, winners, losers, players): eq/contains = has all, in = has any, ne = has none.',
+                timeZone: tz,
+                fields: from ? { [from]: describeFields(from) } : Object.fromEntries(QUERY_SETS.map((s) => [s, describeFields(s)])),
+                examples: QUERY_EXAMPLES,
+                ui: null
+            })
+        }),
+
+        streaks: tool({
+            description: "One player's streaks (longest and current win/loss streaks, scoring streaks, games rated 7+ in a row, goal droughts) and career highs (most goals/assists/saves/demos in a game, best and worst rating) with dates. Shows a card.",
+            inputSchema: z.object({ name: z.string() }),
+            toModelOutput: forModel,
+            execute: async ({ name }) => playerStreaks(ctx, name)
         })
     };
 }

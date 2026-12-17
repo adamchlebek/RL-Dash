@@ -188,7 +188,8 @@ const getHallOfShameUncached = cache(async (): Promise<HallOfShame> => {
     const openNetMisses = misses
         .map((e) => {
             const d = (e.data ?? {}) as { xg?: number; xgOnTarget?: number; openNet?: boolean };
-            const xg = Math.max(d.xgOnTarget ?? 0, d.xg ?? 0) || null;
+            // The chance they had before the strike: what a miss is judged on (rating/plays.ts bigChance).
+            const xg = d.xg ?? null;
             return moment(e, `${d.openNet ? 'empty net' : 'big chance'}, ${pct(xg) ?? '?'}`, xg);
         })
         .filter((m): m is ShameMoment => !!m)
@@ -204,7 +205,8 @@ const getHallOfShameUncached = cache(async (): Promise<HallOfShame> => {
 
     const ownGoals = ownGoalEvents
         .map((e): ShameMoment | null => {
-            const id = (e.data as { ownGoalBy?: string } | null)?.ownGoalBy;
+            const od = (e.data ?? {}) as { ownGoalBy?: string; ogDanger?: number | null; ogHeading?: string; ogSpeed?: number };
+            const id = od.ownGoalBy;
             const c = id ? culprits.get(id) : undefined;
             if (!c) return null;
             return {
@@ -213,12 +215,19 @@ const getHallOfShameUncached = cache(async (): Promise<HallOfShame> => {
                 time: e.time,
                 playedAt: e.game.playedAt,
                 who: { playerId: c.playerId, name: c.player.name, img: c.player.imageUrl },
-                xg: null,
-                detail: ''
+                // Avoidability: 1 − the scorers' chance before the touch (an own goal from nothing is the worst).
+                xg: od.ogDanger != null ? 1 - od.ogDanger : null,
+                detail: [
+                    od.ogHeading === 'wide' ? 'going wide' : od.ogHeading === 'safe' ? 'nothing on' : od.ogHeading === 'in' ? 'going in anyway' : null,
+                    od.ogSpeed ? `${Math.round(od.ogSpeed * 0.0223694)} mph` : null
+                ]
+                    .filter(Boolean)
+                    .join(' · ')
             };
         })
         .filter((m): m is ShameMoment => !!m)
-        .sort((a, b) => b.playedAt.getTime() - a.playedAt.getTime());
+        // Worst first: the most avoidable (least danger before the touch), then most recent.
+        .sort((a, b) => (b.xg ?? -1) - (a.xg ?? -1) || b.playedAt.getTime() - a.playedAt.getTime());
 
     const tallyOf = (list: ShameMoment[]): ShameCount[] => {
         const m = new Map<string, ShameCount>();

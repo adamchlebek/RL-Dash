@@ -87,8 +87,12 @@ export const RATING_TARGET_SD = 1.0;
  *     goal credit and any game-winner/equalizer bonus.
  * 10: v9 only checked for a defender in the ball's path; now a defender able to reach it before
  *     the line (time to ball) also makes it a normal goal (redirecting it past them is useful).
+ * 11: big chances / open nets missed judged on the chance before the strike (≥ 50%, or ≥ 30%
+ *     with nobody able to get back to the goal mouth within 1 s and the ball within 3,000 uu),
+ *     not the danger right after it; a ball predicted to go in isn't a miss.
+ *     Own goals: a touch on a ball the prediction already had going into that net is a deflection.
  */
-export const RATING_MODEL_VERSION = 10;
+export const RATING_MODEL_VERSION = 11;
 
 /**
  * A player's average rating, the one number shown everywhere (overview
@@ -539,8 +543,8 @@ export const RATING_EVENTS: RatingEvent[] = [
         category: 'Attacking',
         experimental: 'near-miss halving',
         rule: (s) => `${pts(W.bigMiss, s)} each, ${pts(W.bigMiss / 2, s)} off the woodwork or within a ball’s width`,
-        info: 'Missing a clear chance: very likely to score, or an open net. Hitting the post or only just missing costs half.',
-        more: 'A clear chance that didn’t go in: the ball was very likely to score straight off your touch (60%+), or the net was open (no defender near the goal or between the ball and the posts) and you put it wide. Hitting the post or crossbar, or missing the frame by less than a ball’s width (from the ball prediction), costs half: a near miss is closer to a good finish than a skied one.',
+        info: 'Missing a clear chance: 50%+ before you hit it, or an open net nobody could get back to. Hitting the post or only just missing costs half.',
+        more: 'A clear chance that didn’t go in, judged on the chance you had before you hit it: 50%+ (a big chance), or 30%+ with an open net (the ball close to goal, no defender between it and the posts, and none able to get back to the goal mouth within a second). A shot that was going in until something stopped it isn’t a miss. Hitting the post or crossbar, or missing the frame by less than a ball’s width (from the ball prediction), costs half: a near miss is closer to a good finish than a skied one.',
         color: '#ff7a2e'
     },
     {

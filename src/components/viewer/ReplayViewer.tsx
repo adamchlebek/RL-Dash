@@ -35,11 +35,11 @@ import { createDirector, type Director } from './cameras';
 import { Hud, TEAM_HEX, type HudTrack } from './Hud';
 import { Controls, TYPE_LABEL, type Marker } from './Controls';
 import { cssHex } from './palette';
-import type { CamMode, GameInfo, Moment, RosterPlayer, WatchInitial } from './types';
+import type { CamMode, GameInfo, Moment, ReelControl, RosterPlayer, WatchInitial } from './types';
 import { MONTAGE_CAM, capChapters, montageClip, montageTitle, pickChapters } from './montage';
 import { openFull, useWatchShell } from './shell';
 
-export type { Moment, WatchInitial } from './types';
+export type { Moment, ReelControl, WatchInitial } from './types';
 
 type Focus = { time: number; label: string };
 
@@ -125,6 +125,12 @@ function overtimeStart(frames: PlaybackFrame[]): number | null {
     return i < frames.length ? frames[i]!.time : null;
 }
 
+/** The focus label for a reel clip: the moment at its time ("Alice · goal"), else "Clip". */
+function reelFocusLabel(moments: Moment[], r: ReelControl): string {
+    const near = linkedMoment(moments, r.t, r.player ?? undefined);
+    return near ? label(near) : 'Clip';
+}
+
 export function ReplayViewer({
     gameId,
     hasReplay,
@@ -133,7 +139,8 @@ export function ReplayViewer({
     touches,
     info,
     initial,
-    variant = 'page'
+    variant = 'page',
+    reel
 }: {
     gameId: string;
     hasReplay: boolean;
@@ -148,6 +155,8 @@ export function ReplayViewer({
      * timeline trimmed to the clip, and a light camera bar (the in-app modal).
      */
     variant?: 'page' | 'modal';
+    /** Play one clip of a cross-game reel (src/app/reel), as a montage clip. */
+    reel?: ReelControl;
 }): React.ReactElement {
     const modal = variant === 'modal';
     const shell = useWatchShell();
@@ -162,14 +171,20 @@ export function ReplayViewer({
     );
     /** Clip windows for a montage, on the GameEvent clock. */
     const segs = useMemo(() => chapters.map(montageClip), [chapters]);
-    const montageable = !!initial.montage && chapters.length > 1;
+    const reelRef = useRef(reel);
+    reelRef.current = reel;
+    const montageable = !!reel || (!!initial.montage && chapters.length > 1);
     // A chapter link with a single moment is just that moment's clip.
-    const single = initial.montage && chapters.length === 1 ? chapters[0]! : null;
-    const startClip: [number, number] | null = montageable
-        ? segs[0]!
-        : single
-          ? [single.time - CLIP_BEFORE, single.time + CLIP_AFTER]
-          : initial.clip;
+    const single = !reel && initial.montage && chapters.length === 1 ? chapters[0]! : null;
+    /** Clips in the montage: the reel's (across games) or this game's chapters. */
+    const clipCount = reel ? reel.count : chapters.length;
+    const startClip: [number, number] | null = reel
+        ? reel.clip
+        : montageable
+          ? segs[0]!
+          : single
+            ? [single.time - CLIP_BEFORE, single.time + CLIP_AFTER]
+            : initial.clip;
 
     const frameRef = useRef<HTMLDivElement>(null);
     const stageRef = useRef<HTMLDivElement>(null);
@@ -208,17 +223,22 @@ export function ReplayViewer({
     const [offset, setOffset] = useState(0);
     const [clip, setClipState] = useState<[number, number] | null>(startClip);
     const [focus, setFocus] = useState<Focus | null>(() => {
+        if (reel) return { time: reel.t, label: reelFocusLabel(moments, reel) };
         const first = montageable ? chapters[0]! : single;
         if (first) return { time: first.time, label: label(first) };
         if (initial.t == null) return null;
         const near = linkedMoment(moments, initial.t, initial.player);
         return { time: initial.t, label: near ? label(near) : 'Linked moment' };
     });
-    const [chapter, setChapter] = useState(montageable || single ? 0 : -1);
+    const [chapter, setChapter] = useState(reel ? reel.index : montageable || single ? 0 : -1);
     /** Playing the chapters back to back. */
     const [montage, setMontageState] = useState(montageable);
     const montageRef = useRef(montageable);
-    const chapterRef = useRef(montageable ? 0 : -1);
+    const chapterRef = useRef(reel ? reel.index : montageable ? 0 : -1);
+    const countRef = useRef(clipCount);
+    countRef.current = clipCount;
+    /** The reel clip on screen (it moves within this game when the reel's index changes). */
+    const reelShownRef = useRef(reel?.index ?? -1);
     /** The montage reached its end card. */
     const [ended, setEndedState] = useState(false);
     const endedRef = useRef(false);
@@ -480,6 +500,7 @@ export function ReplayViewer({
                 mark('ready');
                 setReady(true);
                 player.play();
+                reelRef.current?.onReady?.();
                 if (process.env.NODE_ENV !== 'production')
                     (window as unknown as { __rlvReady?: boolean }).__rlvReady = true;
 
@@ -490,10 +511,11 @@ export function ReplayViewer({
                     const st = p.getState();
                     let t = st.currentTime;
                     const c = clipRef.current;
-                    if (c && st.playing && montageRef.current) {
+                    const r = reelRef.current;
+                    if (c && st.playing && montageRef.current && !(r && !r.autoplay)) {
                         // Montage: fade to black just before the clip ends, then on to the next.
                         const end = c[1] + offsetRef.current;
-                        const lastClip = chapterRef.current >= chapters.length - 1;
+                        const lastClip = chapterRef.current >= countRef.current - 1;
                         if (!lastClip && !veilRef.current && t >= end - 0.25 * st.speed)
                             setVeil(true);
                         if (t >= end) advanceRef.current();
@@ -531,6 +553,7 @@ export function ReplayViewer({
             } catch (err) {
                 if (abort.signal.aborted) return;
                 console.error('replay viewer:', err);
+                reelRef.current?.onError?.();
                 setError(
                     err instanceof ReplayMissingError
                         ? "The original replay file for this game isn't stored, so it can't be played back."
@@ -772,13 +795,28 @@ export function ReplayViewer({
     /** Frame montage clip i: the camera that reads best for its kind of moment. */
     const clipCam = useCallback(
         (i: number) => {
+            const r = reelRef.current;
+            if (r) {
+                if (camLockRef.current) return;
+                // The given player, else whoever made the moment; their camera for that kind of play.
+                const near = linkedMoment(moments, r.t, r.player ?? undefined);
+                const who = r.player ?? near?.player;
+                const gp = players.find((p) => p.id === who);
+                const track = gp && tracksRef.current.find((t) => norm(t.name) === norm(gp.name));
+                const mode =
+                    near && (!r.player || near.player === r.player)
+                        ? MONTAGE_CAM[near.type]
+                        : 'player';
+                applyCamRef.current(track ? mode : 'broadcast', track?.id ?? null, true);
+                return;
+            }
             const m = chapters[i];
             if (!m || camLockRef.current) return;
             const gp = players.find((p) => p.id === (initial.player ?? m.player));
             const track = gp && tracksRef.current.find((t) => norm(t.name) === norm(gp.name));
             applyCamRef.current(track ? MONTAGE_CAM[m.type] : 'broadcast', track?.id ?? null, true);
         },
-        [chapters, players, initial.player]
+        [chapters, players, moments, initial.player]
     );
     const clipCamRef = useRef(clipCam);
     clipCamRef.current = clipCam;
@@ -786,21 +824,29 @@ export function ReplayViewer({
     /** Start montage clip i (clamped), behind a quick fade unless the picture is already black. */
     const goClip = useCallback(
         (i: number) => {
-            const n = chapters.length;
-            if (!n || !playerRef.current) return;
+            const r = reelRef.current;
+            const n = r ? r.count : chapters.length;
+            if (!n || (!r && !playerRef.current)) return;
             const k = Math.max(0, Math.min(n - 1, i));
+            // The reel picks the clip (maybe in another game); it comes back through the index
+            // effect below. Asking for the clip already on screen just starts it again.
+            if (r && k !== reelShownRef.current) return r.go(k);
+            if (!playerRef.current) return;
             if (switchTimer.current != null) window.clearTimeout(switchTimer.current);
             switchTimer.current = null;
             const go = () => {
                 switchTimer.current = null;
-                const m = chapters[k]!;
+                const cur = reelRef.current;
+                const seg = cur ? cur.clip : segs[k]!;
+                const m = chapters[k];
                 setMontage(true);
                 setEnded(false);
                 setChapterIdx(k);
-                setFocus({ time: m.time, label: label(m) });
-                setClip(segs[k]!);
+                if (cur) setFocus({ time: cur.t, label: reelFocusLabel(moments, cur) });
+                else if (m) setFocus({ time: m.time, label: label(m) });
+                setClip(seg);
                 clipCam(k);
-                seek(toReplay(segs[k]![0]));
+                seek(toReplay(seg[0]));
                 playerRef.current?.play();
                 setTitleKey((v) => v + 1);
                 setVeil(false);
@@ -814,6 +860,7 @@ export function ReplayViewer({
         [
             chapters,
             segs,
+            moments,
             ready,
             clipCam,
             seek,
@@ -828,6 +875,14 @@ export function ReplayViewer({
     const goClipRef = useRef(goClip);
     goClipRef.current = goClip;
 
+    // The reel moved to another clip of this game: play it here, no reload.
+    const reelIndex = reel?.index;
+    useEffect(() => {
+        if (reelIndex == null || !ready || reelIndex === reelShownRef.current) return;
+        reelShownRef.current = reelIndex;
+        goClipRef.current(reelIndex);
+    }, [reelIndex, ready]);
+
     /** The last clip played out: stop on the end card. */
     const finish = useCallback(() => {
         playerRef.current?.pause();
@@ -839,7 +894,7 @@ export function ReplayViewer({
     const advanceRef = useRef(() => {});
     advanceRef.current = () => {
         if (switchTimer.current != null) return;
-        if (chapterRef.current < chapters.length - 1) goClip(chapterRef.current + 1);
+        if (chapterRef.current < countRef.current - 1) goClip(chapterRef.current + 1);
         else finish();
     };
 
@@ -1021,7 +1076,7 @@ export function ReplayViewer({
                 case 'p': {
                     const dir = key === 'n' ? 1 : -1;
                     if (montageRef.current) {
-                        if (dir > 0 && chapterRef.current >= chapters.length - 1) finish();
+                        if (dir > 0 && chapterRef.current >= countRef.current - 1) finish();
                         else goClip(chapterRef.current + dir);
                         break;
                     }
@@ -1139,7 +1194,15 @@ export function ReplayViewer({
         : undefined;
     const typeLabel = initial.moments ? TYPE_LABEL[initial.moments] : null;
     const current = montage && chapter >= 0 ? chapters[chapter] : undefined;
-    const title = current ? montageTitle(current, chapter, chapters.length, !initial.player) : null;
+    const title: { kicker: string; line: string | null; team: number } | null =
+        reel && montage
+            ? { kicker: reel.kicker, line: reel.line, team: reel.team ?? 0 }
+            : current
+              ? {
+                    ...montageTitle(current, chapter, chapters.length, !initial.player),
+                    team: current.team
+                }
+              : null;
     const fullHref = modal ? (shell?.fullHref ?? null) : null;
 
     const stageEl = (
@@ -1208,7 +1271,7 @@ export function ReplayViewer({
                     className="pointer-events-none absolute left-3 z-[6] flex max-w-[calc(100%-9rem)] flex-col items-start gap-1.5 transition-[bottom] duration-300"
                     style={{ bottom: 'calc(12px + var(--hud-lift, 0px))' }}
                 >
-                    {title && current && (
+                    {title && (
                         <div
                             key={titleKey}
                             className={cn(
@@ -1219,7 +1282,7 @@ export function ReplayViewer({
                             <span
                                 className={cn(
                                     'w-[3px] shrink-0 rounded-full',
-                                    current.team === 1 ? 'bg-orange' : 'bg-blue'
+                                    title.team === 1 ? 'bg-orange' : 'bg-blue'
                                 )}
                             />
                             <span className="flex min-w-0 flex-col leading-tight">
@@ -1242,7 +1305,7 @@ export function ReplayViewer({
                 </div>
             )}
 
-            {ended && typeLabel && (
+            {ended && (typeLabel || reel) && (
                 <div
                     className="absolute inset-0 z-[7] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
                     onPointerDown={(e) => e.stopPropagation()}
@@ -1252,12 +1315,12 @@ export function ReplayViewer({
                         <div className="flex flex-col items-center gap-0.5">
                             <span className="label flex items-center gap-1.5">
                                 <Clapperboard className="h-3 w-3" />
-                                Montage over
+                                {reel ? 'Reel over' : 'Montage over'}
                             </span>
                             <span className="text-fg text-[16px] font-semibold">
-                                {chapters.length === 2 ? 'Both' : `All ${chapters.length}`}{' '}
-                                {typeLabel.many.toLowerCase()}
-                                {playerName ? ` by ${playerName}` : ''}
+                                {clipCount === 2 ? 'Both' : `All ${clipCount}`}{' '}
+                                {typeLabel ? typeLabel.many.toLowerCase() : 'clips'}
+                                {playerName && !reel ? ` by ${playerName}` : ''}
                             </span>
                         </div>
                         <div className="flex w-full flex-wrap justify-center gap-2">
@@ -1267,9 +1330,9 @@ export function ReplayViewer({
                                 className="bg-signal flex h-10 items-center gap-1.5 rounded-[8px] px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
                             >
                                 <RotateCcw className="h-3.5 w-3.5" />
-                                Replay montage
+                                {reel ? 'Replay reel' : 'Replay montage'}
                             </button>
-                            {modal ? (
+                            {reel ? null : modal ? (
                                 fullHref && (
                                     <a
                                         href={fullHref}
@@ -1293,7 +1356,7 @@ export function ReplayViewer({
                                     Play full game
                                 </button>
                             )}
-                            {modal && shell && (
+                            {modal && shell && !reel && (
                                 <button
                                     type="button"
                                     onClick={shell.close}
@@ -1313,9 +1376,11 @@ export function ReplayViewer({
                     <div className="flex w-64 flex-col gap-2.5">
                         {modal && focus && (
                             <span className="text-fg mb-1 truncate text-center text-[15px] font-medium">
-                                {montageable && typeLabel
-                                    ? `${chapters.length} ${typeLabel.many.toLowerCase()}${playerName ? ` · ${playerName}` : ''}`
-                                    : focus.label}
+                                {reel
+                                    ? [reel.kicker, reel.line].filter(Boolean).join(' · ')
+                                    : montageable && typeLabel
+                                      ? `${chapters.length} ${typeLabel.many.toLowerCase()}${playerName ? ` · ${playerName}` : ''}`
+                                      : focus.label}
                             </span>
                         )}
                         <div className="flex items-baseline justify-between">
@@ -1344,22 +1409,34 @@ export function ReplayViewer({
     );
 
     const montageBar =
-        montage && chapters.length > 1
+        reel && montage
             ? {
-                  index: chapter,
-                  count: chapters.length,
+                  index: reel.index,
+                  count: reel.count,
                   ended,
-                  label: typeLabel?.one ?? 'Clip',
-                  titles: chapters.map(
-                      (m, i) =>
-                          `${montageTitle(m, i, chapters.length, !initial.player).kicker}${m.clock ? ` · ${m.clock}` : ''}`
-                  ),
+                  label: 'Clip',
+                  titles: reel.titles,
                   onPick: (i: number) => goClip(i),
-                  onPrev: () => goClip(chapter - 1),
-                  onNext: () => (chapter >= chapters.length - 1 ? finish() : goClip(chapter + 1)),
+                  onPrev: () => goClip(reel.index - 1),
+                  onNext: () => (reel.index >= reel.count - 1 ? finish() : goClip(reel.index + 1)),
                   onReplayAll: replayMontage
               }
-            : null;
+            : montage && chapters.length > 1
+              ? {
+                    index: chapter,
+                    count: chapters.length,
+                    ended,
+                    label: typeLabel?.one ?? 'Clip',
+                    titles: chapters.map(
+                        (m, i) =>
+                            `${montageTitle(m, i, chapters.length, !initial.player).kicker}${m.clock ? ` · ${m.clock}` : ''}`
+                    ),
+                    onPick: (i: number) => goClip(i),
+                    onPrev: () => goClip(chapter - 1),
+                    onNext: () => (chapter >= chapters.length - 1 ? finish() : goClip(chapter + 1)),
+                    onReplayAll: replayMontage
+                }
+              : null;
 
     const controls = (
         <Controls
@@ -1525,12 +1602,19 @@ export function ReplayViewer({
                                 </div>
                             </>
                         )}
-                        <span className="text-fg-4 ml-auto hidden shrink-0 text-[11px] whitespace-nowrap lg:block">
+                        <span
+                            className={cn(
+                                'text-fg-4 ml-auto hidden shrink-0 text-[11px] whitespace-nowrap',
+                                // The reel's clip list sits beside the viewer: less room for this.
+                                reel ? '2xl:block' : 'lg:block'
+                            )}
+                        >
                             {montage
-                                ? 'Space play · N P next / previous · R replay montage'
+                                ? `Space play · N P next / previous · R replay ${reel ? 'reel' : 'montage'}`
                                 : `Space play${clip ? ' · R replay' : ' · ← → seek'}`}{' '}
                             · C camera
-                            {tracks.length > 0 ? ` · 1–${tracks.length} player` : ''} · Esc close
+                            {tracks.length > 0 ? ` · 1–${tracks.length} player` : ''}
+                            {reel ? '' : ' · Esc close'}
                         </span>
                     </div>
                 )}

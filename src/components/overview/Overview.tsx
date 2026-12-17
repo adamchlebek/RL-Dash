@@ -66,11 +66,17 @@ import {
     Wind,
     Zap
 } from 'lucide-react';
-import { emptyInsightSums, getInsightSums, getOverview, type Mode, type PlayerAgg } from '@/lib/aggregate';
+import {
+    emptyInsightSums,
+    getInsightSums,
+    getOverview,
+    type Mode,
+    type PlayerAgg
+} from '@/lib/aggregate';
 import { getLeaderData } from '@/lib/leaderQueries';
 import { getModeOptions } from '@/lib/modeQueries';
 import { getRecentGames } from '@/lib/queries';
-import { getGoalProfiles, getRatingBreakdown, getSeriesCareers, getSessions, SESSION_GAP_MIN } from '@/lib/insights';
+import { getGoalProfiles, getRatingBreakdown } from '@/lib/insights';
 import { RatingRanking } from '@/components/overview/RatingRanking';
 import { getPower } from '@/lib/powerQueries';
 import { POWER_INFO, POWER_MORE, powerCells } from '@/lib/power';
@@ -79,12 +85,10 @@ import { getHallOfShame } from '@/lib/roast';
 import { getRatingCalibration } from '@/lib/ratingCalibration';
 import { getWeightState } from '@/lib/ratingRetrain';
 import { MIN_GAMES as WEIGHT_MIN_GAMES } from '@/lib/ratingWeights';
-import { RATING_AVG_INFO, RATING_INFO } from '@/lib/rating';
+import { RATING_INFO } from '@/lib/rating';
 import { XG_INFO, XG_MORE } from '@/lib/statCatalog';
 import { miles } from '@/lib/format';
-import { SeriesCareerTable } from '@/components/sessions/SeriesCareerTable';
 import { GoalStyles } from '@/components/overview/GoalStyles';
-import { LatestNight } from '@/components/overview/LatestNight';
 import { HeadToHead, WeekdayHeatmap } from '@/components/leaders/Social';
 import { getChemistry } from '@/lib/chemistryQueries';
 import { CHEMISTRY_INFO, CHEMISTRY_MORE } from '@/lib/chemistry';
@@ -106,8 +110,6 @@ import { cn } from '@/lib/utils';
 import { LocalTime } from '@/components/ui/local-time';
 import { LazyRest } from '@/components/ui/LazyRest';
 import { loadOverviewRest } from '@/app/actions/overview';
-
-
 
 interface Ranked {
     id: string;
@@ -149,7 +151,10 @@ function board<T extends Ranked>(
         };
         (ok && p.games >= minGames ? rows : others).push(row);
     }
-    rows.sort((a, b) => (opts.asc ? a.value - b.value : b.value - a.value) || (b.games ?? 0) - (a.games ?? 0));
+    rows.sort(
+        (a, b) =>
+            (opts.asc ? a.value - b.value : b.value - a.value) || (b.games ?? 0) - (a.games ?? 0)
+    );
     others.sort((a, b) => (b.games ?? 0) - (a.games ?? 0));
     return { rows, others, minGames, asc: opts.asc };
 }
@@ -166,6 +171,34 @@ const games = (p: Ranked) => `${p.games} game${p.games === 1 ? '' : 's'}`;
 const share = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : NaN);
 
 /** One category of leader cards: a quiet heading, a one-line description, then the grid. */
+/** A titled block inside a records section (same header style as the leader groups, no card grid). */
+function RecordSubGroup({
+    id,
+    title,
+    sub,
+    info,
+    children
+}: {
+    id: string;
+    title: string;
+    sub: string;
+    info?: string;
+    children: React.ReactNode;
+}): React.ReactElement {
+    return (
+        <div id={id} className="border-line mt-8 scroll-mt-28 border-t pt-6">
+            <div className="mb-4 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h3 className="flex items-center gap-1.5 text-[15px] font-semibold tracking-tight">
+                    {title}
+                    {info && <InfoTip text={info} />}
+                </h3>
+                <p className="text-fg-3 text-[13px]">{sub}</p>
+            </div>
+            {children}
+        </div>
+    );
+}
+
 function LeaderGroup({
     id,
     title,
@@ -186,7 +219,9 @@ function LeaderGroup({
                     {title}
                     {info && <InfoTip text={info} />}
                 </h3>
-                <p className="text-fg-3 order-last w-full text-[13px] sm:order-none sm:w-auto">{sub}</p>
+                <p className="text-fg-3 order-last w-full text-[13px] sm:order-none sm:w-auto">
+                    {sub}
+                </p>
                 <span className="num text-fg-4 ml-auto text-[12px]">
                     {Children.count(children)} stats<span className="sm:hidden"> · swipe</span>
                 </span>
@@ -200,12 +235,23 @@ function LeaderGroup({
 }
 /** Everything the overview renders, from the cached loaders (cheap to call twice: the page and its lazy rest). */
 async function overviewData(mode: Mode, tz: string) {
-    const [o, recent, profiles, careers, sessions, social, insight, ratings, ratingCal, shame, weightState, chem, powerRes, MODES] = await Promise.all([
+    const [
+        o,
+        recent,
+        profiles,
+        social,
+        insight,
+        ratings,
+        ratingCal,
+        shame,
+        weightState,
+        chem,
+        powerRes,
+        MODES
+    ] = await Promise.all([
         getOverview(mode),
         getRecentGames(8),
         getGoalProfiles(),
-        getSeriesCareers(),
-        getSessions(),
         getLeaderData(mode, tz),
         getInsightSums(mode),
         getRatingBreakdown(mode === 'all' ? undefined : Number(mode)),
@@ -220,7 +266,6 @@ async function overviewData(mode: Mode, tz: string) {
     const chemRated = chem.duos.filter((d) => d.score != null);
     const chemBest = chemRated[0] ?? null;
     const chemWorst = chemRated.length > 1 ? chemRated.at(-1)! : null;
-    const latest = sessions[0];
     const P = o.players;
     /** The same players with every summed column (passes received, pads, time shares…). */
     const L = social.players.map((p) => ({ ...p, x: insight.get(p.id) ?? emptyInsightSums() }));
@@ -235,7 +280,10 @@ async function overviewData(mode: Mode, tz: string) {
         asc = false
     ) => board(P, v, fmt, { minGames: rateMin, sub, asc });
     /** Attach each row's rating pill data (average or the single game) so the card shows pills with breakdowns. */
-    const withRatings = (b: Board, extra: (p: PlayerAgg) => Pick<LeaderRow, 'rating' | 'line'>): Board => {
+    const withRatings = (
+        b: Board,
+        extra: (p: PlayerAgg) => Pick<LeaderRow, 'rating' | 'line'>
+    ): Board => {
         const add = (r: LeaderRow): LeaderRow => {
             const p = names.get(r.who.id);
             return p ? { ...r, ...extra(p) } : r;
@@ -250,15 +298,66 @@ async function overviewData(mode: Mode, tz: string) {
         sub: (p: LP) => string = games,
         asc = false
     ) => board(L, v, fmt, { minGames: rateMin, sub, asc });
-    return { o, recent, profiles, careers, sessions, social, insight, ratings, ratingCal, shame, weightState, chem, powerRes, MODES, power, chemRated, chemBest, chemWorst, latest, P, L, rateMin, names, qualified, rate, withRatings, lrate };
+    return {
+        o,
+        recent,
+        profiles,
+        social,
+        insight,
+        ratings,
+        ratingCal,
+        shame,
+        weightState,
+        chem,
+        powerRes,
+        MODES,
+        power,
+        chemRated,
+        chemBest,
+        chemWorst,
+        P,
+        L,
+        rateMin,
+        names,
+        qualified,
+        rate,
+        withRatings,
+        lrate
+    };
 }
 
 /** Sections rendered by OverviewRest (for #links into them). */
-const OVERVIEW_REST_IDS = ['leaders', 'playstyle', 'teams', 'goal-styles', 'rivalries', 'hall-of-shame', 'weekdays', 'series', 'game-records', 'single-game-records', 'goal-records', 'streaks-achievements', 'recent-games'];
+const OVERVIEW_REST_IDS = [
+    'leaders',
+    'playstyle',
+    'teams',
+    'goal-styles',
+    'rivalries',
+    'hall-of-shame',
+    'weekdays',
+    'game-records',
+    'single-game-records',
+    'goal-records',
+    'streaks-achievements',
+    'recent-games'
+];
 
 /** The overview: header, leaderboard and ranking here; the rest streams in after (OverviewRest). */
-export async function Overview({ mode, tz, tzParam, sp }: { mode: Mode; tz: string; tzParam: string | null; sp: Record<string, string | string[] | undefined> }): Promise<React.ReactElement> {
-    const { o, ratings, ratingCal, weightState, MODES, power, P, rateMin } = await overviewData(mode, tz);
+export async function Overview({
+    mode,
+    tz,
+    tzParam,
+    sp
+}: {
+    mode: Mode;
+    tz: string;
+    tzParam: string | null;
+    sp: Record<string, string | string[] | undefined>;
+}): Promise<React.ReactElement> {
+    const { o, ratings, ratingCal, weightState, MODES, power, P, rateMin } = await overviewData(
+        mode,
+        tz
+    );
 
     const modeHref = (m: Mode) => {
         const q = new URLSearchParams();
@@ -337,17 +436,14 @@ export async function Overview({ mode, tz, tzParam, sp }: { mode: Mode; tz: stri
                     { id: 'leaderboard', label: 'Leaderboard' },
                     { id: 'ranking', label: 'Ranking' },
                     { id: 'leaders', label: 'Leaders' },
-                    { id: 'playstyle', label: 'Playstyle' },
-                    { id: 'teams', label: 'Teams' },
-                    { id: 'goal-styles', label: 'Goal styles' },
-                    { id: 'rivalries', label: 'Rivalries' },
-                    { id: 'hall-of-shame', label: 'Hall of shame' },
-                    { id: 'weekdays', label: 'Days' },
-                    { id: 'series', label: 'Series' },
                     { id: 'game-records', label: 'Game records' },
                     { id: 'single-game-records', label: 'Single game' },
-                    { id: 'goal-records', label: 'Goals' },
+                    { id: 'goal-styles', label: 'Goal styles' },
+                    { id: 'playstyle', label: 'Playstyle' },
                     { id: 'streaks-achievements', label: 'Streaks' },
+                    { id: 'weekdays', label: 'Days' },
+                    { id: 'teams', label: 'Teams' },
+                    { id: 'rivalries', label: 'Rivalries' },
                     { id: 'recent-games', label: 'Recent' }
                 ]}
             />
@@ -366,7 +462,11 @@ export async function Overview({ mode, tz, tzParam, sp }: { mode: Mode; tz: stri
                             title="Leaderboard"
                             sub="Per-game averages, sortable by anything (totals one click away)"
                         />
-                        <PlayerTable players={P} power={power} teamSize={mode === 'all' ? undefined : Number(mode)} />
+                        <PlayerTable
+                            players={P}
+                            power={power}
+                            teamSize={mode === 'all' ? undefined : Number(mode)}
+                        />
                     </section>
 
                     <section id="ranking" className="scroll-mt-28">
@@ -387,7 +487,9 @@ export async function Overview({ mode, tz, tzParam, sp }: { mode: Mode; tz: stri
                             weights={{
                                 games: weightState?.last?.games ?? null,
                                 minGames: WEIGHT_MIN_GAMES,
-                                learned: !!ratingCal.weights && Object.keys(ratingCal.weights).length > 0,
+                                learned:
+                                    !!ratingCal.weights &&
+                                    Object.keys(ratingCal.weights).length > 0,
                                 decision: weightState?.last?.decision ?? null,
                                 reason: weightState?.last?.reason ?? null
                             }}
@@ -407,1066 +509,1102 @@ export async function Overview({ mode, tz, tzParam, sp }: { mode: Mode; tz: stri
     );
 }
 
-
 /** Everything below the ranking: leaders, playstyle, teams, rivalries, records, recent games. */
-export async function OverviewRest({ mode, tz }: { mode: Mode; tz: string }): Promise<React.ReactElement> {
-    const { o, recent, profiles, careers, social, shame, chem, chemBest, chemWorst, latest, P, rateMin, names, qualified, rate, withRatings, lrate } = await overviewData(mode, tz);
+export async function OverviewRest({
+    mode,
+    tz
+}: {
+    mode: Mode;
+    tz: string;
+}): Promise<React.ReactElement> {
+    const {
+        o,
+        recent,
+        profiles,
+        social,
+        shame,
+        chem,
+        chemBest,
+        chemWorst,
+        P,
+        rateMin,
+        names,
+        qualified,
+        rate,
+        withRatings,
+        lrate
+    } = await overviewData(mode, tz);
     return (
         <>
-                    {/* Career leaders: per-game rates so playing more doesn't make you "better" */}
-                    <section id="leaders" className="scroll-mt-28">
-                        <SectionTitle
-                            icon={<Medal />}
-                            tone="violet"
-                            title="Career leaders"
-                            sub={`Every stat ranked per game · at least ${rateMin} game${rateMin === 1 ? '' : 's'} to qualify · tap a card for everyone`}
-                            info={`Ranked by per-game rates or percentages, not totals, so playing more doesn't push you up. Needs ${rateMin}+ game${rateMin === 1 ? '' : 's'} to qualify. Time shares live under Playstyle.`}
-                        />
-                        <div className="flex flex-col gap-10">
-                            <LeaderGroup id="leaders-overall" title="Overall" sub="The headline numbers">
-                                <LeaderCard
-                                    label="Average rating"
-                                    icon={<Star />}
-                                    tone="violet"
-                                    {...withRatings(rate((p) => p.rating.avg ?? NaN, d1), (p) => ({ rating: p.rating }))}
-                                    info={RATING_AVG_INFO}
-                                />
-                                <LeaderCard
-                                    label="Best game rating"
-                                    icon={<Star />}
-                                    tone="green"
-                                    {...withRatings(rate((p) => p.ratingMax, d1, (p) => `best of ${p.ratingGames} games`), (p) => (p.ratingMaxGame ? { line: { gameId: p.ratingMaxGame } } : {}))}
-                                    info={`Each player's best single-game rating. ${RATING_INFO}`}
-                                />
-                                <LeaderCard
-                                    label="Worst game rating"
-                                    icon={<ThumbsDown />}
-                                    tone="red"
-                                    {...withRatings(rate((p) => p.ratingMin, d1, (p) => `worst of ${p.ratingGames} games`, true), (p) => (p.ratingMinGame ? { line: { gameId: p.ratingMinGame } } : {}))}
-                                    info={`Each player's worst single-game rating. ${RATING_INFO}`}
-                                />
-                                <LeaderCard
-                                    label="Win rate"
-                                    icon={<Trophy />}
-                                    tone="green"
-                                    {...rate((p) => (p.wins / p.games) * 100, pct)}
-                                    info="Wins divided by games played."
-                                />
-                                <LeaderCard
-                                    label="Points per game"
-                                    icon={<Sparkles />}
-                                    tone="violet"
-                                    {...rate((p) => p.score / p.games, d0)}
-                                    info="Average in-game score: points for goals, assists, saves, shots, clears, centres, demos and more."
-                                />
-                                <LeaderCard
-                                    label="MVP rate"
-                                    icon={<Award />}
-                                    tone="yellow"
-                                    {...rate((p) => (p.mvps / p.games) * 100, pct, (p) => `${p.mvps} MVPs`)}
-                                    info="Share of games where they were MVP (the highest scorer on the winning team)."
-                                />
-                            </LeaderGroup>
-
-                            <LeaderGroup id="leaders-scoring" title="Scoring & finishing" sub="Putting it in the net, and how good the chances were">
-                                <LeaderCard
-                                    label="Goals per game"
-                                    icon={<Goal />}
-                                    tone="orange"
-                                    {...rate((p) => p.goals / p.games, d2)}
-                                />
-                                <LeaderCard
-                                    label="Shots per game"
-                                    icon={<Crosshair />}
-                                    tone="orange"
-                                    {...rate((p) => p.shots / p.games, d2)}
-                                />
-                                <LeaderCard
-                                    label="Shooting %"
-                                    icon={<Target />}
-                                    tone="green"
-                                    {...rate((p) => (p.shots ? (p.goals / p.shots) * 100 : 0), pct)}
-                                    info="Goals divided by shots on target, as counted by the game."
-                                />
-                                <LeaderCard
-                                    label="xG per game"
-                                    icon={<Radar />}
-                                    tone="green"
-                                    {...lrate((p) => (p.xgGames ? p.xg / p.xgGames : NaN), d2, (p) => `${p.xgGames} xG games`)}
-                                    info={XG_INFO}
-                                    more={XG_MORE}
-                                />
-                                <LeaderCard
-                                    label="Clinical finisher"
-                                    icon={<Target />}
-                                    tone="green"
-                                    {...lrate(
-                                        (p) => (p.xgGames ? (p.xgGoals - p.xg) / p.xgGames : NaN),
-                                        (v) => `${v > 0 ? '+' : ''}${v.toFixed(2)}`,
-                                        (p) => `${p.xgGames} xG games`
-                                    )}
-                                    info="Goals minus expected goals (xG), per game. Positive means finishing better than their chances suggested. 2v2 games only."
-                                />
-                                <LeaderCard
-                                    label="Goals per xG"
-                                    icon={<Percent />}
-                                    tone="green"
-                                    {...lrate((p) => (p.xg > 0 ? p.xgGoals / p.xg : NaN), (v) => `${v.toFixed(2)}×`, (p) => `${p.xgGoals} goals from ${p.xg.toFixed(1)} xG`)}
-                                    info="Goals scored for every 1.0 of expected goals. Above 1× is clinical; below 1× is leaving chances out there."
-                                />
-                            </LeaderGroup>
-
-                            <LeaderGroup id="leaders-clutch" title="Clutch" sub="Goals that decided games" info="Game winners put the winning team ahead for good; clutch goals came in the last minute of regulation with the game within a goal, or in overtime.">
-                                <LeaderCard
-                                    label="Game winners per game"
-                                    icon={<Crown />}
-                                    tone="yellow"
-                                    {...rate((p) => p.winningGoals / p.games, d2, (p) => `${p.winningGoals} total`)}
-                                    info="Goals that put the eventual winner ahead for good: the goal after which the losing team never caught up."
-                                />
-                                <LeaderCard
-                                    label="Clutch goals per game"
-                                    icon={<Hourglass />}
-                                    tone="orange"
-                                    {...rate((p) => p.clutchGoals / p.games, d2, (p) => `${p.clutchGoals} total`)}
-                                    info="Goals in the last minute of regulation with the game within a goal, or in overtime."
-                                />
-                                <LeaderCard
-                                    label="Overtime winner rate"
-                                    icon={<AlarmClock />}
-                                    tone="red"
-                                    {...board(
-                                        P.filter((p) => p.otGames > 0),
-                                        (p) => p.otGoals / p.otGames,
-                                        (v) => `${Math.round(v * 100)}%`,
-                                        {
-                                            minGames: 1,
-                                            sub: (p) => `${p.otGoals} of ${p.otGames} OT game${p.otGames === 1 ? '' : 's'}`
-                                        }
-                                    )}
-                                    info="Share of their overtime games where they scored the golden goal. Only games that went to overtime count; players who've never been in one aren't ranked."
-                                />
-                                <LeaderCard
-                                    label="Equalizers per game"
-                                    icon={<Repeat2 />}
-                                    tone="blue"
-                                    {...rate((p) => p.equalizers / p.games, d2, (p) => `${p.equalizers} total`)}
-                                    info="Goals that tied the game back up."
-                                />
-                                <LeaderCard
-                                    label="Kickoff goals per game"
-                                    icon={<Zap />}
-                                    tone="green"
-                                    {...rate((p) => p.kickoffGoals / p.games, d2, (p) => `${p.kickoffGoals} total`)}
-                                    info="Goals scored within a few seconds of a kickoff."
-                                />
-                                <LeaderCard
-                                    label="Counter-attack goals per game"
-                                    icon={<ArrowLeftRight />}
-                                    tone="cyan"
-                                    {...lrate((p) => p.x.s.counterGoals / p.games, d2, (p) => `${p.x.s.counterGoals} total`)}
-                                    info="Goals scored on a quick break after winning the ball back."
-                                />
-                                <LeaderCard
-                                    label="Pressure goals per game"
-                                    icon={<Siren />}
-                                    tone="pink"
-                                    {...lrate((p) => p.x.s.pressureGoals / p.games, d2, (p) => `${p.x.s.pressureGoals} total`)}
-                                    info="Goals scored after a long spell keeping the ball in the attacking half."
-                                />
-                            </LeaderGroup>
-
-                            <LeaderGroup id="leaders-playmaking" title="Playmaking & duels" sub="Setting up teammates and winning the ball back">
-                                <LeaderCard
-                                    label="Assists per game"
-                                    icon={<HeartHandshake />}
-                                    tone="blue"
-                                    {...rate((p) => p.assists / p.games, d2)}
-                                />
-                                <LeaderCard
-                                    label="Passes per game"
-                                    icon={<Users />}
-                                    tone="blue"
-                                    {...rate((p) => p.passes / p.games, d2)}
-                                    info="Completed passes: they touched the ball and a teammate was the next player to touch it."
-                                />
-                                <LeaderCard
-                                    label="Passes received per game"
-                                    icon={<ArrowDownToLine />}
-                                    tone="blue"
-                                    {...lrate((p) => p.s.passesReceived / p.games, d2)}
-                                    info="Times a teammate passed the ball to this player."
-                                />
-                                <LeaderCard
-                                    label="Centers per game"
-                                    icon={<Merge />}
-                                    tone="cyan"
-                                    {...lrate((p) => p.s.centers / p.games, d2)}
-                                    info="Touches that send the ball from the side into the middle of the attacking half, setting up a teammate."
-                                />
-                                <LeaderCard
-                                    label="One-timers per game"
-                                    icon={<Send />}
-                                    tone="orange"
-                                    {...lrate((p) => p.s.oneTimers / p.games, d2)}
-                                    info="Shots hit first-time straight off a pass, without settling the ball."
-                                />
-                                <LeaderCard
-                                    label="Touches per game"
-                                    icon={<Hand />}
-                                    tone="cyan"
-                                    {...rate((p) => p.touches / p.games, d1)}
-                                    info="Every contact with the ball detected in the replay."
-                                />
-                                <LeaderCard
-                                    label="Possession"
-                                    icon={<Orbit />}
-                                    tone="violet"
-                                    {...lrate((p) => share(p.s.timeHasPossession, p.s.trackedTime), pct1)}
-                                    info="Share of live play while this player had the ball under their control."
-                                />
-                                <LeaderCard
-                                    label="50/50s won per game"
-                                    icon={<Swords />}
-                                    tone="pink"
-                                    {...rate(
-                                        (p) => p.fiftyWins / p.games,
-                                        d2,
-                                        (p) =>
-                                            `${p.fiftyWins + p.fiftyLosses ? ((p.fiftyWins / (p.fiftyWins + p.fiftyLosses)) * 100).toFixed(0) : 0}% of 50/50s won`
-                                    )}
-                                    info="A 50/50 is when players from both teams hit the ball at nearly the same moment; the winner is the side that comes away with it. Includes kickoffs."
-                                />
-                                <LeaderCard
-                                    label="Bumps per game"
-                                    icon={<Car />}
-                                    tone="orange"
-                                    {...rate((p) => p.bumps / p.games, d2)}
-                                    info="Car-to-car contact that shoves someone without demolishing them."
-                                />
-                                <LeaderCard
-                                    label="Demos per game"
-                                    icon={<Bomb />}
-                                    tone="red"
-                                    {...rate((p) => p.demos / p.games, d2)}
-                                />
-                                <LeaderCard
-                                    label="Demoed per game"
-                                    icon={<Skull />}
-                                    tone="red"
-                                    {...rate((p) => p.demosTaken / p.games, d2)}
-                                    info="Times this player was demolished by an opponent, per game."
-                                />
-                            </LeaderGroup>
-
-                            <LeaderGroup
-                                id="leaders-defense"
-                                title="Defense & blame"
-                                sub="Keeping it out, and who was on the hook when it went in"
-                                info="All per game. Saves, goal-side time and shadowing rank the best first; blame stats (concedes, time demoed, whiffs) rank the most first, so leading those is bad."
-                            >
-                                <LeaderCard
-                                    label="Saves per game"
-                                    icon={<Shield />}
-                                    tone="cyan"
-                                    {...rate((p) => p.saves / p.games, d2)}
-                                />
-                                <LeaderCard
-                                    label="Goals saved above expected"
-                                    icon={<ShieldPlus />}
-                                    tone="cyan"
-                                    {...lrate(
-                                        (p) => (p.x.s.xgFaced - p.x.s.goalsFaced) / p.games,
-                                        (v) => (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2)),
-                                        (p) => `${p.x.s.goalsFaced} let in from ${p.x.s.xgFaced.toFixed(1)} expected`
-                                    )}
-                                    info="Goals stopped per game beyond what an average defender would: the xG of shots they faced minus the goals they let in. Above zero is better than expected."
-                                />
-                                <LeaderCard
-                                    label="Clutch saves per game"
-                                    icon={<ShieldAlert />}
-                                    tone="cyan"
-                                    {...lrate((p) => p.x.s.clutchSaves / p.games, d2, (p) => `${p.x.s.clutchSaves} total`)}
-                                    info="Saves on a shot that was at least 50% likely to go in, or any save in the last minute or overtime of a one-goal game."
-                                />
-                                <LeaderCard
-                                    label="Shadow defense"
-                                    icon={<ScanEye />}
-                                    tone="blue"
-                                    {...lrate((p) => share(p.x.s.timeShadowDefense, p.s.trackedTime), pct1)}
-                                    info="Share of live play spent shadow defending: retreating goal-side while facing an attacker, staying between them and the goal instead of diving in."
-                                />
-                                <LeaderCard
-                                    label="Conceded as last back"
-                                    icon={<ShieldAlert />}
-                                    tone="red"
-                                    {...rate((p) => p.concededLastBack / p.games, d2, (p) => `${p.concededLastBack} goals total`)}
-                                    info="Goals let in while this player was the last one back (closest to their own goal), per game. Not always their fault, but they were the last line."
-                                />
-                                <LeaderCard
-                                    label="Caught ahead"
-                                    icon={<MoveUpRight />}
-                                    tone="red"
-                                    {...rate((p) => p.caughtAhead / p.games, d2, (p) => `${p.caughtAhead} goals total`)}
-                                    info="Goals let in while this player was caught upfield, ahead of the play, and couldn't get back in time. Per game."
-                                />
-                                <LeaderCard
-                                    label="Low-boost concedes"
-                                    icon={<BatteryLow />}
-                                    tone="red"
-                                    {...rate((p) => p.concededLowBoost / p.games, d2, (p) => `${p.concededLowBoost} goals total`)}
-                                    info="Goals let in while this player was defending with under 10 boost. Per game."
-                                />
-                                <LeaderCard
-                                    label="Seconds demolished"
-                                    icon={<Ghost />}
-                                    tone="red"
-                                    {...rate((p) => p.timeDemolished / p.games, secs, (p) => `${p.demosTaken} demos taken`)}
-                                    info="Seconds per game spent waiting to respawn after being demolished: time your team played a player down."
-                                />
-                                <LeaderCard
-                                    label="Whiffs per game"
-                                    icon={<ThumbsDown />}
-                                    tone="red"
-                                    {...rate((p) => p.whiffs / p.games, d2)}
-                                    info="Clear attempts to hit the ball that missed: driving or jumping at it, getting within reach, and not touching it."
-                                />
-                            </LeaderGroup>
-
-                            <LeaderGroup id="leaders-kickoffs" title="Kickoffs & ball control" sub="Winning the restart, then keeping the ball close">
-                                <LeaderCard
-                                    label="Kickoff win %"
-                                    icon={<Zap />}
-                                    tone="yellow"
-                                    {...rate(
-                                        (p) =>
-                                            p.kickoffWins + p.kickoffLosses
-                                                ? (p.kickoffWins / (p.kickoffWins + p.kickoffLosses)) * 100
-                                                : 0,
-                                        pct
-                                    )}
-                                    info="Of the kickoffs they contested, the share their team came out of with the ball or the advantage."
-                                />
-                                <LeaderCard
-                                    label="Boost grabs per game"
-                                    icon={<CornerUpLeft />}
-                                    tone="yellow"
-                                    {...lrate((p) => p.x.s.kickoffGoBoost / p.games, d2, (p) => `${p.x.s.kickoffGoBoost} total`)}
-                                    info="Kickoffs where a teammate went for the ball and this player went to grab a corner boost instead."
-                                />
-                                <LeaderCard
-                                    label="Boost after kickoff"
-                                    icon={<BatteryFull />}
-                                    tone="green"
-                                    {...lrate((p) => (p.x.boostAfterGames ? p.x.boostAfterSum / p.x.boostAfterGames : NaN), d0)}
-                                    info="Average boost left (0–100) right after a kickoff is decided."
-                                />
-                                <LeaderCard
-                                    label="Carries per game"
-                                    icon={<Dribbble />}
-                                    tone="cyan"
-                                    {...rate(
-                                        (p) => p.carries / p.games,
-                                        d2,
-                                        (p) => (p.longestCarry ? `longest ${p.longestCarry.toFixed(1)}s` : games(p))
-                                    )}
-                                    info="Times they carried the ball on the roof of their car (a ground dribble). The longest single carry is shown underneath."
-                                />
-                                <LeaderCard
-                                    label="Carry time per game"
-                                    icon={<Timer />}
-                                    tone="cyan"
-                                    {...rate((p) => p.carryTime / p.games, secs)}
-                                    info="Seconds per game spent carrying the ball on the roof."
-                                />
-                                <LeaderCard
-                                    label="Time on the ball"
-                                    icon={<Magnet />}
-                                    tone="violet"
-                                    {...rate((p) => p.controlTime / p.games, secs)}
-                                    info="Seconds per game with the ball under close control: dribbling, carrying or keeping it near the car."
-                                />
-                                <LeaderCard
-                                    label="Backboard hits per game"
-                                    icon={<BrickWall />}
-                                    tone="blue"
-                                    {...rate((p) => p.backboards / p.games, d2, (p) => `${p.backboards} total`)}
-                                    info="Times they sent the ball into the opponent's backboard so it rebounded back into play."
-                                />
-                            </LeaderGroup>
-
-                            <LeaderGroup id="leaders-boost" title="Boost & movement" sub="Fuel, speed and how often they take the ball">
-                                <LeaderCard
-                                    label="Boost per minute"
-                                    icon={<Fuel />}
-                                    tone="yellow"
-                                    {...lrate((p) => (p.s.trackedTime ? p.bpmT / p.s.trackedTime : NaN), d0)}
-                                    info="Boost collected per minute of live play."
-                                />
-                                <LeaderCard
-                                    label="Boost stolen per game"
-                                    icon={<Rocket />}
-                                    tone="orange"
-                                    {...rate((p) => p.stolen / p.games, d0)}
-                                    info="Boost collected from pads in the opponent's half (100 = a full tank)."
-                                />
-                                <LeaderCard
-                                    label="Big pads per game"
-                                    icon={<Circle />}
-                                    tone="orange"
-                                    {...lrate((p) => p.s.bigPads / p.games, d1)}
-                                    info="Full 100-boost pads collected."
-                                />
-                                <LeaderCard
-                                    label="Boost wasted"
-                                    icon={<Droplets />}
-                                    tone="cyan"
-                                    {...lrate((p) => p.s.boostOverfill / p.games, d0, games, true)}
-                                    info="Boost thrown away per game by picking up pads while nearly full (a big pad at 80 wastes 80). Least first."
-                                />
-                                <LeaderCard
-                                    label="Time on zero boost"
-                                    icon={<BatteryWarning />}
-                                    tone="red"
-                                    {...lrate((p) => share(p.s.timeZeroBoost, p.s.trackedTime), pct1, games, true)}
-                                    info="Share of live play with an empty tank. Least first."
-                                />
-                                <LeaderCard
-                                    label="Supersonic"
-                                    icon={<FastForward />}
-                                    tone="violet"
-                                    {...lrate((p) => share(p.s.timeSupersonic, p.s.trackedTime), pct1)}
-                                    info="Share of live play at max (supersonic) speed."
-                                />
-                            </LeaderGroup>
-
-                            <LeaderGroup id="leaders-mechanics" title="Mechanics" sub="The fancy stuff">
-                                <LeaderCard
-                                    label="Flip resets per game"
-                                    icon={<RotateCcw />}
-                                    tone="violet"
-                                    {...rate((p) => p.flipResets / p.games, d2)}
-                                    info="Times the car's four wheels touched the ball mid-air, refreshing the flip."
-                                />
-                                <LeaderCard
-                                    label="Air dribbles per game"
-                                    icon={<Plane />}
-                                    tone="cyan"
-                                    {...rate((p) => p.airDribbles / p.games, d2)}
-                                    info="Sequences of repeated aerial touches carrying the ball through the air."
-                                />
-                                <LeaderCard
-                                    label="Double taps per game"
-                                    icon={<Layers />}
-                                    tone="violet"
-                                    {...rate((p) => p.doubleTaps / p.games, d2, (p) => `${p.doubleTaps} total`)}
-                                    info="Shot into the backboard, then followed up with a second touch in the air before it came down."
-                                />
-                                <LeaderCard
-                                    label="Flicks per game"
-                                    icon={<Wind />}
-                                    tone="pink"
-                                    {...rate((p) => p.flicks / p.games, d2)}
-                                    info="A dodge out of a ground dribble that launches the ball, detected from the dodge and the ball's change in speed."
-                                />
-                                <LeaderCard
-                                    label="Musty flicks per game"
-                                    icon={<FlipVertical2 />}
-                                    tone="pink"
-                                    {...rate((p) => p.mustyFlicks / p.games, d2, (p) => `${p.mustyFlicks} total`)}
-                                    info="A backflip flick: the ball rolled onto the nose and hit with a backflip."
-                                />
-                                <LeaderCard
-                                    label="Half volleys per game"
-                                    icon={<Volleyball />}
-                                    tone="orange"
-                                    {...rate((p) => p.halfVolleys / p.games, d2, (p) => `${p.halfVolleys} total`)}
-                                    info="Hitting the ball just after it bounces, before it rises: a first-time strike off the bounce."
-                                />
-                                <LeaderCard
-                                    label="Aerial touches per game"
-                                    icon={<Cloud />}
-                                    tone="blue"
-                                    {...lrate((p) => p.s.aerialTouches / p.games, d1)}
-                                    info="Touches made while airborne."
-                                />
-                                <LeaderCard
-                                    label="Hard hits per game"
-                                    icon={<Hammer />}
-                                    tone="yellow"
-                                    {...lrate((p) => p.s.hardHits / p.games, d1)}
-                                    info="Powerful touches that send the ball off at high speed."
-                                />
-                            </LeaderGroup>
-                        </div>
-                    </section>
-
-                    {/* Playstyle */}
-                    <section id="playstyle" className="scroll-mt-28">
-                        <SectionTitle
-                            icon={<Gauge />}
-                            tone="cyan"
-                            title="Playstyle"
-                            sub="How everyone spends their time on the field"
-                            info="How each player spends live play: on the ground vs in the air, how much boost they hold, which third of the field they're in, and where they sit in the rotation."
-                        />
-                        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                            <div>
-                                <h3 className="text-fg-2 mb-2 text-[14px] font-medium">
-                                    Aerial control
-                                </h3>
-                                <StackedBars
-                                    players={P}
-                                    segments={[
-                                        {
-                                            label: 'Ground',
-                                            color: 'var(--blue)',
-                                            value: (p) => p.t.ground
-                                        },
-                                        {
-                                            label: 'Low air',
-                                            color: '#a99dff',
-                                            value: (p) => p.t.lowAir
-                                        },
-                                        {
-                                            label: 'High air',
-                                            color: '#f472b6',
-                                            value: (p) => p.t.highAir
-                                        }
-                                    ]}
-                                />
-                            </div>
-                            <div>
-                                <h3 className="text-fg-2 mb-2 text-[14px] font-medium">
-                                    Boost management
-                                </h3>
-                                <StackedBars
-                                    players={P}
-                                    segments={[
-                                        { label: '0–25', color: '#f87171', value: (p) => p.t.b0 },
-                                        { label: '25–50', color: '#fbbf24', value: (p) => p.t.b25 },
-                                        { label: '50–75', color: '#34d399', value: (p) => p.t.b50 },
-                                        { label: '75–100', color: '#22d3ee', value: (p) => p.t.b75 }
-                                    ]}
-                                />
-                            </div>
-                            <div>
-                                <h3 className="text-fg-2 mb-2 text-[14px] font-medium">
-                                    Field position
-                                </h3>
-                                <StackedBars
-                                    players={P}
-                                    segments={[
-                                        {
-                                            label: 'Defensive third',
-                                            color: 'var(--blue)',
-                                            value: (p) => p.t.def
-                                        },
-                                        {
-                                            label: 'Midfield',
-                                            color: '#80808b',
-                                            value: (p) => p.t.mid
-                                        },
-                                        {
-                                            label: 'Attacking third',
-                                            color: 'var(--orange)',
-                                            value: (p) => p.t.off
-                                        }
-                                    ]}
-                                />
-                            </div>
-                            <div>
-                                <h3 className="text-fg-2 mb-2 text-[14px] font-medium">Rotation</h3>
-                                <StackedBars
-                                    players={P}
-                                    segments={[
-                                        {
-                                            label: 'First man',
-                                            color: 'var(--orange)',
-                                            value: (p) => p.t.first
-                                        },
-                                        {
-                                            label: 'Second man',
-                                            color: '#a99dff',
-                                            value: (p) => p.t.second
-                                        },
-                                        {
-                                            label: 'Third man',
-                                            color: 'var(--blue)',
-                                            value: (p) => p.t.third
-                                        }
-                                    ]}
-                                />
-                            </div>
-                        </div>
-                    </section>
-
-                    {/* Teams: a teaser; the full chemistry lives on /teams */}
-                    <section id="teams" className="scroll-mt-28">
-                        <SectionTitle
-                            icon={<Users />}
+            {/* Career leaders: per-game rates so playing more doesn't make you "better" */}
+            <section id="leaders" className="scroll-mt-28">
+                <SectionTitle
+                    icon={<Medal />}
+                    tone="violet"
+                    title="Career leaders"
+                    sub={`Every stat ranked per game · at least ${rateMin} game${rateMin === 1 ? '' : 's'} to qualify · tap a card for everyone`}
+                    info={`Ranked by per-game rates or percentages, not totals, so playing more doesn't push you up. Needs ${rateMin}+ game${rateMin === 1 ? '' : 's'} to qualify. Time shares live under Playstyle.`}
+                />
+                <div className="flex flex-col gap-10">
+                    <LeaderGroup
+                        id="leaders-overall"
+                        title="Overall"
+                        sub="Best and worst single games (averages are in the leaderboard table)"
+                    >
+                        <LeaderCard
+                            label="Best game rating"
+                            icon={<Star />}
                             tone="green"
-                            title="Teams"
-                            sub="Who clicks and who clashes · every mode"
-                            info={CHEMISTRY_INFO}
-                            more={CHEMISTRY_MORE}
-                            aside={
-                                <Link href="/teams" className="text-fg-3 hover:text-fg text-[13px] font-medium">
-                                    All teams →
-                                </Link>
-                            }
-                        />
-                        <TeamsTeaser best={chemBest} worst={chemWorst} pairs={chem.duos.length} />
-                    </section>
-
-                    {/* Rivalries: results against each other, then who demos whom */}
-                    <section id="goal-styles" className="scroll-mt-28">
-                        <SectionTitle
-                            icon={<Goal />}
-                            tone="orange"
-                            title="Goal styles"
-                            sub="How everyone scores · every mode"
-                            info="Every goal gets a type (flip reset, flick, one-timer, tap-in…). Mostly scores is each player's most common type; Signature is the one they score far more than the group."
-                        />
-                        <GoalStyles profiles={profiles} />
-                    </section>
-
-                    <section id="rivalries" className="scroll-mt-28">
-                        <SectionTitle
-                            icon={<Crosshair />}
-                            tone="red"
-                            title="Rivalries"
-                            sub="Who owns whom"
-                            info="Head to head: games on opposite teams, read across a row (3–1 means the row player won 3, lost 1). Faint cells are small samples. Demo rivalries: who demoed whom."
-                        />
-                        <div className="flex flex-col gap-4">
-                            <HeadToHead h2h={social.h2h} players={qualified} />
-                            {o.demoPairs.length > 0 && (
-                                <div>
-                                    <h3 className="text-fg-2 mb-2 flex items-center gap-1.5 text-[14px] font-medium">
-                                        Demo rivalries
-                                        <span className="text-fg-4 font-normal">· who keeps blowing up whom</span>
-                                    </h3>
-                                    <div className="panel bg-line grid grid-cols-1 gap-px overflow-hidden sm:grid-cols-2 lg:grid-cols-3">
-                                        {[...o.demoPairs]
-                                            .sort((a, b) => b.count - a.count)
-                                            .slice(0, 9)
-                                            .map((d) => {
-                                                const a = names.get(d.attacker);
-                                                const v = names.get(d.victim);
-                                                if (!a || !v) return null;
-                                                return (
-                                                    <div
-                                                        key={`${d.attacker}>${d.victim}`}
-                                                        className="bg-ink-1 flex items-center gap-2 px-4 py-3 text-[13px]"
-                                                    >
-                                                        <Avatar name={a.name} src={a.img} size={22} className="!rounded-full" />
-                                                        <span className="truncate font-medium">{a.name}</span>
-                                                        <Bomb className="text-loss h-3.5 w-3.5 shrink-0" />
-                                                        <Avatar name={v.name} src={v.img} size={22} className="!rounded-full" />
-                                                        <span className="text-fg-2 truncate">{v.name}</span>
-                                                        <span className="num ml-auto font-semibold">{d.count}×</span>
-                                                    </div>
-                                                );
-                                            })}
-                                    </div>
-                                </div>
+                            {...withRatings(
+                                rate(
+                                    (p) => p.ratingMax,
+                                    d1,
+                                    (p) => `best of ${p.ratingGames} games`
+                                ),
+                                (p) =>
+                                    p.ratingMaxGame ? { line: { gameId: p.ratingMaxGame } } : {}
                             )}
-                        </div>
-                    </section>
+                            info={`Each player's best single-game rating. ${RATING_INFO}`}
+                        />
+                        <LeaderCard
+                            label="Worst game rating"
+                            icon={<ThumbsDown />}
+                            tone="red"
+                            {...withRatings(
+                                rate(
+                                    (p) => p.ratingMin,
+                                    d1,
+                                    (p) => `worst of ${p.ratingGames} games`,
+                                    true
+                                ),
+                                (p) =>
+                                    p.ratingMinGame ? { line: { gameId: p.ratingMinGame } } : {}
+                            )}
+                            info={`Each player's worst single-game rating. ${RATING_INFO}`}
+                        />
+                    </LeaderGroup>
 
-                    <section id="hall-of-shame" className="scroll-mt-28">
-                        <SectionTitle
+                    <LeaderGroup
+                        id="leaders-scoring"
+                        title="Scoring & finishing"
+                        sub="Putting it in the net, and how good the chances were"
+                    >
+                        <LeaderCard
+                            label="xG per game"
+                            icon={<Radar />}
+                            tone="green"
+                            {...lrate(
+                                (p) => (p.xgGames ? p.xg / p.xgGames : NaN),
+                                d2,
+                                (p) => `${p.xgGames} xG games`
+                            )}
+                            info={XG_INFO}
+                            more={XG_MORE}
+                        />
+                        <LeaderCard
+                            label="Goals per xG"
+                            icon={<Percent />}
+                            tone="green"
+                            {...lrate(
+                                (p) => (p.xg > 0 ? p.xgGoals / p.xg : NaN),
+                                (v) => `${v.toFixed(2)}×`,
+                                (p) => `${p.xgGoals} goals from ${p.xg.toFixed(1)} xG`
+                            )}
+                            info="Goals scored for every 1.0 of expected goals. Above 1× is clinical; below 1× is leaving chances out there."
+                        />
+                    </LeaderGroup>
+
+                    <LeaderGroup
+                        id="leaders-clutch"
+                        title="Clutch"
+                        sub="Goals that decided games"
+                        info="Game winners put the winning team ahead for good; clutch goals came in the last minute of regulation with the game within a goal, or in overtime."
+                    >
+                        <LeaderCard
+                            label="Game winners per game"
+                            icon={<Crown />}
+                            tone="yellow"
+                            {...rate(
+                                (p) => p.winningGoals / p.games,
+                                d2,
+                                (p) => `${p.winningGoals} total`
+                            )}
+                            info="Goals that put the eventual winner ahead for good: the goal after which the losing team never caught up."
+                        />
+                        <LeaderCard
+                            label="Clutch goals per game"
+                            icon={<Hourglass />}
+                            tone="orange"
+                            {...rate(
+                                (p) => p.clutchGoals / p.games,
+                                d2,
+                                (p) => `${p.clutchGoals} total`
+                            )}
+                            info="Goals in the last minute of regulation with the game within a goal, or in overtime."
+                        />
+                        <LeaderCard
+                            label="Overtime winner rate"
+                            icon={<AlarmClock />}
+                            tone="red"
+                            {...board(
+                                P.filter((p) => p.otGames > 0),
+                                (p) => p.otGoals / p.otGames,
+                                (v) => `${Math.round(v * 100)}%`,
+                                {
+                                    minGames: 1,
+                                    sub: (p) =>
+                                        `${p.otGoals} of ${p.otGames} OT game${p.otGames === 1 ? '' : 's'}`
+                                }
+                            )}
+                            info="Share of their overtime games where they scored the golden goal. Only games that went to overtime count; players who've never been in one aren't ranked."
+                        />
+                        <LeaderCard
+                            label="Equalizers per game"
+                            icon={<Repeat2 />}
+                            tone="blue"
+                            {...rate(
+                                (p) => p.equalizers / p.games,
+                                d2,
+                                (p) => `${p.equalizers} total`
+                            )}
+                            info="Goals that tied the game back up."
+                        />
+                        <LeaderCard
+                            label="Kickoff goals per game"
+                            icon={<Zap />}
+                            tone="green"
+                            {...rate(
+                                (p) => p.kickoffGoals / p.games,
+                                d2,
+                                (p) => `${p.kickoffGoals} total`
+                            )}
+                            info="Goals scored within a few seconds of a kickoff."
+                        />
+                        <LeaderCard
+                            label="Counter-attack goals per game"
+                            icon={<ArrowLeftRight />}
+                            tone="cyan"
+                            {...lrate(
+                                (p) => p.x.s.counterGoals / p.games,
+                                d2,
+                                (p) => `${p.x.s.counterGoals} total`
+                            )}
+                            info="Goals scored on a quick break after winning the ball back."
+                        />
+                        <LeaderCard
+                            label="Pressure goals per game"
+                            icon={<Siren />}
+                            tone="pink"
+                            {...lrate(
+                                (p) => p.x.s.pressureGoals / p.games,
+                                d2,
+                                (p) => `${p.x.s.pressureGoals} total`
+                            )}
+                            info="Goals scored after a long spell keeping the ball in the attacking half."
+                        />
+                    </LeaderGroup>
+
+                    <LeaderGroup
+                        id="leaders-playmaking"
+                        title="Playmaking & duels"
+                        sub="Setting up teammates and winning the ball back"
+                    >
+                        <LeaderCard
+                            label="Passes received per game"
+                            icon={<ArrowDownToLine />}
+                            tone="blue"
+                            {...lrate((p) => p.s.passesReceived / p.games, d2)}
+                            info="Times a teammate passed the ball to this player."
+                        />
+                        <LeaderCard
+                            label="Centers per game"
+                            icon={<Merge />}
+                            tone="cyan"
+                            {...lrate((p) => p.s.centers / p.games, d2)}
+                            info="Touches that send the ball from the side into the middle of the attacking half, setting up a teammate."
+                        />
+                        <LeaderCard
+                            label="One-timers per game"
+                            icon={<Send />}
+                            tone="orange"
+                            {...lrate((p) => p.s.oneTimers / p.games, d2)}
+                            info="Shots hit first-time straight off a pass, without settling the ball."
+                        />
+                        <LeaderCard
+                            label="Possession"
+                            icon={<Orbit />}
+                            tone="violet"
+                            {...lrate((p) => share(p.s.timeHasPossession, p.s.trackedTime), pct1)}
+                            info="Share of live play while this player had the ball under their control."
+                        />
+                        <LeaderCard
+                            label="Bumps per game"
+                            icon={<Car />}
+                            tone="orange"
+                            {...rate((p) => p.bumps / p.games, d2)}
+                            info="Car-to-car contact that shoves someone without demolishing them."
+                        />
+                        <LeaderCard
+                            label="Demoed per game"
                             icon={<Skull />}
                             tone="red"
-                            title="Hall of shame"
-                            sub="The moments everyone would rather forget · click any to relive it in 3D"
-                            info="Pulled from the replays frame by frame: open-net misses, whiffs that led straight to a goal against, own goals, and getting revenge on whoever demoed you."
+                            {...rate((p) => p.demosTaken / p.games, d2)}
+                            info="Times this player was demolished by an opponent, per game."
                         />
-                        <HallOfShame data={shame} />
-                    </section>
+                    </LeaderGroup>
 
-                    <section id="weekdays" className="scroll-mt-28">
-                        <SectionTitle
-                            icon={<CalendarDays />}
+                    <LeaderGroup
+                        id="leaders-defense"
+                        title="Defense & blame"
+                        sub="Keeping it out, and who was on the hook when it went in"
+                        info="All per game. Saves, goal-side time and shadowing rank the best first; blame stats (concedes, time demoed, whiffs) rank the most first, so leading those is bad."
+                    >
+                        <LeaderCard
+                            label="Goals saved above expected"
+                            icon={<ShieldPlus />}
+                            tone="cyan"
+                            {...lrate(
+                                (p) => (p.x.s.xgFaced - p.x.s.goalsFaced) / p.games,
+                                (v) => (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2)),
+                                (p) =>
+                                    `${p.x.s.goalsFaced} let in from ${p.x.s.xgFaced.toFixed(1)} expected`
+                            )}
+                            info="Goals stopped per game beyond what an average defender would: the xG of shots they faced minus the goals they let in. Above zero is better than expected."
+                        />
+                        <LeaderCard
+                            label="Clutch saves per game"
+                            icon={<ShieldAlert />}
+                            tone="cyan"
+                            {...lrate(
+                                (p) => p.x.s.clutchSaves / p.games,
+                                d2,
+                                (p) => `${p.x.s.clutchSaves} total`
+                            )}
+                            info="Saves on a shot that was at least 50% likely to go in, or any save in the last minute or overtime of a one-goal game."
+                        />
+                        <LeaderCard
+                            label="Shadow defense"
+                            icon={<ScanEye />}
                             tone="blue"
-                            title="Days of the week"
-                            sub="Win rate by weekday"
-                            info="Win rate and record for each day of the week, in your local time zone. Faint cells have only a few games behind them."
+                            {...lrate((p) => share(p.x.s.timeShadowDefense, p.s.trackedTime), pct1)}
+                            info="Share of live play spent shadow defending: retreating goal-side while facing an attacker, staying between them and the goal instead of diving in."
                         />
-                        <WeekdayHeatmap weekdays={social.weekdays} players={qualified} tz={tz} />
-                    </section>
-
-                    <section id="series" className="scroll-mt-28">
-                        <SectionTitle
-                            icon={<Swords />}
-                            tone="pink"
-                            title="Series"
-                            sub="Back-to-back games with the same lineups · every mode"
-                            info={`A night is games with under ${SESSION_GAP_MIN} minutes between them; a series is back-to-back games with the same lineups. Records count series won and lost, not games.`}
-                            aside={
-                                <Link href="/sessions" className="text-fg-3 hover:text-fg text-[13px]">
-                                    All nights →
-                                </Link>
-                            }
+                        <LeaderCard
+                            label="Conceded as last back"
+                            icon={<ShieldAlert />}
+                            tone="red"
+                            {...rate(
+                                (p) => p.concededLastBack / p.games,
+                                d2,
+                                (p) => `${p.concededLastBack} goals total`
+                            )}
+                            info="Goals let in while this player was the last one back (closest to their own goal), per game. Not always their fault, but they were the last line."
                         />
-                        <div className="flex flex-col gap-4">
-                            {latest && <LatestNight s={latest} />}
-                            <SeriesCareerTable careers={careers} />
-                        </div>
-                    </section>
-
-                    {/* Game records */}
-                    <section id="game-records" className="scroll-mt-28">
-                        <SectionTitle
-                            icon={<Clock />}
-                            tone="blue"
-                            title="Game records"
-                            sub="The most extreme matches"
+                        <LeaderCard
+                            label="Caught ahead"
+                            icon={<MoveUpRight />}
+                            tone="red"
+                            {...rate(
+                                (p) => p.caughtAhead / p.games,
+                                d2,
+                                (p) => `${p.caughtAhead} goals total`
+                            )}
+                            info="Goals let in while this player was caught upfield, ahead of the play, and couldn't get back in time. Per game."
                         />
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                            <RecordCard
-                                label="Biggest win"
-                                info="Largest goal difference in a single game."
-                                icon={<Trophy />}
-                                tone="yellow"
-                                record={o.gameRecords.biggestWin}
-                                showAllPlayers
-                            />
-                            <RecordCard
-                                label="Biggest comeback"
-                                info="The largest deficit a team came back from to win the game."
-                                icon={<TrendingUp />}
-                                tone="green"
-                                record={o.gameRecords.biggestComeback}
-                                showAllPlayers
-                            />
-                            <RecordCard
-                                label="Most back-and-forth"
-                                info="Most equalizers in one game: the times a team tied it back up."
-                                icon={<Repeat2 />}
-                                tone="blue"
-                                record={o.gameRecords.mostEqualizers}
-                                showAllPlayers
-                            />
-                            <RecordCard
-                                label="Highest-rated game"
-                                info={`Highest average rating of everyone in one game. ${RATING_INFO}`}
-                                icon={<Star />}
-                                tone="violet"
-                                record={o.gameRecords.bestPlayed}
-                                showAllPlayers
-                            />
-                            <RecordCard
-                                label="Lowest-rated game"
-                                info={`Lowest average rating of everyone in one game. ${RATING_INFO}`}
-                                icon={<ThumbsDown />}
-                                tone="red"
-                                record={o.gameRecords.worstPlayed}
-                                showAllPlayers
-                            />
-                            <RecordCard
-                                label="Longest game"
-                                icon={<Timer />}
-                                tone="blue"
-                                record={o.gameRecords.longest}
-                                showAllPlayers
-                            />
-                            <RecordCard
-                                label="Highest scoring"
-                                icon={<Goal />}
-                                tone="orange"
-                                record={o.gameRecords.highestScoring}
-                                showAllPlayers
-                            />
-                            <RecordCard
-                                label="Most total shots"
-                                icon={<Crosshair />}
-                                tone="orange"
-                                record={o.gameRecords.mostShots}
-                                showAllPlayers
-                            />
-                            <RecordCard
-                                label="Most total saves"
-                                icon={<Shield />}
-                                tone="cyan"
-                                record={o.gameRecords.mostSaves}
-                                showAllPlayers
-                            />
-                            <RecordCard
-                                label="Most total demos"
-                                icon={<Bomb />}
-                                tone="red"
-                                record={o.gameRecords.mostDemos}
-                                showAllPlayers
-                            />
-                            <RecordCard
-                                label="Most total touches"
-                                info="All ball touches by every player combined in one game."
-                                icon={<Hand />}
-                                tone="cyan"
-                                record={o.gameRecords.mostTouches}
-                                showAllPlayers
-                            />
-                            <RecordCard
-                                label="Most total passes"
-                                info="All completed passes by both teams in one game."
-                                icon={<Users />}
-                                tone="blue"
-                                record={o.gameRecords.mostPasses}
-                                showAllPlayers
-                            />
-                        </div>
-                    </section>
-
-                    {/* Single-game individual records */}
-                    <section id="single-game-records" className="scroll-mt-28">
-                        <SectionTitle
-                            icon={<Flame />}
-                            tone="orange"
-                            title="Single-game records"
-                            sub="Best and worst individual performances in one match · opposites side by side"
+                        <LeaderCard
+                            label="Low-boost concedes"
+                            icon={<BatteryLow />}
+                            tone="red"
+                            {...rate(
+                                (p) => p.concededLowBoost / p.games,
+                                d2,
+                                (p) => `${p.concededLowBoost} goals total`
+                            )}
+                            info="Goals let in while this player was defending with under 10 boost. Per game."
                         />
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                            <RecordCard
-                                label="Highest rating"
-                                icon={<Star />}
-                                tone="violet"
-                                record={o.lineRecords.rating}
-                                rating
-                                info={`The best single-game rating. ${RATING_INFO}`}
-                            />
-                            <RecordCard
-                                label="Lowest rating"
-                                icon={<ThumbsDown />}
-                                tone="red"
-                                record={o.lineRecords.lowRating}
-                                rating
-                                info={`The roughest single-game rating. ${RATING_INFO}`}
-                            />
-                            <RecordCard
-                                label="Most points in a game"
-                                icon={<Sparkles />}
-                                tone="violet"
-                                record={o.lineRecords.score}
-                            />
-                            <RecordCard
-                                label="Lowest points in a game"
-                                icon={<ThumbsDown />}
-                                tone="red"
-                                record={o.lineRecords.lowScore}
-                            />
-                            <RecordCard
-                                label="Most touches in a game"
-                                info="Every ball contact in one game."
-                                icon={<Hand />}
-                                tone="cyan"
-                                record={o.lineRecords.touches}
-                            />
-                            <RecordCard
-                                label="Fewest touches in a game"
-                                icon={<Hand />}
-                                tone="red"
-                                record={o.lineRecords.lowTouches}
-                                info="The game where a player touched the ball the fewest times."
-                            />
-                            <RecordCard
-                                label="Highest xG in a game"
-                                info="Most expected goals created by one player in a single game: the summed scoring chance of all their touches."
-                                icon={<Target />}
-                                tone="green"
-                                record={o.lineRecords.xg}
-                            />
-                            <RecordCard
-                                label="Lowest xG in a game"
-                                icon={<Target />}
-                                tone="red"
-                                record={o.lineRecords.lowXg}
-                                info="The game where a player created the least scoring threat: their summed chance of scoring from every touch. Only computed for 2v2."
-                            />
-                            <RecordCard
-                                label="Fastest average speed"
-                                info="Highest average speed in one game, over live play only."
-                                icon={<Gauge />}
-                                tone="cyan"
-                                record={o.lineRecords.fastest}
-                            />
-                            <RecordCard
-                                label="Slowest average speed"
-                                icon={<Gauge />}
-                                tone="red"
-                                record={o.lineRecords.slowest}
-                                info="The lowest average car speed in one game, over live play only."
-                            />
-                            <RecordCard
-                                label="Most boost used in a game"
-                                icon={<Rocket />}
-                                tone="orange"
-                                record={o.lineRecords.boostUsed}
-                                info="Total boost burned in one game (100 = a full tank)."
-                            />
-                            <RecordCard
-                                label="Least boost used in a game"
-                                icon={<Rocket />}
-                                tone="cyan"
-                                record={o.lineRecords.lowBoostUsed}
-                                info="The fewest boost burned in one game (100 = a full tank)."
-                            />
-                            <RecordCard
-                                label="Most goals in a game"
-                                icon={<Goal />}
-                                tone="orange"
-                                record={o.lineRecords.goals}
-                            />
-                            <RecordCard
-                                label="Most assists in a game"
-                                icon={<HeartHandshake />}
-                                tone="blue"
-                                record={o.lineRecords.assists}
-                            />
-                            <RecordCard
-                                label="Most saves in a game"
-                                icon={<Shield />}
-                                tone="cyan"
-                                record={o.lineRecords.saves}
-                            />
-                            <RecordCard
-                                label="Most shots in a game"
-                                icon={<Crosshair />}
-                                tone="orange"
-                                record={o.lineRecords.shots}
-                            />
-                            <RecordCard
-                                label="Most demos in a game"
-                                icon={<Bomb />}
-                                tone="red"
-                                record={o.lineRecords.demos}
-                            />
-                            <RecordCard
-                                label="Most passes in a game"
-                                info="Completed passes to a teammate in one game."
-                                icon={<Users />}
-                                tone="blue"
-                                record={o.lineRecords.passes}
-                            />
-                            <RecordCard
-                                label="Most 50/50s won in a game"
-                                info="50/50 challenges won in a single game, including kickoffs."
-                                icon={<Swords />}
-                                tone="pink"
-                                record={o.lineRecords.fifties}
-                            />
-                            <RecordCard
-                                label="Hardest hit"
-                                info="Biggest change in ball speed from a single touch."
-                                icon={<Zap />}
-                                tone="yellow"
-                                record={o.lineRecords.hardestHit}
-                            />
-                            <RecordCard
-                                label="Most boost stolen in a game"
-                                info="Boost collected from pads in the opponent's half in one game."
-                                icon={<Rocket />}
-                                tone="orange"
-                                record={o.lineRecords.stolen}
-                            />
-                        </div>
-                    </section>
-
-                    <section id="goal-records" className="scroll-mt-28">
-                        <SectionTitle
-                            icon={<Goal />}
-                            tone="orange"
-                            title="Goal records"
-                            sub="The fastest, softest and quickest goals"
+                        <LeaderCard
+                            label="Seconds demolished"
+                            icon={<Ghost />}
+                            tone="red"
+                            {...rate(
+                                (p) => p.timeDemolished / p.games,
+                                secs,
+                                (p) => `${p.demosTaken} demos taken`
+                            )}
+                            info="Seconds per game spent waiting to respawn after being demolished: time your team played a player down."
                         />
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                            <RecordCard
-                                label="Fastest goal"
-                                icon={<Zap />}
-                                tone="yellow"
-                                record={o.goalRecords.fastestShot}
-                                info="Highest ball speed as it crossed the goal line."
-                            />
-                            <RecordCard
-                                label="Slowest goal"
-                                icon={<Snowflake />}
-                                tone="cyan"
-                                record={o.goalRecords.slowestShot}
-                                info="Lowest ball speed as it crossed the goal line: the dribble-ins and trickles."
-                            />
-                            <RecordCard
-                                label="Quickest goal after kickoff"
-                                icon={<Timer />}
-                                tone="green"
-                                record={o.goalRecords.quickest}
-                                info="Shortest time from the first touch of a kickoff to the ball going in."
-                            />
-                            <RecordCard
-                                label="Longest wait for a goal"
-                                icon={<Clock />}
-                                tone="violet"
-                                record={o.goalRecords.longest}
-                                info="Longest stretch of play from a kickoff's first touch to the next goal."
-                            />
-                        </div>
-                    </section>
+                        <LeaderCard
+                            label="Whiffs per game"
+                            icon={<ThumbsDown />}
+                            tone="red"
+                            {...rate((p) => p.whiffs / p.games, d2)}
+                            info="Clear attempts to hit the ball that missed: driving or jumping at it, getting within reach, and not touching it."
+                        />
+                    </LeaderGroup>
 
-                    {/* Achievements */}
-                    <section id="streaks-achievements" className="scroll-mt-28">
-                        <SectionTitle
-                            icon={<Award />}
+                    <LeaderGroup
+                        id="leaders-kickoffs"
+                        title="Kickoffs & ball control"
+                        sub="Winning the restart, then keeping the ball close"
+                    >
+                        <LeaderCard
+                            label="Kickoff win %"
+                            icon={<Zap />}
+                            tone="yellow"
+                            {...rate(
+                                (p) =>
+                                    p.kickoffWins + p.kickoffLosses
+                                        ? (p.kickoffWins / (p.kickoffWins + p.kickoffLosses)) * 100
+                                        : 0,
+                                pct
+                            )}
+                            info="Of the kickoffs they contested, the share their team came out of with the ball or the advantage."
+                        />
+                        <LeaderCard
+                            label="Boost grabs per game"
+                            icon={<CornerUpLeft />}
+                            tone="yellow"
+                            {...lrate(
+                                (p) => p.x.s.kickoffGoBoost / p.games,
+                                d2,
+                                (p) => `${p.x.s.kickoffGoBoost} total`
+                            )}
+                            info="Kickoffs where a teammate went for the ball and this player went to grab a corner boost instead."
+                        />
+                        <LeaderCard
+                            label="Boost after kickoff"
+                            icon={<BatteryFull />}
                             tone="green"
-                            title="Streaks & achievements"
+                            {...lrate(
+                                (p) =>
+                                    p.x.boostAfterGames
+                                        ? p.x.boostAfterSum / p.x.boostAfterGames
+                                        : NaN,
+                                d0
+                            )}
+                            info="Average boost left (0–100) right after a kickoff is decided."
                         />
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <RecordCard
-                                label="Longest win streak"
-                                icon={<Flame />}
-                                tone="green"
-                                record={o.achievements.winStreak}
-                            />
-                            <RecordCard
-                                label="Longest loss streak"
-                                icon={<Snowflake />}
-                                tone="red"
-                                record={o.achievements.lossStreak}
-                            />
-                            <RecordCard
-                                label="Most MVPs"
-                                info="Rocket League's MVP: the highest scorer on the winning team."
-                                icon={<Award />}
-                                tone="yellow"
-                                record={o.achievements.mostMvps}
-                            />
-                            <RecordCard
-                                label="Most demoed"
-                                info="Times this player was demolished by an opponent."
-                                icon={<Skull />}
-                                tone="red"
-                                record={o.achievements.mostDemoed}
-                            />
-                        </div>
-                    </section>
+                        <LeaderCard
+                            label="Carries per game"
+                            icon={<Dribbble />}
+                            tone="cyan"
+                            {...rate(
+                                (p) => p.carries / p.games,
+                                d2,
+                                (p) =>
+                                    p.longestCarry
+                                        ? `longest ${p.longestCarry.toFixed(1)}s`
+                                        : games(p)
+                            )}
+                            info="Times they carried the ball on the roof of their car (a ground dribble). The longest single carry is shown underneath."
+                        />
+                        <LeaderCard
+                            label="Carry time per game"
+                            icon={<Timer />}
+                            tone="cyan"
+                            {...rate((p) => p.carryTime / p.games, secs)}
+                            info="Seconds per game spent carrying the ball on the roof."
+                        />
+                        <LeaderCard
+                            label="Time on the ball"
+                            icon={<Magnet />}
+                            tone="violet"
+                            {...rate((p) => p.controlTime / p.games, secs)}
+                            info="Seconds per game with the ball under close control: dribbling, carrying or keeping it near the car."
+                        />
+                        <LeaderCard
+                            label="Backboard hits per game"
+                            icon={<BrickWall />}
+                            tone="blue"
+                            {...rate(
+                                (p) => p.backboards / p.games,
+                                d2,
+                                (p) => `${p.backboards} total`
+                            )}
+                            info="Times they sent the ball into the opponent's backboard so it rebounded back into play."
+                        />
+                    </LeaderGroup>
 
-                    {/* Recent games */}
-                    <section id="recent-games" className="scroll-mt-28">
-                        <SectionTitle
+                    <LeaderGroup
+                        id="leaders-boost"
+                        title="Boost & movement"
+                        sub="Fuel, speed and how often they take the ball"
+                    >
+                        <LeaderCard
+                            label="Boost per minute"
+                            icon={<Fuel />}
+                            tone="yellow"
+                            {...lrate(
+                                (p) => (p.s.trackedTime ? p.bpmT / p.s.trackedTime : NaN),
+                                d0
+                            )}
+                            info="Boost collected per minute of live play."
+                        />
+                        <LeaderCard
+                            label="Boost stolen per game"
+                            icon={<Rocket />}
+                            tone="orange"
+                            {...rate((p) => p.stolen / p.games, d0)}
+                            info="Boost collected from pads in the opponent's half (100 = a full tank)."
+                        />
+                        <LeaderCard
+                            label="Big pads per game"
+                            icon={<Circle />}
+                            tone="orange"
+                            {...lrate((p) => p.s.bigPads / p.games, d1)}
+                            info="Full 100-boost pads collected."
+                        />
+                        <LeaderCard
+                            label="Boost wasted"
+                            icon={<Droplets />}
+                            tone="cyan"
+                            {...lrate((p) => p.s.boostOverfill / p.games, d0, games, true)}
+                            info="Boost thrown away per game by picking up pads while nearly full (a big pad at 80 wastes 80). Least first."
+                        />
+                        <LeaderCard
+                            label="Time on zero boost"
+                            icon={<BatteryWarning />}
+                            tone="red"
+                            {...lrate(
+                                (p) => share(p.s.timeZeroBoost, p.s.trackedTime),
+                                pct1,
+                                games,
+                                true
+                            )}
+                            info="Share of live play with an empty tank. Least first."
+                        />
+                        <LeaderCard
+                            label="Supersonic"
+                            icon={<FastForward />}
+                            tone="violet"
+                            {...lrate((p) => share(p.s.timeSupersonic, p.s.trackedTime), pct1)}
+                            info="Share of live play at max (supersonic) speed."
+                        />
+                    </LeaderGroup>
+
+                    <LeaderGroup id="leaders-mechanics" title="Mechanics" sub="The fancy stuff">
+                        <LeaderCard
+                            label="Flip resets per game"
+                            icon={<RotateCcw />}
+                            tone="violet"
+                            {...rate((p) => p.flipResets / p.games, d2)}
+                            info="Times the car's four wheels touched the ball mid-air, refreshing the flip."
+                        />
+                        <LeaderCard
+                            label="Air dribbles per game"
+                            icon={<Plane />}
+                            tone="cyan"
+                            {...rate((p) => p.airDribbles / p.games, d2)}
+                            info="Sequences of repeated aerial touches carrying the ball through the air."
+                        />
+                        <LeaderCard
+                            label="Double taps per game"
+                            icon={<Layers />}
+                            tone="violet"
+                            {...rate(
+                                (p) => p.doubleTaps / p.games,
+                                d2,
+                                (p) => `${p.doubleTaps} total`
+                            )}
+                            info="Shot into the backboard, then followed up with a second touch in the air before it came down."
+                        />
+                        <LeaderCard
+                            label="Flicks per game"
+                            icon={<Wind />}
+                            tone="pink"
+                            {...rate((p) => p.flicks / p.games, d2)}
+                            info="A dodge out of a ground dribble that launches the ball, detected from the dodge and the ball's change in speed."
+                        />
+                        <LeaderCard
+                            label="Musty flicks per game"
+                            icon={<FlipVertical2 />}
+                            tone="pink"
+                            {...rate(
+                                (p) => p.mustyFlicks / p.games,
+                                d2,
+                                (p) => `${p.mustyFlicks} total`
+                            )}
+                            info="A backflip flick: the ball rolled onto the nose and hit with a backflip."
+                        />
+                        <LeaderCard
+                            label="Half volleys per game"
+                            icon={<Volleyball />}
+                            tone="orange"
+                            {...rate(
+                                (p) => p.halfVolleys / p.games,
+                                d2,
+                                (p) => `${p.halfVolleys} total`
+                            )}
+                            info="Hitting the ball just after it bounces, before it rises: a first-time strike off the bounce."
+                        />
+                        <LeaderCard
+                            label="Aerial touches per game"
+                            icon={<Cloud />}
+                            tone="blue"
+                            {...lrate((p) => p.s.aerialTouches / p.games, d1)}
+                            info="Touches made while airborne."
+                        />
+                        <LeaderCard
+                            label="Hard hits per game"
+                            icon={<Hammer />}
+                            tone="yellow"
+                            {...lrate((p) => p.s.hardHits / p.games, d1)}
+                            info="Powerful touches that send the ball off at high speed."
+                        />
+                    </LeaderGroup>
+                </div>
+            </section>
+
+            {/* Game records */}
+            <section id="game-records" className="scroll-mt-28">
+                <SectionTitle
+                    icon={<Clock />}
+                    tone="blue"
+                    title="Game records"
+                    sub="The most extreme matches"
+                />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <RecordCard
+                        label="Biggest win"
+                        info="Largest goal difference in a single game."
+                        icon={<Trophy />}
+                        tone="yellow"
+                        record={o.gameRecords.biggestWin}
+                        showAllPlayers
+                    />
+                    <RecordCard
+                        label="Biggest comeback"
+                        info="The largest deficit a team came back from to win the game."
+                        icon={<TrendingUp />}
+                        tone="green"
+                        record={o.gameRecords.biggestComeback}
+                        showAllPlayers
+                    />
+                    <RecordCard
+                        label="Most back-and-forth"
+                        info="Most equalizers in one game: the times a team tied it back up."
+                        icon={<Repeat2 />}
+                        tone="blue"
+                        record={o.gameRecords.mostEqualizers}
+                        showAllPlayers
+                    />
+                    <RecordCard
+                        label="Highest-rated game"
+                        info={`Highest average rating of everyone in one game. ${RATING_INFO}`}
+                        icon={<Star />}
+                        tone="violet"
+                        record={o.gameRecords.bestPlayed}
+                        showAllPlayers
+                    />
+                    <RecordCard
+                        label="Lowest-rated game"
+                        info={`Lowest average rating of everyone in one game. ${RATING_INFO}`}
+                        icon={<ThumbsDown />}
+                        tone="red"
+                        record={o.gameRecords.worstPlayed}
+                        showAllPlayers
+                    />
+                    <RecordCard
+                        label="Longest game"
+                        icon={<Timer />}
+                        tone="blue"
+                        record={o.gameRecords.longest}
+                        showAllPlayers
+                    />
+                    <RecordCard
+                        label="Highest scoring"
+                        icon={<Goal />}
+                        tone="orange"
+                        record={o.gameRecords.highestScoring}
+                        showAllPlayers
+                    />
+                    <RecordCard
+                        label="Most total shots"
+                        icon={<Crosshair />}
+                        tone="orange"
+                        record={o.gameRecords.mostShots}
+                        showAllPlayers
+                    />
+                    <RecordCard
+                        label="Most total saves"
+                        icon={<Shield />}
+                        tone="cyan"
+                        record={o.gameRecords.mostSaves}
+                        showAllPlayers
+                    />
+                    <RecordCard
+                        label="Most total demos"
+                        icon={<Bomb />}
+                        tone="red"
+                        record={o.gameRecords.mostDemos}
+                        showAllPlayers
+                    />
+                    <RecordCard
+                        label="Most total touches"
+                        info="All ball touches by every player combined in one game."
+                        icon={<Hand />}
+                        tone="cyan"
+                        record={o.gameRecords.mostTouches}
+                        showAllPlayers
+                    />
+                    <RecordCard
+                        label="Most total passes"
+                        info="All completed passes by both teams in one game."
+                        icon={<Users />}
+                        tone="blue"
+                        record={o.gameRecords.mostPasses}
+                        showAllPlayers
+                    />
+                </div>
+            </section>
+
+            {/* Single-game individual records */}
+            <section id="single-game-records" className="scroll-mt-28">
+                <SectionTitle
+                    icon={<Flame />}
+                    tone="orange"
+                    title="Single-game records"
+                    sub="Best and worst individual performances in one match, the standout goals, and the hall of shame"
+                />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <RecordCard
+                        label="Highest rating"
+                        icon={<Star />}
+                        tone="violet"
+                        record={o.lineRecords.rating}
+                        rating
+                        info={`The best single-game rating. ${RATING_INFO}`}
+                    />
+                    <RecordCard
+                        label="Lowest rating"
+                        icon={<ThumbsDown />}
+                        tone="red"
+                        record={o.lineRecords.lowRating}
+                        rating
+                        info={`The roughest single-game rating. ${RATING_INFO}`}
+                    />
+                    <RecordCard
+                        label="Most points in a game"
+                        icon={<Sparkles />}
+                        tone="violet"
+                        record={o.lineRecords.score}
+                    />
+                    <RecordCard
+                        label="Lowest points in a game"
+                        icon={<ThumbsDown />}
+                        tone="red"
+                        record={o.lineRecords.lowScore}
+                    />
+                    <RecordCard
+                        label="Most touches in a game"
+                        info="Every ball contact in one game."
+                        icon={<Hand />}
+                        tone="cyan"
+                        record={o.lineRecords.touches}
+                    />
+                    <RecordCard
+                        label="Fewest touches in a game"
+                        icon={<Hand />}
+                        tone="red"
+                        record={o.lineRecords.lowTouches}
+                        info="The game where a player touched the ball the fewest times."
+                    />
+                    <RecordCard
+                        label="Highest xG in a game"
+                        info="Most expected goals created by one player in a single game: the summed scoring chance of all their touches."
+                        icon={<Target />}
+                        tone="green"
+                        record={o.lineRecords.xg}
+                    />
+                    <RecordCard
+                        label="Lowest xG in a game"
+                        icon={<Target />}
+                        tone="red"
+                        record={o.lineRecords.lowXg}
+                        info="The game where a player created the least scoring threat: their summed chance of scoring from every touch. Only computed for 2v2."
+                    />
+                    <RecordCard
+                        label="Fastest average speed"
+                        info="Highest average speed in one game, over live play only."
+                        icon={<Gauge />}
+                        tone="cyan"
+                        record={o.lineRecords.fastest}
+                    />
+                    <RecordCard
+                        label="Slowest average speed"
+                        icon={<Gauge />}
+                        tone="red"
+                        record={o.lineRecords.slowest}
+                        info="The lowest average car speed in one game, over live play only."
+                    />
+                    <RecordCard
+                        label="Most boost used in a game"
+                        icon={<Rocket />}
+                        tone="orange"
+                        record={o.lineRecords.boostUsed}
+                        info="Total boost burned in one game (100 = a full tank)."
+                    />
+                    <RecordCard
+                        label="Least boost used in a game"
+                        icon={<Rocket />}
+                        tone="cyan"
+                        record={o.lineRecords.lowBoostUsed}
+                        info="The fewest boost burned in one game (100 = a full tank)."
+                    />
+                    <RecordCard
+                        label="Most goals in a game"
+                        icon={<Goal />}
+                        tone="orange"
+                        record={o.lineRecords.goals}
+                    />
+                    <RecordCard
+                        label="Most assists in a game"
+                        icon={<HeartHandshake />}
+                        tone="blue"
+                        record={o.lineRecords.assists}
+                    />
+                    <RecordCard
+                        label="Most saves in a game"
+                        icon={<Shield />}
+                        tone="cyan"
+                        record={o.lineRecords.saves}
+                    />
+                    <RecordCard
+                        label="Most shots in a game"
+                        icon={<Crosshair />}
+                        tone="orange"
+                        record={o.lineRecords.shots}
+                    />
+                    <RecordCard
+                        label="Most demos in a game"
+                        icon={<Bomb />}
+                        tone="red"
+                        record={o.lineRecords.demos}
+                    />
+                    <RecordCard
+                        label="Most passes in a game"
+                        info="Completed passes to a teammate in one game."
+                        icon={<Users />}
+                        tone="blue"
+                        record={o.lineRecords.passes}
+                    />
+                    <RecordCard
+                        label="Most 50/50s won in a game"
+                        info="50/50 challenges won in a single game, including kickoffs."
+                        icon={<Swords />}
+                        tone="pink"
+                        record={o.lineRecords.fifties}
+                    />
+                    <RecordCard
+                        label="Hardest hit"
+                        info="Biggest change in ball speed from a single touch."
+                        icon={<Zap />}
+                        tone="yellow"
+                        record={o.lineRecords.hardestHit}
+                    />
+                    <RecordCard
+                        label="Most boost stolen in a game"
+                        info="Boost collected from pads in the opponent's half in one game."
+                        icon={<Rocket />}
+                        tone="orange"
+                        record={o.lineRecords.stolen}
+                    />
+                </div>
+                <RecordSubGroup
+                    id="goal-records"
+                    title="Goals"
+                    sub="The fastest, softest and quickest goals"
+                >
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <RecordCard
+                            label="Fastest goal"
+                            icon={<Zap />}
+                            tone="yellow"
+                            record={o.goalRecords.fastestShot}
+                            info="Highest ball speed as it crossed the goal line."
+                        />
+                        <RecordCard
+                            label="Slowest goal"
+                            icon={<Snowflake />}
+                            tone="cyan"
+                            record={o.goalRecords.slowestShot}
+                            info="Lowest ball speed as it crossed the goal line: the dribble-ins and trickles."
+                        />
+                        <RecordCard
+                            label="Quickest goal after kickoff"
+                            icon={<Timer />}
+                            tone="green"
+                            record={o.goalRecords.quickest}
+                            info="Shortest time from the first touch of a kickoff to the ball going in."
+                        />
+                        <RecordCard
+                            label="Longest wait for a goal"
                             icon={<Clock />}
                             tone="violet"
-                            title="Recent games"
-                            aside={
-                                <Link href="/games" className="text-fg-3 hover:text-fg text-[13px]">
-                                    All games →
-                                </Link>
-                            }
+                            record={o.goalRecords.longest}
+                            info="Longest stretch of play from a kickoff's first touch to the next goal."
                         />
-                        <div className="panel overflow-hidden">
-                            {recent.map((g) => (
-                                <GameRow key={g.id} game={g} />
-                            ))}
+                    </div>
+                </RecordSubGroup>
+                <RecordSubGroup
+                    id="hall-of-shame"
+                    title="Hall of shame"
+                    sub="The moments everyone would rather forget · click any to relive it in 3D"
+                    info="Pulled from the replays frame by frame: open-net misses, whiffs that led straight to a goal against, and own goals."
+                >
+                    <HallOfShame data={shame} />
+                </RecordSubGroup>
+            </section>
+
+            {/* Rivalries: results against each other, then who demos whom */}
+            <section id="goal-styles" className="scroll-mt-28">
+                <SectionTitle
+                    icon={<Goal />}
+                    tone="orange"
+                    title="Goal styles"
+                    sub="How everyone scores · every mode"
+                    info="Every goal gets a type (flip reset, flick, one-timer, tap-in…). Mostly scores is each player's most common type; Signature is the one they score far more than the group."
+                />
+                <GoalStyles profiles={profiles} />
+            </section>
+
+            {/* Playstyle */}
+            <section id="playstyle" className="scroll-mt-28">
+                <SectionTitle
+                    icon={<Gauge />}
+                    tone="cyan"
+                    title="Playstyle"
+                    sub="How everyone spends their time on the field"
+                    info="How each player spends live play: on the ground vs in the air, how much boost they hold, which third of the field they're in, and where they sit in the rotation."
+                />
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <div>
+                        <h3 className="text-fg-2 mb-2 text-[14px] font-medium">Aerial control</h3>
+                        <StackedBars
+                            players={P}
+                            segments={[
+                                {
+                                    label: 'Ground',
+                                    color: 'var(--blue)',
+                                    value: (p) => p.t.ground
+                                },
+                                {
+                                    label: 'Low air',
+                                    color: '#a99dff',
+                                    value: (p) => p.t.lowAir
+                                },
+                                {
+                                    label: 'High air',
+                                    color: '#f472b6',
+                                    value: (p) => p.t.highAir
+                                }
+                            ]}
+                        />
+                    </div>
+                    <div>
+                        <h3 className="text-fg-2 mb-2 text-[14px] font-medium">Boost management</h3>
+                        <StackedBars
+                            players={P}
+                            segments={[
+                                { label: '0–25', color: '#f87171', value: (p) => p.t.b0 },
+                                { label: '25–50', color: '#fbbf24', value: (p) => p.t.b25 },
+                                { label: '50–75', color: '#34d399', value: (p) => p.t.b50 },
+                                { label: '75–100', color: '#22d3ee', value: (p) => p.t.b75 }
+                            ]}
+                        />
+                    </div>
+                    <div>
+                        <h3 className="text-fg-2 mb-2 text-[14px] font-medium">Field position</h3>
+                        <StackedBars
+                            players={P}
+                            segments={[
+                                {
+                                    label: 'Defensive third',
+                                    color: 'var(--blue)',
+                                    value: (p) => p.t.def
+                                },
+                                {
+                                    label: 'Midfield',
+                                    color: '#80808b',
+                                    value: (p) => p.t.mid
+                                },
+                                {
+                                    label: 'Attacking third',
+                                    color: 'var(--orange)',
+                                    value: (p) => p.t.off
+                                }
+                            ]}
+                        />
+                    </div>
+                    <div>
+                        <h3 className="text-fg-2 mb-2 text-[14px] font-medium">Rotation</h3>
+                        <StackedBars
+                            players={P}
+                            segments={[
+                                {
+                                    label: 'First man',
+                                    color: 'var(--orange)',
+                                    value: (p) => p.t.first
+                                },
+                                {
+                                    label: 'Second man',
+                                    color: '#a99dff',
+                                    value: (p) => p.t.second
+                                },
+                                {
+                                    label: 'Third man',
+                                    color: 'var(--blue)',
+                                    value: (p) => p.t.third
+                                }
+                            ]}
+                        />
+                    </div>
+                </div>
+            </section>
+
+            {/* Achievements */}
+            <section id="streaks-achievements" className="scroll-mt-28">
+                <SectionTitle icon={<Award />} tone="green" title="Streaks & achievements" />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <RecordCard
+                        label="Longest win streak"
+                        icon={<Flame />}
+                        tone="green"
+                        record={o.achievements.winStreak}
+                    />
+                    <RecordCard
+                        label="Longest loss streak"
+                        icon={<Snowflake />}
+                        tone="red"
+                        record={o.achievements.lossStreak}
+                    />
+                    <RecordCard
+                        label="Most MVPs"
+                        info="Rocket League's MVP: the highest scorer on the winning team."
+                        icon={<Award />}
+                        tone="yellow"
+                        record={o.achievements.mostMvps}
+                    />
+                    <RecordCard
+                        label="Most demoed"
+                        info="Times this player was demolished by an opponent."
+                        icon={<Skull />}
+                        tone="red"
+                        record={o.achievements.mostDemoed}
+                    />
+                </div>
+            </section>
+
+            <section id="weekdays" className="scroll-mt-28">
+                <SectionTitle
+                    icon={<CalendarDays />}
+                    tone="blue"
+                    title="Days of the week"
+                    sub="Win rate by weekday"
+                    info="Win rate and record for each day of the week, in your local time zone. Faint cells have only a few games behind them."
+                />
+                <WeekdayHeatmap weekdays={social.weekdays} players={qualified} tz={tz} />
+            </section>
+
+            {/* Teams: a teaser; the full chemistry lives on /teams */}
+            <section id="teams" className="scroll-mt-28">
+                <SectionTitle
+                    icon={<Users />}
+                    tone="green"
+                    title="Teams"
+                    sub="Who clicks and who clashes · every mode"
+                    info={CHEMISTRY_INFO}
+                    more={CHEMISTRY_MORE}
+                    aside={
+                        <Link
+                            href="/teams"
+                            className="text-fg-3 hover:text-fg text-[13px] font-medium"
+                        >
+                            All teams →
+                        </Link>
+                    }
+                />
+                <TeamsTeaser best={chemBest} worst={chemWorst} pairs={chem.duos.length} />
+            </section>
+
+            <section id="rivalries" className="scroll-mt-28">
+                <SectionTitle
+                    icon={<Crosshair />}
+                    tone="red"
+                    title="Rivalries"
+                    sub="Who owns whom"
+                    info="Head to head: games on opposite teams, read across a row (3–1 means the row player won 3, lost 1). Faint cells are small samples. Demo rivalries: who demoed whom."
+                />
+                <div className="flex flex-col gap-4">
+                    <HeadToHead h2h={social.h2h} players={qualified} />
+                    {o.demoPairs.length > 0 && (
+                        <div>
+                            <h3 className="text-fg-2 mb-2 flex items-center gap-1.5 text-[14px] font-medium">
+                                Demo rivalries
+                                <span className="text-fg-4 font-normal">
+                                    · who keeps blowing up whom
+                                </span>
+                            </h3>
+                            <div className="panel bg-line grid grid-cols-1 gap-px overflow-hidden sm:grid-cols-2 lg:grid-cols-3">
+                                {[...o.demoPairs]
+                                    .sort((a, b) => b.count - a.count)
+                                    .slice(0, 9)
+                                    .map((d) => {
+                                        const a = names.get(d.attacker);
+                                        const v = names.get(d.victim);
+                                        if (!a || !v) return null;
+                                        return (
+                                            <div
+                                                key={`${d.attacker}>${d.victim}`}
+                                                className="bg-ink-1 flex items-center gap-2 px-4 py-3 text-[13px]"
+                                            >
+                                                <Avatar
+                                                    name={a.name}
+                                                    src={a.img}
+                                                    size={22}
+                                                    className="!rounded-full"
+                                                />
+                                                <span className="truncate font-medium">
+                                                    {a.name}
+                                                </span>
+                                                <Bomb className="text-loss h-3.5 w-3.5 shrink-0" />
+                                                <Avatar
+                                                    name={v.name}
+                                                    src={v.img}
+                                                    size={22}
+                                                    className="!rounded-full"
+                                                />
+                                                <span className="text-fg-2 truncate">{v.name}</span>
+                                                <span className="num ml-auto font-semibold">
+                                                    {d.count}×
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                            </div>
                         </div>
-                    </section>
+                    )}
+                </div>
+            </section>
+
+            {/* Recent games */}
+            <section id="recent-games" className="scroll-mt-28">
+                <SectionTitle
+                    icon={<Clock />}
+                    tone="violet"
+                    title="Recent games"
+                    aside={
+                        <Link href="/games" className="text-fg-3 hover:text-fg text-[13px]">
+                            All games →
+                        </Link>
+                    }
+                />
+                <div className="panel overflow-hidden">
+                    {recent.map((g) => (
+                        <GameRow key={g.id} game={g} />
+                    ))}
+                </div>
+            </section>
         </>
     );
 }

@@ -22,14 +22,14 @@ export const PAGES: SearchDoc[] = [
 ];
 
 const SECTIONS: [string, string, string[]][] = [
-    ['leaderboard', 'Leaderboard', ['table', 'standings', 'per game', 'nukes', 'nuke', '1000 points', '1k games']],
+    ['leaderboard', 'Leaderboard', ['table', 'standings', 'per game', 'nukes', 'nuke', '1000 points', '1k games', 'mvp', 'win rate', 'goals', 'assists', 'saves', 'shots', 'shooting %', 'demos', 'passes', 'touches', '5050', 'score']],
     ['ranking', 'Player ranking', ['ratings', 'out of 10', 'who is best', 'power ranking', 'power', 'overall', 'ovr', 'best player', '1-99', 'plus minus']],
     ['leaders', 'Career leaders', ['leaders', 'top players']],
-    ['leaders-overall', 'Overall leaders', ['mvp', 'win rate']],
-    ['leaders-scoring', 'Scoring & finishing leaders', ['scoring', 'finishing', 'shooting']],
+    ['leaders-overall', 'Overall leaders', ['best game', 'worst game']],
+    ['leaders-scoring', 'Scoring & finishing leaders', ['scoring', 'finishing', 'xg']],
     ['leaders-clutch', 'Clutch leaders', ['clutch', 'game winners', 'overtime']],
-    ['leaders-playmaking', 'Playmaking & duels leaders', ['playmaking', 'duels', 'assists', '5050']],
-    ['leaders-defense', 'Defense & blame leaders', ['defense', 'blame', 'last back', 'saves']],
+    ['leaders-playmaking', 'Playmaking & duels leaders', ['playmaking', 'duels', 'centers', 'possession']],
+    ['leaders-defense', 'Defense & blame leaders', ['defense', 'blame', 'last back', 'whiffs']],
     ['leaders-kickoffs', 'Kickoffs & ball control leaders', ['kickoffs', 'dribbling', 'ball control']],
     ['leaders-boost', 'Boost & movement leaders', ['boost', 'speed', 'movement']],
     ['leaders-mechanics', 'Mechanics leaders', ['mechanics', 'flip resets', 'air dribbles', 'freestyle']],
@@ -38,7 +38,6 @@ const SECTIONS: [string, string, string[]][] = [
     ['goal-styles', 'Goal styles', ['goal types', 'how they score']],
     ['rivalries', 'Rivalries', ['head to head', 'h2h', 'vs', 'demo rivalries']],
     ['weekdays', 'Days of the week', ['weekday', 'days', 'monday', 'friday']],
-    ['series', 'Series', ['series', 'sweeps', 'nights']],
     ['game-records', 'Game records', ['records', 'biggest win', 'comeback']],
     ['single-game-records', 'Single-game records', ['records', 'most in a game', 'personal best']],
     ['goal-records', 'Goal records', ['fastest goal', 'slowest goal', 'records']],

@@ -1,6 +1,11 @@
 import { CircleAlert } from 'lucide-react';
 import { FEATURE_LABELS } from './labels';
+import { CompilationCard } from './CompilationCard';
 import { FindingsCard } from './FindingsCard';
+import { GameCard } from './GameCard';
+import { GamesCard } from './GamesCard';
+import { TableCard } from './TableCard';
+import { TrendCard } from './TrendCard';
 import { GoalsCard } from './GoalsCard';
 import { Leaderboard } from './Leaderboard';
 import { NightsCard } from './NightsCard';
@@ -34,6 +39,25 @@ function runningLabel(name: string, input: Input): string {
             return typeof i.name === 'string' ? `How ${i.name} scores…` : 'Sorting goals by type…';
         case 'analysis':
             return 'Running the numbers…';
+        case 'findGoals':
+            return i.preset === 'poop' ? 'Finding every poop shot…' : typeof i.scorer === 'string' ? `Pulling ${i.scorer}'s goals…` : 'Pulling the goals…';
+        case 'findMoments':
+            return typeof i.kind === 'string' ? `Finding every ${String(i.kind).replace(/_/g, ' ')}…` : 'Finding the moments…';
+        case 'findGames':
+        case 'headToHead':
+            return 'Going through the games…';
+        case 'gameDetail':
+            return 'Replaying the game…';
+        case 'playerTrend':
+            return 'Charting it over time…';
+        case 'compare':
+            return 'Lining them up…';
+        case 'rankings':
+            return 'Ranking by Power…';
+        case 'streaks':
+            return typeof i.name === 'string' ? `${i.name}'s streaks…` : 'Counting streaks…';
+        case 'query':
+            return typeof i.title === 'string' ? `${i.title}…` : 'Querying every game…';
         default:
             return 'Looking it up…';
     }
@@ -42,7 +66,7 @@ function runningLabel(name: string, input: Input): string {
 /** One tool call in an answer: a skeleton while it runs, then its card. */
 export function ToolView({ part, live }: { part: ChatToolPart; live: boolean }): React.ReactElement | null {
     const name = part.type.slice(5);
-    if (name === 'listPlayers') return null;
+    if (name === 'listPlayers' || name === 'describeData' || name === 'howItWorks' || name === 'gameRating') return null;
     if (part.state === 'input-streaming' || part.state === 'input-available')
         return live ? <ToolSkeleton name={name} label={runningLabel(name, part.input as Input)} /> : <p className="text-fg-4 text-[12px]">Stopped before this loaded.</p>;
     if (part.state === 'output-error')
@@ -76,6 +100,23 @@ export function ToolView({ part, live }: { part: ChatToolPart; live: boolean }):
             return part.output.ui && <GoalsCard d={part.output.ui} />;
         case 'tool-analysis':
             return part.output.ui && <FindingsCard d={part.output.ui} />;
+        case 'tool-findGoals':
+        case 'tool-findMoments':
+            return part.output.ui && <CompilationCard d={part.output.ui} />;
+        case 'tool-findGames':
+        case 'tool-headToHead':
+            return part.output.ui && <GamesCard d={part.output.ui} />;
+        case 'tool-gameDetail':
+            return part.output.ui && <GameCard d={part.output.ui} />;
+        case 'tool-playerTrend':
+            return part.output.ui && <TrendCard d={part.output.ui} />;
+        case 'tool-compare':
+        case 'tool-rankings':
+            return part.output.ui && <Leaderboard boards={part.output.ui.boards} focusId={part.output.ui.focusId} />;
+        case 'tool-streaks':
+            return part.output.ui && <FindingsCard d={part.output.ui} />;
+        case 'tool-query':
+            return part.output.ui && <TableCard d={part.output.ui} />;
         default:
             return null;
     }

@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import { Play, Skull, Swords, Target, Wind } from 'lucide-react';
-import { REVENGE_WINDOW_S, type HallOfShame as Shame, type ShameCount, type ShameMoment } from '@/lib/roast';
+import { Play, Skull, Target, Wind } from 'lucide-react';
+import { type HallOfShame as Shame, type ShameCount, type ShameMoment } from '@/lib/roast';
 import { Avatar } from '@/components/ui/primitives';
 import { watchHref } from '@/components/viewer/links';
 import { InfoTip } from './InfoTip';
@@ -91,7 +91,7 @@ function Card({
     );
 }
 
-function MomentRow({ m }: { m: ShameMoment }): React.ReactElement {
+function MomentRow({ m, badge }: { m: ShameMoment; badge?: string | null }): React.ReactElement {
     return (
         <Link
             href={watchHref(m.gameId, { t: m.time, player: m.gpId })}
@@ -99,22 +99,19 @@ function MomentRow({ m }: { m: ShameMoment }): React.ReactElement {
         >
             <Play className="text-fg-3 group-hover:text-fg h-3 w-3 shrink-0 fill-current" />
             <Avatar name={m.who.name} src={m.who.img} size={18} className="!rounded-full" />
-            <span className="text-fg-2 min-w-0 truncate">
+            <span className="text-fg-2 min-w-0 flex-1 truncate">
                 <span className="text-fg font-medium">{m.who.name}</span> <span className="text-fg-3">{m.detail}</span>
             </span>
-            <span className="text-fg-3 num ml-auto shrink-0 text-[12px]">{date(m.playedAt)}</span>
+            {badge && <span className="num bg-loss/12 shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold text-[#ff9aa4]">{badge}</span>}
+            <span className={`text-fg-3 num shrink-0 text-[12px] ${badge ? '' : 'ml-auto'}`}>{date(m.playedAt)}</span>
         </Link>
     );
 }
 
-/** The moments everyone wants to forget: open-net misses, whiffs that cost a goal, own goals and demo revenge. */
+/** The moments everyone wants to forget: open-net misses, whiffs that cost a goal and own goals. */
 export function HallOfShame({ data }: { data: Shame }): React.ReactElement {
-    const { revenge } = data;
-    const revengeTally: ShameCount[] = revenge.players
-        .filter((p) => p.revenges > 0)
-        .map((p) => ({ playerId: p.playerId, name: p.name, img: p.img, count: p.revenges }));
     return (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             <Card
                 title="Open-net misses"
                 icon={<Target />}
@@ -149,33 +146,10 @@ export function HallOfShame({ data }: { data: Shame }): React.ReactElement {
                 unit="own goals"
                 tally={data.tally.ownGoals}
                 empty="No own goals yet."
-                info="Goals a defender put into their own net when the ball wasn't already going in. The game credits them to the other team; this is who really scored them."
+                info="Goals a defender put into their own net when the ball wasn't already going in. The game credits them to the other team; this is who really scored them. Worst first: avoidable is how little danger there was before their touch (100% = the other team had nothing on), with where the ball was heading and how hard it went in."
             >
                 {data.ownGoals.slice(0, WORST).map((m, i) => (
-                    <MomentRow key={i} m={m} />
-                ))}
-            </Card>
-            <Card
-                title="Demo revenge"
-                icon={<Swords />}
-                tone="violet"
-                unit="revenges"
-                tally={revengeTally}
-                empty="Nobody has got their demoer back yet."
-                info={`Demoing the player who just demoed you, within ${REVENGE_WINDOW_S} seconds. Blowing each other up at the same moment is a trade, not revenge.${revenge.trades ? ` ${revenge.trades} trade${revenge.trades === 1 ? '' : 's'} so far.` : ''}`}
-            >
-                {revenge.moments.slice(0, WORST).map((m, i) => (
-                    <Link
-                        key={i}
-                        href={watchHref(m.gameId, { t: m.time, player: m.avenger.gpId })}
-                        className="group hover:bg-ink-2 -mx-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-colors"
-                    >
-                        <Play className="text-fg-3 group-hover:text-fg h-3 w-3 shrink-0 fill-current" />
-                        <span className="text-fg-2 min-w-0 truncate">
-                            <span className="text-fg font-medium">{m.avenger.name}</span> got <span className="text-fg">{m.victim.name}</span> back
-                        </span>
-                        <span className="text-fg-3 num ml-auto shrink-0 text-[12px]">{m.after.toFixed(1)}s later</span>
-                    </Link>
+                    <MomentRow key={i} m={m} badge={m.xg != null ? `${Math.round(m.xg * 100)}% avoidable` : null} />
                 ))}
             </Card>
         </div>

@@ -795,7 +795,7 @@ export function SeriesSection({
                                 label="Series win %"
                                 value={decided ? `${((career.seriesWon / decided) * 100).toFixed(0)}%` : '–'}
                                 tone={decided ? (career.seriesWon * 2 >= decided ? GREEN : 'var(--loss)') : undefined}
-                                info="Share of decided series they won. Split series are left out."
+                                info="Share of finished best-of-3 series they won. Single games and unfinished series are left out."
                             />
                             <Mini label="Sweeps" value={career.sweeps} tone={career.sweeps ? 'var(--gold)' : undefined} />
                             <Mini label="Swept" value={career.swept} tone={career.swept ? 'var(--loss)' : undefined} />

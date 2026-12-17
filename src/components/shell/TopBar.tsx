@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
-import { Menu, Search, Settings, Upload, X } from 'lucide-react';
+import { Menu, Search, Sparkles, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SearchPalette } from './SearchPalette';
 
@@ -77,14 +77,13 @@ export function TopBar(): React.ReactElement {
                         <kbd className="ml-auto hidden rounded-md border border-line-2 px-1.5 text-[11px] text-fg-4 sm:inline">⌘K</kbd>
                     </button>
                     <Link
-                        href="/settings"
-                        aria-label="Settings"
-                        className={cn(
-                            'hidden h-8 w-8 items-center justify-center rounded-lg transition-colors lg:flex',
-                            active('/settings') ? 'bg-ink-3 text-fg' : 'text-fg-3 hover:bg-ink-2 hover:text-fg-2'
-                        )}
+                        href="/analysis?ask=1"
+                        aria-label="Ask Claude about the stats"
+                        title="Ask Claude"
+                        className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-ink-1 px-2.5 text-[13px] font-medium text-fg-2 transition-colors hover:border-line-2 hover:text-fg"
                     >
-                        <Settings className="h-4 w-4" />
+                        <Sparkles className="h-3.5 w-3.5 text-signal" />
+                        <span className="hidden sm:inline">Ask AI</span>
                     </Link>
                     <Link
                         href="/upload"
@@ -114,7 +113,7 @@ export function TopBar(): React.ReactElement {
                         className="overflow-hidden border-t border-line lg:hidden"
                     >
                         <div className="flex flex-col gap-0.5 px-3 py-2">
-                            {[...NAV, { href: '/settings', label: 'Settings' }].map((item) => (
+                            {NAV.map((item) => (
                                 <Link
                                     key={item.href}
                                     href={item.href}

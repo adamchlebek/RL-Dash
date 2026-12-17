@@ -1,4 +1,4 @@
-import { Crosshair, Flame, Shield, Swords, Trophy, Users } from 'lucide-react';
+import { Clapperboard, Crosshair, Flame, Shield, Swords, Trophy, Users } from 'lucide-react';
 import type { ChatStarters, StarterKind } from '@/lib/analysis/ai/starters';
 import { TONES, type Tone } from '@/components/overview/tone';
 import { cn } from '@/lib/utils';
@@ -10,7 +10,8 @@ const KIND: Record<StarterKind, { icon: React.ReactNode; tone: Tone }> = {
     form: { icon: <Flame />, tone: 'orange' },
     weakness: { icon: <Crosshair />, tone: 'red' },
     wins: { icon: <Trophy />, tone: 'yellow' },
-    rivals: { icon: <Swords />, tone: 'cyan' }
+    rivals: { icon: <Swords />, tone: 'cyan' },
+    clips: { icon: <Clapperboard />, tone: 'violet' }
 };
 
 export function EmptyState({ starters, enabled, onPick }: { starters: ChatStarters; enabled: boolean; onPick: (q: string) => void }): React.ReactElement {

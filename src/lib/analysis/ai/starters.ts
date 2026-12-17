@@ -1,6 +1,6 @@
 import type { Analysis } from '../index';
 
-export type StarterKind = 'defence' | 'duo' | 'form' | 'weakness' | 'wins' | 'rivals';
+export type StarterKind = 'defence' | 'duo' | 'form' | 'weakness' | 'wins' | 'rivals' | 'clips';
 
 export interface StarterWho {
     id: string;
@@ -29,7 +29,10 @@ export function starterQuestions(a: Analysis): ChatStarters {
     const roster = a.players.map((p) => ({ id: p.id, name: p.name, img: p.img }));
     const who = (id: string) => roster.find((p) => p.id === id)!;
     if (!a.totals.games) return { items: [], roster, games: 0 };
-    const out: Starter[] = [{ q: "Who's the best defender?", kind: 'defence', who: [], hint: 'Saves, positioning, last-back goals' }];
+    const out: Starter[] = [
+        { q: 'Make me a reel of every poop shot', kind: 'clips', who: [], hint: 'Every soft, scrappy goal, in 3D' },
+        { q: "Who's the best defender?", kind: 'defence', who: [], hint: 'Saves, positioning, last-back goals' }
+    ];
     const duo = [...a.duos.duos].sort((x, y) => y.games - x.games)[0];
     if (duo) out.push({ q: `How do ${duo.a.name} and ${duo.b.name} do together?`, kind: 'duo', who: [who(duo.a.playerId), who(duo.b.playerId)], hint: `${duo.games} games as a duo` });
     const hot = a.form.rows.find((r) => r.status === 'hot' || r.status === 'cold');

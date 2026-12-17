@@ -66,10 +66,10 @@ function SeriesBlock({ sr, players, detail, gameNo, tz }: { sr: Series; players:
         <div className="panel overflow-hidden">
             <div className="border-line flex flex-col gap-3 border-b px-4 py-3.5 sm:px-5">
                 <div className="flex items-center gap-2 text-[12px]">
-                    <span className="text-fg-3 font-medium">Series {sr.index}</span>
+                    <span className="text-fg-3 font-medium">{sr.kind === 'single' ? 'Single game' : `Series ${sr.index}`}</span>
                     <span className="text-fg-4">· {plural(sr.games.length, 'game')}</span>
                     {sr.sweep && <SweepBadge className="ml-auto" />}
-                    {!sr.winner && <span className="text-fg-4 ml-auto">Split</span>}
+                    {sr.kind === 'unfinished' && <span className="text-fg-4 ml-auto">Unfinished · best of 3</span>}
                 </div>
                 <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
                     <Lineup ids={sr.sideA} players={players} size={30} won={sr.winner ? aWon : undefined} names />
@@ -130,7 +130,7 @@ function PlayerNightTable({ players }: { players: SessionPlayer[] }): React.Reac
     const pg = (v: number, n: number) => (n ? (v / n).toFixed(2) : '–');
     const cols: { label: string; info?: string }[] = [
         { label: 'Games' },
-        { label: 'Series', info: 'Series won – lost tonight. Split series count for neither side.' },
+        { label: 'Series', info: 'Series won – lost tonight. Best of 3 (first to two wins) with the same lineups; the same lineups playing on start a new series. Single games and unfinished 1-1s count for neither side.' },
         { label: 'Sweeps', info: 'Series of 2+ games won without dropping one.' },
         { label: 'Swept', info: 'Series of 2+ games lost without winning one.' },
         { label: 'Goals' },
@@ -366,7 +366,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pa
                 <div>
                     <h1 className="text-[32px] leading-tight font-bold tracking-tight sm:text-[40px]">{label.long}</h1>
                     <p className="text-fg-3">
-                        <span className="num">{label.range}</span> · {plural(s.games.length, 'game')} · {plural(s.series.length, 'series', 'series')} · {sizes.join(', ')} · {plural(goals, 'goal')}
+                        <span className="num">{label.range}</span> · {plural(s.games.length, 'game')} · {plural(s.series.filter((x) => x.kind === 'series').length, 'series', 'series')} · {sizes.join(', ')} · {plural(goals, 'goal')}
                         {ots > 0 && ` · ${plural(ots, 'overtime')}`}
                     </p>
                 </div>
@@ -419,7 +419,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pa
                 <SectionTitle icon={<Swords />} tone="violet" title="Series" sub="In the order they were played" info="A series is back-to-back games with the same two lineups. A sweep wins every game of a 2+ game series; a comeback is a win from 2+ goals down." />
                 <div className="grid items-start gap-4 lg:grid-cols-2">
                     {s.series.map((sr) => (
-                        <SeriesBlock key={sr.index} sr={sr} players={players} detail={detail} gameNo={gameNo} tz={tz} />
+                        <SeriesBlock key={sr.games[0].id} sr={sr} players={players} detail={detail} gameNo={gameNo} tz={tz} />
                     ))}
                 </div>
             </section>

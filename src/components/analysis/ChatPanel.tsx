@@ -5,13 +5,15 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, isToolUIPart } from 'ai';
 import { ArrowDown, ArrowUp, Clock, CircleAlert, RotateCcw, Square, X } from 'lucide-react';
 import type { ChatStarters } from '@/lib/analysis/ai/starters';
+import { viewerTimeZone } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { EmptyState } from './chat/EmptyState';
 import { RichText } from './chat/RichText';
 import { ToolView } from './chat/ToolView';
 import type { ChatMessage, ChatToolPart } from './chat/types';
 
-const transport = new DefaultChatTransport<ChatMessage>({ api: '/api/analysis/chat' });
+// The viewer's time zone, so "Fridays" and "last night" mean their evening, not UTC's.
+const transport = new DefaultChatTransport<ChatMessage>({ api: '/api/analysis/chat', body: () => ({ tz: viewerTimeZone() }) });
 const MAX_CHARS = 1000;
 
 function errorText(e: Error | undefined): string | null {
@@ -53,8 +55,8 @@ function Thinking(): React.ReactElement {
     );
 }
 
-/** Answers are capped at three sentences, whatever the model writes. */
-const MAX_SENTENCES = 3;
+/** Answers are capped at three sentences (four for a compilation), whatever the model writes. */
+const MAX_SENTENCES = 4;
 
 /** First `n` sentences of `text` (paragraph breaks collapse into one paragraph). */
 function firstSentences(text: string, n: number): string {
@@ -182,6 +184,23 @@ export function ChatPanel({ enabled, starters }: { enabled: boolean; starters: C
         setAway(false);
         box.current?.focus();
     };
+
+    // /analysis?ask=1 opens the panel and focuses the box; ?ask=<question> also asks it.
+    const asked = useRef(false);
+    useEffect(() => {
+        if (asked.current) return;
+        asked.current = true;
+        const url = new URL(window.location.href);
+        const q = url.searchParams.get('ask');
+        if (q == null) return;
+        url.searchParams.delete('ask');
+        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+        setOpen(true);
+        const text = q.trim();
+        if (text && text !== '1' && enabled) send(text);
+        else requestAnimationFrame(() => box.current?.focus());
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const last = messages.at(-1);
     const waiting = status === 'submitted' && last?.role === 'user';

@@ -34,7 +34,7 @@ function NightCard({ s, tz, q }: { s: Session; tz: string; q: string }): React.R
                     <span className="num text-fg-3 text-[13px]">{label.range}</span>
                 </Link>
                 <span className="text-fg-3 text-[13px]">
-                    {plural(s.games.length, 'game')} · {plural(s.series.length, 'series', 'series')} · {sizes.join(', ')}
+                    {plural(s.games.length, 'game')} · {plural(s.series.filter((x) => x.kind === 'series').length, 'series', 'series')} · {sizes.join(', ')}
                 </span>
                 <span className="flex items-center gap-3 sm:ml-auto">
                     {s.star && star && (
@@ -60,7 +60,7 @@ function NightCard({ s, tz, q }: { s: Session; tz: string; q: string }): React.R
                 <div className="flex flex-col gap-2.5">
                     <div className="text-fg-4 text-[12px] font-medium">Series</div>
                     {s.series.map((sr) => (
-                        <SeriesLine key={sr.index} series={sr} players={players} />
+                        <SeriesLine key={sr.games[0].id} series={sr} players={players} />
                     ))}
                 </div>
                 <div className="flex flex-col gap-1">
@@ -79,7 +79,7 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
     const [sessions, careers] = await Promise.all([getSessions(), getSeriesCareers()]);
     const search = tzParam ? `tz=${encodeURIComponent(tzParam)}` : '';
     const q = search ? `?${search}` : '';
-    const seriesCount = sessions.reduce((a, s) => a + s.series.length, 0);
+    const seriesCount = sessions.reduce((a, s) => a + s.series.filter((x) => x.kind === 'series').length, 0);
     const sweeps = sessions.reduce((a, s) => a + s.series.filter((x) => x.sweep).length, 0);
 
     return (

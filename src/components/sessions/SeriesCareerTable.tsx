@@ -8,7 +8,7 @@ const winPct = (c: SeriesCareer) => (c.seriesWon + c.seriesLost ? (c.seriesWon /
 
 const HEAD: { label: string; info?: string }[] = [
     { label: 'Nights' },
-    { label: 'Series', info: 'Series won – lost. A series is a run of back-to-back games with the same two lineups. Split series count for neither side.' },
+    { label: 'Series', info: 'Series won – lost. Best of 3 (first to two wins) with the same lineups; the same lineups playing on start a new series. Single games and unfinished 1-1s count for neither side.' },
     { label: 'Win %', info: 'Series won divided by series decided (splits left out).' },
     { label: 'Sweeps', info: 'Series of 2+ games won without dropping one.' },
     { label: 'Swept', info: 'Series of 2+ games lost without winning one.' }

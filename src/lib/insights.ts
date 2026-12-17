@@ -45,7 +45,7 @@ export interface LiteGame {
 }
 
 export interface Series {
-    /** 1-based within the session. */
+    /** 1-based among the night's series (finished or unfinished); 0 for a single game. */
     index: number;
     games: LiteGame[];
     /** Side A = whoever was blue in the first game. */
@@ -53,11 +53,16 @@ export interface Series {
     sideB: string[];
     winsA: number;
     winsB: number;
-    /** 'A' | 'B' | null for a split. */
+    /** 'A' | 'B' once a side has SERIES_WINS wins; null for a single game or an unfinished series. */
     winner: 'A' | 'B' | null;
-    /** Won every game of a 2+ game series. */
+    /** A finished series won without dropping a game (2-0). */
     sweep: boolean;
+    /** best-of-3 played out; 'unfinished' (two games, 1-1, then the lineups changed or the night ended); 'single' (one game with this lineup). */
+    kind: 'series' | 'unfinished' | 'single';
 }
+
+/** Series are best of 3: first side to two wins takes it. */
+export const SERIES_WINS = 2;
 
 export interface SessionPlayer {
     playerId: string;
@@ -144,21 +149,33 @@ const side = (g: LiteGame, team: number) =>
         .sort();
 const lineupKey = (g: LiteGame) => [side(g, 0).join(','), side(g, 1).join(',')].sort().join(' vs ');
 
+/**
+ * Back-to-back games with the same lineups (either colour) are played as best-of-3 series: a
+ * series ends the moment one side has SERIES_WINS wins, and the next game with the same lineups
+ * starts a new one (so four straight wins are two 2-0 sweeps, not a 4-0). What's left when the
+ * lineups change or the night ends is a single game (one game) or an unfinished series (1-1).
+ */
 function buildSeries(games: LiteGame[]): Series[] {
     const out: Series[] = [];
     for (const g of games) {
         const last = out.at(-1);
-        if (last && lineupKey(last.games[0]) === lineupKey(g)) last.games.push(g);
-        else out.push({ index: out.length + 1, games: [g], sideA: side(g, 0), sideB: side(g, 1), winsA: 0, winsB: 0, winner: null, sweep: false });
+        const open = last && last.winner == null && lineupKey(last.games[0]) === lineupKey(g);
+        const s: Series = open
+            ? last
+            : { index: out.length + 1, games: [], sideA: side(g, 0), sideB: side(g, 1), winsA: 0, winsB: 0, winner: null, sweep: false, kind: 'single' };
+        if (!open) out.push(s);
+        s.games.push(g);
+        if (side(g, g.winner).join(',') === s.sideA.join(',')) s.winsA++;
+        else s.winsB++;
+        if (s.winsA >= SERIES_WINS) s.winner = 'A';
+        else if (s.winsB >= SERIES_WINS) s.winner = 'B';
     }
+    let n = 0;
     for (const s of out) {
-        for (const g of s.games) {
-            const winners = side(g, g.winner).join(',');
-            if (winners === s.sideA.join(',')) s.winsA++;
-            else s.winsB++;
-        }
-        s.winner = s.winsA > s.winsB ? 'A' : s.winsB > s.winsA ? 'B' : null;
-        s.sweep = s.games.length >= 2 && (s.winsA === 0 || s.winsB === 0);
+        s.kind = s.winner ? 'series' : s.games.length >= 2 ? 'unfinished' : 'single';
+        s.sweep = !!s.winner && (s.winsA === 0 || s.winsB === 0);
+        // Single games aren't numbered as series.
+        s.index = s.kind === 'single' ? 0 : ++n;
     }
     return out;
 }
@@ -204,7 +221,8 @@ function summarize(games: LiteGame[], series: Series[]): Pick<Session, 'players'
                 if (!star || p.rating > star.rating) star = { playerId: p.playerId, gameId: g.id, rating: p.rating };
             }
         }
-    for (const sr of series)
+    // Series records count finished best-of-3s only (single games and unfinished ones don't).
+    for (const sr of series.filter((x) => x.kind === 'series'))
         for (const [ids, mine] of [
             [sr.sideA, 'A'],
             [sr.sideB, 'B']

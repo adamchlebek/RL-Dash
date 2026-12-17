@@ -69,7 +69,36 @@ const SHAPES: Record<string, () => React.ReactElement> = {
         </div>
     ),
     goalProfiles: () => <Rows n={4} />,
-    analysis: () => <Rows n={4} />
+    analysis: () => <Rows n={4} />,
+    findGoals: () => (
+        <div className="flex flex-col gap-3">
+            <Bar className="h-9 w-full !rounded-lg" />
+            <Rows n={4} />
+        </div>
+    ),
+    findMoments: () => (
+        <div className="flex flex-col gap-3">
+            <Bar className="h-9 w-full !rounded-lg" />
+            <Rows n={4} />
+        </div>
+    ),
+    findGames: () => <Rows n={5} avatar={false} />,
+    headToHead: () => <Rows n={4} avatar={false} />,
+    gameDetail: () => (
+        <div className="flex flex-col gap-3">
+            <Bar className="mx-auto h-7 w-24" />
+            <div className="grid grid-cols-2 gap-3">
+                <Bar className="h-12" />
+                <Bar className="h-12" />
+            </div>
+            <Rows n={3} avatar={false} />
+        </div>
+    ),
+    playerTrend: () => <Bar className="h-[90px] w-full" />,
+    compare: () => <Rows n={3} />,
+    rankings: () => <Rows n={5} />,
+    streaks: () => <Rows n={4} avatar={false} />,
+    query: () => <Rows n={4} avatar={false} />
 };
 
 /**

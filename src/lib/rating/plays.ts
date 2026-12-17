@@ -106,6 +106,12 @@ export type LegacyKind = keyof typeof LEGACY_KINDS;
  * over-commits only hurt when the opponent capitalises) and the scale of the
  * threat model (a goal ≈ 1.0, V moves ≤ ~0.3 on an ordinary touch).
  */
+/** Missed chances (v11): chance before the strike for a big chance / an open net, how close the ball must be, and how long defenders need to get back. */
+const MISS_BIG = 0.5;
+const MISS_OPEN = 0.3;
+const MISS_OPEN_DIST = 3000;
+const MISS_OPEN_REACH = 1.0;
+
 /** Seconds of slack when asking whether a defender could still have saved a ball that was going in (stolen goals). */
 const STOLEN_REACH_SLACK = 0.25;
 
@@ -787,6 +793,9 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
     const isOwnGoal = (x: Touch, scoringTeam: 0 | 1) => {
         // Touched at the same moment as an attacker's strike: a deflection, not an own goal.
         if (touches.some((y) => y.team === scoringTeam && y.t <= x.t && y.t >= x.t - 0.3)) return false;
+        // v11: the ball prediction had it going into this defender's net anyway: a deflection.
+        const b = btOf.get(x);
+        if (b && b.without.kind === 'goal' && b.without.at.y * sgn(x.team) < 0) return false;
         const i = liveAt(x.t - 0.12);
         const v = i == null ? null : teamValue(tr, scoringTeam, i);
         return v == null || v < 0.5;
@@ -2286,7 +2295,19 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
                 if (cx >= Math.min(left, right) - 150 && cx <= Math.max(left, right) + 150) return false;
             }
         }
-        return Math.hypot(bx, by - HALF_LENGTH) < 5000;
+        if (Math.hypot(bx, by - HALF_LENGTH) >= MISS_OPEN_DIST) return false;
+        // v11: and nobody can get back: every defender is more than MISS_OPEN_REACH s from the goal
+        // mouth (time to point, same car model as time-to-ball). A defender 1,500 uu out but
+        // already driving back isn't an open net.
+        const mouth = { x: Math.max(-700, Math.min(700, b.x)), y: HALF_LENGTH * s, z: 150 };
+        for (const p of tr.players) {
+            if (p.team === team) continue;
+            const c = tr.car(p.idx, i);
+            if (!c.present) continue;
+            const reach = timeToPoint(c, mouth);
+            if (reach != null && reach < MISS_OPEN_REACH) return false;
+        }
+        return true;
     };
     const strikeOf = new Map<StatEvent, Touch | null>();
     /** The defender nearest their own goal at time t (who "faced" a shot). */
@@ -2316,6 +2337,20 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
         // How far the ball centre was from fitting inside the frame (posts at ±893, bar at 643, ball radius 93).
         const off = Math.max(Math.abs(pt.x) - (893 - 93), pt.z - (643 - 93), 0);
         return off > 0 && off <= W.nearMiss ? 'near' : null;
+    };
+    /**
+     * v11: a missed chance is judged on the chance BEFORE the strike (like football's "big chance
+     * missed"), not the danger right after it: a strike near goal that's heading nowhere still
+     * reads as dangerous after contact, which flagged long-range post hits and even a clearance in
+     * the player's own half. Big chance: ≥ MISS_BIG before the strike; open net: ≥ MISS_OPEN with
+     * nobody able to get back (openNet). A strike the ball prediction had going in is not a miss
+     * (something stopped it).
+     */
+    const bigChance = (x: Touch, open: boolean) => {
+        const pre = x.pre ?? 0;
+        const b = btOf.get(x);
+        if (b && b.after.kind === 'goal' && b.after.at.y * sgn(x.team) > 0) return false;
+        return pre >= MISS_BIG || (open && pre >= MISS_OPEN);
     };
     const flagMiss = (x: Touch, xgOn: number | null, open: boolean) => {
         // Censored: play stopped (time ran out) before it could go in or wide.
@@ -2349,7 +2384,7 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             // A miss: nobody touched it again (no block, no follow-up, no dribble on) and the team didn't score.
             const untouched = !touches.some((y) => y !== x && y.t > x.t && y.t <= x.t + 3);
             const teamScored = goals.some((g) => g.team === sh.team && g.t > x.t && g.t <= x.t + 4);
-            if (!scored && !stopped && untouched && !teamScored && ((xgOn ?? 0) >= 0.6 || (open && (xgOn ?? 0) >= 0.35)) && flagMiss(x, xgOn, open)) tags.push('open_net_miss');
+            if (!scored && !stopped && untouched && !teamScored && bigChance(x, open) && flagMiss(x, xgOn, open)) tags.push('open_net_miss');
             // Who faced it: the opponent nearest their own goal at the strike (goals are tallied below).
             const keeper = keeperAt((1 - sh.team) as 0 | 1, x.t);
             if (keeper && !faced.has(x)) {
@@ -2390,6 +2425,17 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
             if (isOwnGoal(lastAny, g.team)) {
                 tags.push('own_goal');
                 data.ownGoalBy = lastAny.key;
+                // How avoidable it was: the scorers' chance just before the touch (low = made from
+                // nothing), where the ball was going without it, and how hard it went in.
+                const io = liveAt(lastAny.t - 0.12);
+                data.ogDanger = io != null ? r3(teamValue(tr, g.team, io) ?? 0) : null;
+                const ob = btOf.get(lastAny);
+                if (ob) {
+                    const w = ob.without;
+                    const ownNet = w.kind === 'goal' && w.at.y * sgn(lastAny.team) < 0;
+                    data.ogHeading = ownNet ? 'in' : w.kind === 'goal' ? 'away' : Math.abs(w.at.x) > 893 ? 'wide' : 'safe';
+                    data.ogSpeed = Math.round(Math.hypot(ob.velOut.x, ob.velOut.y, ob.velOut.z));
+                }
                 st(lastAny.key).ownGoals++;
             } else {
                 tags.push('deflected');
@@ -2431,9 +2477,9 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
     for (const x of touches) {
         if (x.label || shotTouches.has(x) || x.kickoff) continue;
         const xgOn = postXg(x);
-        if (xgOn == null || xgOn < 0.25) continue;
+        if (xgOn == null) continue;
         const open = openNet(x.team, tr.at(x.t + 0.15));
-        if (!(xgOn >= 0.6 || (open && xgOn >= 0.35))) continue;
+        if (!bigChance(x, open)) continue;
         // Stopped (block / save) or played on by anyone isn't a miss.
         if (touches.some((y) => y !== x && y.t > x.t && y.t <= x.t + 3)) continue;
         if (goals.some((g) => g.team === x.team && g.t > x.t && g.t <= x.t + 4)) continue;

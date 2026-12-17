@@ -44,13 +44,13 @@ export function SweepBadge({ className }: { className?: string }): React.ReactEl
     return <span className={cn('bg-gold/12 text-gold inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold', className)}>Sweep</span>;
 }
 
-/** One series in one line: lineup vs lineup, the series score, sweep badge. */
+/** One series (best of 3) in one line: lineup vs lineup, the series score, sweep / unfinished / single-game tag. */
 export function SeriesLine({ series, players, names = true }: { series: Series; players: Map<string, Who>; names?: boolean }): React.ReactElement {
     const aWon = series.winner === 'A';
     const bWon = series.winner === 'B';
     return (
         <div className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto_minmax(0,1fr)_3.25rem] items-center gap-2 sm:gap-3">
-            <span className="num text-fg-4 text-[12px]">{series.index}</span>
+            <span className="num text-fg-4 text-[12px]">{series.index || '·'}</span>
             <Lineup ids={series.sideA} players={players} won={series.winner ? aWon : undefined} names={names} />
             <span className="num bg-ink-2 rounded-md px-2 py-0.5 text-center text-[14px] font-semibold whitespace-nowrap">
                 <span className={aWon ? 'text-fg' : 'text-fg-3'}>{series.winsA}</span>
@@ -58,7 +58,9 @@ export function SeriesLine({ series, players, names = true }: { series: Series; 
                 <span className={bWon ? 'text-fg' : 'text-fg-3'}>{series.winsB}</span>
             </span>
             <Lineup ids={series.sideB} players={players} won={series.winner ? bWon : undefined} names={names} align="right" />
-            <span className="flex justify-end">{series.sweep ? <SweepBadge /> : series.winner ? null : <span className="text-fg-4 text-[11px]">Split</span>}</span>
+            <span className="flex justify-end">
+                {series.sweep ? <SweepBadge /> : series.kind === 'series' ? null : <span className="text-fg-4 text-right text-[11px] leading-tight">{series.kind === 'single' ? 'Single game' : 'Unfinished'}</span>}
+            </span>
         </div>
     );
 }
@@ -124,4 +126,4 @@ export function SeriesRecords({ players, size = 'md' }: { players: SessionPlayer
 }
 
 export const SERIES_RECORD_INFO =
-    "Each player's series won – lost that night (a series is back-to-back games with the same lineups). Split series count for neither side; a single game counts as a series.";
+    "Each player's series won – lost that night. Best of 3 (first to two wins) with the same lineups; the same lineups playing on start a new series. Single games and unfinished 1-1s count for neither side.";

@@ -22,7 +22,7 @@ export function LatestNight({ s }: { s: Session }): React.ReactElement {
                         <LocalTime date={s.start} format="date" placeholder="…" />
                         <span className="text-fg-3 text-[13px] font-normal">
                             {' '}
-                            · {s.games.length} game{s.games.length === 1 ? '' : 's'} · {s.series.length} series
+                            · {s.games.length} game{s.games.length === 1 ? '' : 's'} · {s.series.filter((x) => x.kind === 'series').length} series
                         </span>
                     </div>
                 </div>
@@ -34,7 +34,7 @@ export function LatestNight({ s }: { s: Session }): React.ReactElement {
             <div className="flex flex-col">
                 <div className="flex flex-col gap-3 px-4 py-4">
                     {s.series.map((sr) => (
-                        <div key={sr.index} className="flex flex-col gap-2">
+                        <div key={sr.games[0].id} className="flex flex-col gap-2">
                             <SeriesLine series={sr} players={players} />
                             <div className="flex flex-wrap gap-1.5 pl-[1.75rem] sm:pl-8">
                                 {sr.games.map((g, i) => {
