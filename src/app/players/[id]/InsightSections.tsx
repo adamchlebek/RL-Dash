@@ -31,7 +31,7 @@ import { RATING_EVENTS, RATING_MORE, RATING_SCALE, RATING_AVG_INFO, RATING_TYPIC
 import { RatingRange } from '@/components/overview/RatingRange';
 import { RatingPopover } from '@/components/game/RatingPopover';
 import { PowerPill } from '@/components/overview/PowerPill';
-import { POWER_APM_INFO, POWER_INFO, POWER_MORE, powerTier, type PowerCell } from '@/lib/power';
+import { POWER_APM_INFO, POWER_APM_MORE, POWER_INFO, POWER_MORE, powerTier, type PowerCell } from '@/lib/power';
 import { InfoTip, SectionTitle } from '@/components/overview/Cards';
 import { Card, GREEN, Mini, MiniGrid, ShareBar } from '@/components/player/Parts';
 import { RatingTrend } from '@/components/player/TrendChart';
@@ -117,13 +117,14 @@ export function RatingSection({
                                 ) : (
                                     <div>Needs {plural(pc.needs, 'more game')}</div>
                                 )}
-                                <div title={POWER_APM_INFO}>
-                                    Team does{' '}
+                                <div className="flex items-center gap-1">
+                                    Team impact{' '}
                                     <span className={cn('num', pc.apm >= 0.05 ? 'text-[#6ee7b7]' : pc.apm <= -0.05 ? 'text-[#ff9aa4]' : 'text-fg-2')}>
                                         {pc.apm >= 0 ? '+' : '−'}
                                         {Math.abs(pc.apm).toFixed(2)}
                                     </span>{' '}
-                                    goals a game with them
+                                    goals a game
+                                    <InfoTip text={POWER_APM_INFO} more={POWER_APM_MORE} />
                                 </div>
                             </div>
                         </div>

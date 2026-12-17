@@ -13,7 +13,7 @@ import {
     RATING_EARLY_GAMES,
     type RatingCalibration
 } from '@/lib/rating';
-import { POWER_APM_INFO, POWER_INFO, POWER_MEAN, POWER_MORE, POWER_RATING_WEIGHT, POWER_SHRINK_GAMES, POWER_TIERS, powerTier, type PowerCell } from '@/lib/power';
+import { POWER_APM_INFO, POWER_APM_MORE, POWER_INFO, POWER_MEAN, POWER_MORE, POWER_RATING_WEIGHT, POWER_SHRINK_GAMES, POWER_TIERS, powerTier, type PowerCell } from '@/lib/power';
 import { Avatar } from '@/components/ui/primitives';
 import { InfoTip } from './InfoTip';
 import { RatingPopover } from '@/components/game/RatingPopover';
@@ -238,14 +238,12 @@ export function RatingRanking({
                                         className="mt-0.5"
                                     />
                                     {pc && (
-                                        <span
-                                            className="text-fg-3 text-[11px]"
-                                            title={`${POWER_APM_INFO} ${pc.apm >= 0 ? '+' : '−'}${Math.abs(pc.apm).toFixed(2)} goals a game.`}
-                                        >
-                                            team{' '}
+                                        <span className="text-fg-3 inline-flex items-center gap-1 text-[11px]">
+                                            team impact
                                             <span className={cn('num', pc.apm >= 0.05 ? 'text-[#6ee7b7]' : pc.apm <= -0.05 ? 'text-[#ff9aa4]' : '')}>
                                                 {signed(pc.apm)}
                                             </span>
+                                            <InfoTip text={POWER_APM_INFO} more={POWER_APM_MORE} />
                                         </span>
                                     )}
                                     {r.best && (
@@ -262,8 +260,10 @@ export function RatingRanking({
                 <p className="border-line text-fg-3 border-t px-4 py-2.5 text-[12px]">
                     Bars show average rating points per game added (right) and taken away (left)
                     from the starting base. Chips are the biggest swings; pills are the last five
-                    games. &ldquo;team&rdquo; is how many goals a game their team does better with
-                    them on it (adjusted plus-minus).
+                    games. &ldquo;Team impact&rdquo; is how many goals a game their team does
+                    better (+) or worse (−) with them on it, after allowing for who they played
+                    with and against: +0.40 is about 0.4 goals a game better than expected, 0
+                    is the group&apos;s middle. It makes up {Math.round((1 - POWER_RATING_WEIGHT) * 100)}% of Power.
                 </p>
             </div>
 

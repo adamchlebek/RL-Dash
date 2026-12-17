@@ -49,7 +49,10 @@ export const POWER_INFO = `A 1–99 overall for this group, like FIFA: ${Math.ro
 export const POWER_MORE = `Power is a 1–99 overall for this group, like a FIFA overall: who's the best player here right now. It mixes how well you play (${Math.round(POWER_RATING_WEIGHT * 100)}%: your average match rating) with how much you help your team win (${Math.round((1 - POWER_RATING_WEIGHT) * 100)}%: adjusted plus-minus, your team's goal and xG difference per game when you play, allowing for who you played with and against). Each part is compared with everyone else's, so ${POWER_MEAN} is the middle of the group and 80 means one of the best in this group, not good at Rocket League. Few games pull you toward the middle; under ${POWER_SHRINK_GAMES + 1} games it's tagged early.`;
 
 export const POWER_APM_INFO =
-    'Adjusted plus-minus: how many goals a game your team does better (+) or worse (−) with you on it, allowing for your teammates and opponents.';
+    'Team impact: how many goals a game your team does better (+) or worse (−) with you on it than the teammates and opponents alone would predict. +0.40 means about 0.4 goals a game better; 0 is the group’s middle. It’s 40% of Power.';
+
+/** The longer "More" behind the team-impact tip. */
+export const POWER_APM_MORE = `How it’s worked out: every game is a line of “these players vs those players, and the goal difference was this”. One fit over every game at once (adjusted plus-minus, a ridge regression, λ = ${POWER_LAMBDA}) gives each player the share of that difference that follows them from lineup to lineup, so carrying a weaker teammate or beating stronger opponents counts for you and having a strong duo partner doesn’t inflate you. It runs twice, once on real goals and once on expected goals (xG, the quality of chances made minus allowed, which is less down to luck), and the two are averaged ${Math.round((1 - POWER_XG_BLEND) * 100)}/${Math.round(POWER_XG_BLEND * 100)}. Overtime is scaled to five minutes. With few games it stays near 0 by design. It never changes your match ratings; it only feeds Power.`;
 
 /** Tiers for colouring a Power number. */
 export const POWER_TIERS = [

@@ -17,6 +17,13 @@ import type { GoalStyle } from '@/lib/goalStyle';
 import { FEATURE, FEATURES } from '../features';
 import type { Analysis } from '../index';
 import { mean, type Evidence } from '../stats';
+import { prisma } from '@/lib/prisma';
+import { RATING_CATEGORIES, RATING_EVENTS, RATING_SCALE, GOAL_BLAME_CAP } from '@/lib/rating';
+import { getRatingCalibration } from '@/lib/ratingCalibration';
+import { gameRatingInfo } from '@/lib/ratingBreakdown';
+import { POWER_APM_MORE, POWER_LAMBDA, POWER_MEAN, POWER_MORE, POWER_RATING_WEIGHT, POWER_SHRINK_GAMES, POWER_TIERS, POWER_XG_BLEND } from '@/lib/power';
+import { CHEM_PILLARS, CHEMISTRY_MORE } from '@/lib/chemistry';
+import { CARD_STATS, CARD_STATS_INFO, ROLES } from '@/lib/playerCard';
 import { duoLine, groupContext, nightContext, playerContext, r1, r2, splitLine } from './context';
 
 /* ───────────────────────── shared UI shapes ───────────────────────── */
@@ -292,6 +299,103 @@ export function buildTools(a: Analysis) {
                 players: a.means.map((m) => ({ name: m.name, games: m.games, wins: m.wins, winPct: r1((m.wins / m.games) * 100), avgRating: r2(m.rating), ratingSe: r2(m.ratingSe), early: m.ratingEarly || undefined })),
                 ui: null
             })
+        }),
+
+        howItWorks: tool({
+            description:
+                "How any number on the site is worked out: the match rating (every line that adds or takes away points, with the exact rule), Power, team impact (the +/− next to Power, adjusted plus-minus), chemistry/team play, and the player-card attributes and roles. Call it for any 'how is X calculated / what does X mean / why' question. No card.",
+            inputSchema: z.object({ topic: z.enum(['rating', 'power', 'teamImpact', 'chemistry', 'card', 'all']) }),
+            toModelOutput: forModel,
+            execute: async ({ topic }) => {
+                const cal = await getRatingCalibration();
+                const all = topic === 'all';
+                const out: Record<string, unknown> = {};
+                if (all || topic === 'rating')
+                    out.rating = {
+                        summary: `A match rating out of 10. Everyone starts every game on ${cal.start.toFixed(2)}; every touch is valued by how much it changed the chance of your team scoring next versus theirs, goals/assists/saves add their own credit, and mistakes are charged when they happen. Raw points × ${cal.scale.toFixed(3)} (calibrated on ${cal.n} player-games so an ordinary game is about 7.0). One goal against costs any one player at most ${Math.abs(GOAL_BLAME_CAP * cal.scale).toFixed(2)}. Overtime is scaled back to 5 minutes. Clamped 1.0–10.0. A player's average rating is the plain average of their game ratings.`,
+                        bands: RATING_SCALE.map((b) => `${b.label}: ${Number.isFinite(b.min) ? `${b.min}+` : 'below'}`),
+                        lines: RATING_CATEGORIES.map((c) => ({
+                            category: c,
+                            lines: RATING_EVENTS.filter((e) => e.category === c).map((e) => ({
+                                line: e.label,
+                                effect: e.sign > 0 ? 'adds' : e.sign < 0 ? 'takes away' : 'either',
+                                rule: e.rule(cal.scale),
+                                what: e.more ?? e.info,
+                                experimental: e.experimental ? true : undefined
+                            }))
+                        }))
+                    };
+                if (all || topic === 'power')
+                    out.power = {
+                        summary: POWER_MORE,
+                        parts: `${Math.round(POWER_RATING_WEIGHT * 100)}% average match rating (pulled toward the group average with few games), ${Math.round((1 - POWER_RATING_WEIGHT) * 100)}% team impact. Both z-scored against the group, mixed, shrunk by games/(games+${POWER_SHRINK_GAMES}), shown as ${POWER_MEAN} + 14×z, clamped 1–99.`,
+                        tiers: POWER_TIERS.map((t) => `${t.label}: ${Number.isFinite(t.min) ? `${t.min}+` : 'below'}`)
+                    };
+                if (all || topic === 'teamImpact' || topic === 'power')
+                    out.teamImpact = {
+                        summary: 'The +/− shown as "team impact" next to Power: how many goals a game a player\'s team does better (+) or worse (−) with them on it than their teammates and opponents alone would predict. +0.40 ≈ 0.4 goals a game better; 0 is the group middle. 40% of Power; never changes match ratings.',
+                        detail: POWER_APM_MORE,
+                        settings: { ridgeLambda: POWER_LAMBDA, xgShare: POWER_XG_BLEND }
+                    };
+                if (all || topic === 'chemistry')
+                    out.chemistry = {
+                        summary: CHEMISTRY_MORE,
+                        pillars: CHEM_PILLARS.map((p) => ({ pillar: p.label, weight2v2: p.w2, weight3v3: p.w3, what: p.more ?? p.info }))
+                    };
+                if (all || topic === 'card')
+                    out.card = {
+                        summary: `Player cards on /players: the big number is Power; six attributes are group percentiles (1–99). ${CARD_STATS_INFO}`,
+                        attributes: CARD_STATS.map((c) => ({ code: c.code, attribute: c.label, what: c.info })),
+                        roles: Object.entries(ROLES).map(([code, r]) => ({ code, role: r.label, what: r.info }))
+                    };
+                return { ...out, ui: null };
+            }
+        }),
+
+        gameRating: tool({
+            description:
+                "Why a player got the rating they did in one game: the start, then every line that added or took away points. Pick the game by 'latest', 'best', 'worst', or a date (YYYY-MM-DD, latest game that day). Also lists their recent games so you can point to others. No card.",
+            inputSchema: z.object({
+                name: z.string().describe('Player name'),
+                pick: z.enum(['latest', 'best', 'worst', 'date']).default('latest'),
+                date: z.string().optional().describe('YYYY-MM-DD when pick is date')
+            }),
+            toModelOutput: forModel,
+            execute: async ({ name, pick, date }) => {
+                const p = find(name);
+                if (!p) return { ...unknown(name), ui: null };
+                const games = await prisma.gamePlayer.findMany({
+                    where: { playerId: p.id, rating: { not: null } },
+                    select: { gameId: true, rating: true, team: true, game: { select: { playedAt: true, blueScore: true, orangeScore: true } } },
+                    orderBy: { game: { playedAt: 'desc' } }
+                });
+                if (!games.length) return { error: `${p.name} has no rated games.`, ui: null };
+                let g = games[0];
+                if (pick === 'best') g = games.reduce((x, y) => ((y.rating ?? 0) > (x.rating ?? 0) ? y : x));
+                if (pick === 'worst') g = games.reduce((x, y) => ((y.rating ?? 10) < (x.rating ?? 10) ? y : x));
+                if (pick === 'date' && date) {
+                    const hit = games.find((x) => x.game.playedAt.toISOString().slice(0, 10) === date);
+                    if (!hit) return { error: `${p.name} has no game on ${date}.`, recent: games.slice(0, 8).map((x) => x.game.playedAt.toISOString().slice(0, 10)), ui: null };
+                    g = hit;
+                }
+                const info = await gameRatingInfo(g.gameId, p.id);
+                if (!info) return { error: 'No breakdown for that game.', ui: null };
+                const own = g.team === 0 ? g.game.blueScore : g.game.orangeScore;
+                const opp = g.team === 0 ? g.game.orangeScore : g.game.blueScore;
+                const line = (x: { label: string; count: number; points: number }) => ({ line: x.label, times: x.count || undefined, points: r2(x.points) });
+                return {
+                    player: p.name,
+                    date: g.game.playedAt.toISOString().slice(0, 10),
+                    result: `${own > opp ? 'won' : 'lost'} ${own}-${opp}`,
+                    rating: r1(info.rating),
+                    start: r2(info.breakdown.start),
+                    added: info.breakdown.plus.map(line),
+                    takenAway: info.breakdown.minus.map(line),
+                    note: 'start + added + takenAway = rating (before rounding and the 1–10 clamp). The game page lists every moment.',
+                    recent: games.slice(0, 8).map((x) => ({ date: x.game.playedAt.toISOString().slice(0, 10), rating: r1(x.rating) })),
+                    ui: null
+                };
+            }
         }),
 
         playerReport: tool({
