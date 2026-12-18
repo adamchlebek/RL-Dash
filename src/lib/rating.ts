@@ -91,8 +91,10 @@ export const RATING_TARGET_SD = 1.0;
  *     with nobody able to get back to the goal mouth within 1 s and the ball within 3,000 uu),
  *     not the danger right after it; a ball predicted to go in isn't a miss.
  *     Own goals: a touch on a ball the prediction already had going into that net is a deflection.
+ * 12: no rating change; adds each player's point drought (longest live stretch without a
+ *     scoreboard point) for the records.
  */
-export const RATING_MODEL_VERSION = 11;
+export const RATING_MODEL_VERSION = 12;
 
 /**
  * A player's average rating, the one number shown everywhere (overview

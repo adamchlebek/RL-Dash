@@ -45,7 +45,7 @@ const WHEN: Record<string, FieldDef> = {
 };
 
 /** GamePlayer's numeric columns, from the Prisma schema (descriptions from its /// comments). */
-const SKIP_COLS = new Set(['team', 'ratingParts', 'ratingMoments', 'loadout', 'camera', 'heatmap', 'boostPads', 'raw']);
+const SKIP_COLS = new Set(['team', 'ratingParts', 'ratingMoments', 'loadout', 'camera', 'heatmap', 'boostPads', 'raw', 'postMunchTimes', 'pointDroughtAt']);
 const COL_DESC: Record<string, string> = {
     rating: 'match rating out of 10 (≈7 ordinary)',
     score: 'in-game points',

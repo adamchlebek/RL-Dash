@@ -259,6 +259,12 @@ model GamePlayer {
   errorsToGoal      Int   @default(0) @map("errors_to_goal")
   /// Seconds on (near) empty boost as last defender with the ball in your half.
   emptyTankTime     Float @default(0) @map("empty_tank_time")
+  /// Longest live-play stretch without earning a scoreboard point (s), and the replay time it began.
+  pointDrought      Float @default(0) @map("point_drought")
+  pointDroughtAt    Float? @map("point_drought_at")
+  /// Solo crashes into a goal post or the crossbar that left the car out of control, and their replay times.
+  postsMunched      Int   @default(0) @map("posts_munched")
+  postMunchTimes    Float[] @default([]) @map("post_munch_times")
 
   // saves & chances (parser v3+; xG from the threat model, see src/lib/rating/plays.ts)
   /// Saves weighted by the post-shot xG they stopped.

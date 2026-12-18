@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Play, Skull, Target, Wind } from 'lucide-react';
+import { Car, Play, Skull, Target, Wind } from 'lucide-react';
 import { type HallOfShame as Shame, type ShameCount, type ShameMoment } from '@/lib/roast';
 import { Avatar } from '@/components/ui/primitives';
 import { watchHref } from '@/components/viewer/links';
@@ -108,10 +108,10 @@ function MomentRow({ m, badge }: { m: ShameMoment; badge?: string | null }): Rea
     );
 }
 
-/** The moments everyone wants to forget: open-net misses, whiffs that cost a goal and own goals. */
+/** The moments everyone wants to forget: open-net misses, whiffs that cost a goal, own goals and posts munched. */
 export function HallOfShame({ data }: { data: Shame }): React.ReactElement {
     return (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-4">
             <Card
                 title="Open-net misses"
                 icon={<Target />}
@@ -150,6 +150,19 @@ export function HallOfShame({ data }: { data: Shame }): React.ReactElement {
             >
                 {data.ownGoals.slice(0, WORST).map((m, i) => (
                     <MomentRow key={i} m={m} badge={m.xg != null ? `${Math.round(m.xg * 100)}% avoidable` : null} />
+                ))}
+            </Card>
+            <Card
+                title="Posts munched"
+                icon={<Car />}
+                tone="orange"
+                unit="munched"
+                tally={data.tally.postMunches}
+                empty="Nobody has eaten a post yet."
+                info="Driving or flying into a goal post or the crossbar at speed with nobody else around and the ball nowhere near, then going dead: under half the speed and off your wheels for the next half second. Most recent first."
+            >
+                {data.postMunches.slice(0, WORST).map((m, i) => (
+                    <MomentRow key={i} m={m} />
                 ))}
             </Card>
         </div>

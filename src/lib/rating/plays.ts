@@ -411,6 +411,11 @@ export interface PlayerPlayStats {
     goalsFaced: number;
     openNetMisses: number;
     ownGoals: number;
+    /** Longest stretch of live play without earning a single scoreboard point (s), and when it started. */
+    pointDrought: number;
+    pointDroughtAt: number | null;
+    /** Solo crashes into a goal post or the crossbar that left the car out of control (replay times). */
+    postMunches: number[];
 }
 
 /** Extra data for a stat event row (matched at ingest by type, player and time). */
@@ -529,7 +534,10 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
                     xgFaced: 0,
                     goalsFaced: 0,
                     openNetMisses: 0,
-                    ownGoals: 0
+                    ownGoals: 0,
+                    pointDrought: 0,
+                    pointDroughtAt: null,
+                    postMunches: []
                 })
             );
         return s;
@@ -638,6 +646,87 @@ export function analyzePlays(analysis: Analysis, winner: number | null): PlaysRe
     }
     const ttbAt = ttbSampler(tr);
     const keyAt = (idx: number) => tr.players[idx]?.key ?? null;
+
+    // ── posts munched: a hard solo impact on a goal post or the crossbar, then no control ──
+    // Posts are the vertical bars at x = ±893, y = ±5120 (0–643 up); the bar runs between them at z = 643.
+    // An impact is a sudden velocity change (≥ 700 uu/s in one sample, from ≥ 900 uu/s) with the car's
+    // body over the frame (not the back wall beside it), nobody within 500 uu and the ball well away
+    // (not a challenge or a touch). "Munched" also needs the car to stay dead after: under half its old
+    // speed for the next half second and not back on its wheels (floor or wall) for most of it.
+    {
+        const nearFrame = (x: number, y: number, z: number) => {
+            const ay = Math.abs(y);
+            const ax = Math.abs(x);
+            if (Math.abs(ay - 5120) > 110) return null;
+            if (z < 643 + 40 && ax < 893 + 45 && Math.hypot(ax - 893, ay - 5120) < 110) return 'post';
+            if (ax < 893 && Math.abs(z - 643) < 90) return 'bar';
+            return null;
+        };
+        for (const p of tr.players) {
+            let lastAt = -Infinity;
+            for (let i = 1; i < tr.n; i++) {
+                if (!tr.isLive(i) || !tr.isLive(i - 1)) continue;
+                const t = tr.t[i];
+                const dt = t - tr.t[i - 1];
+                if (dt <= 0 || dt > 0.2 || t - lastAt < 2) continue;
+                const c0 = tr.car(p.idx, i - 1);
+                const c1 = tr.car(p.idx, i);
+                if (!c0.present || !c1.present) continue;
+                const s0 = Math.hypot(c0.vx, c0.vy, c0.vz);
+                if (s0 < 900) continue;
+                const kind = nearFrame(c1.x, c1.y, c1.z) ?? nearFrame(c0.x, c0.y, c0.z);
+                if (!kind) continue;
+                const dvh = Math.hypot(c1.vx - c0.vx, c1.vy - c0.vy);
+                const dvz = Math.abs(c1.vz - c0.vz);
+                if (kind === 'post' ? dvh < 700 : Math.hypot(dvh, dvz) < 700) continue;
+                const b = tr.ball(i);
+                if (Math.hypot(b.x - c1.x, b.y - c1.y, b.z - c1.z) < 400) continue;
+                let alone = true;
+                for (const q of tr.players) {
+                    if (q.idx === p.idx) continue;
+                    const o = tr.car(q.idx, i);
+                    if (o.present && Math.hypot(o.x - c1.x, o.y - c1.y, o.z - c1.z) < 500) alone = false;
+                }
+                if (!alone) continue;
+                // Dead after it: slow, and not back on its wheels.
+                let n = 0;
+                let wheels = 0;
+                let speed = 0;
+                for (let j = i; j < tr.n && tr.t[j] - t <= 0.5; j++) {
+                    const c = tr.car(p.idx, j);
+                    if (!c.present || !tr.isLive(j)) break;
+                    n++;
+                    if (c.grounded || c.onWall) wheels++;
+                    speed += Math.hypot(c.vx, c.vy, c.vz);
+                }
+                if (n < 3 || speed / n >= 0.5 * s0 || wheels / n > 0.3) continue;
+                st(p.key).postMunches.push(Math.round(t * 10) / 10);
+                lastAt = t;
+            }
+        }
+    }
+
+    // ── point drought: the longest live-play stretch between scoreboard points (MatchScore +) ──
+    if (gev && tr.live.length) {
+        const liveBetween = (a: number, b: number) => tr.live.reduce((sum, [s0, s1]) => sum + Math.max(0, Math.min(b, s1) - Math.max(a, s0)), 0);
+        const start = tr.live[0][0];
+        const end = tr.live[tr.live.length - 1][1];
+        for (const p of tr.players) {
+            const times = gev.score.filter((e) => e.player === p.idx && e.delta > 0).map((e) => e.t).sort((a, b) => a - b);
+            const marks = [start, ...times.filter((t) => t > start && t < end), end];
+            let best = 0;
+            let at: number | null = null;
+            for (let i = 1; i < marks.length; i++) {
+                const d = liveBetween(marks[i - 1], marks[i]);
+                if (d > best) {
+                    best = d;
+                    at = marks[i - 1];
+                }
+            }
+            st(p.key).pointDrought = Math.round(best * 10) / 10;
+            st(p.key).pointDroughtAt = at == null ? null : Math.round(at * 10) / 10;
+        }
+    }
     /** Seconds (null = can't get there within 4 s) for each player to reach the ball, at sample i. */
     const quickest = (team: 0 | 1, i: number, except?: string) => {
         const row = ttbAt(i);

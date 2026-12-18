@@ -49,6 +49,10 @@ const LINE = {
     avgBoost: true,
     bpm: true,
     boostStolen: true,
+    pointDrought: true,
+    pointDroughtAt: true,
+    postsMunched: true,
+    postMunchTimes: true,
     boostUsed: true,
     distance: true,
     trackedTime: true,
@@ -523,7 +527,8 @@ async function getOverviewUncached(mode: Mode = 'all') {
         pick: (l: Line) => number | null,
         fmt: (v: number) => string,
         lowest = false,
-        moments?: string
+        moments?: string,
+        at?: (l: Line) => number | null
     ): (StatRecord & { lineId: string }) | null => {
         let best: Line | null = null;
         let bestV = lowest ? Infinity : -Infinity;
@@ -542,7 +547,7 @@ async function getOverviewUncached(mode: Mode = 'all') {
             who: [who(best)],
             game: ref(best.gameId),
             lineId: best.id,
-            watch: watchLink(best.gameId, { player: best.id, moments })
+            watch: watchLink(best.gameId, { player: best.id, moments, t: at?.(best) ?? undefined })
         };
     };
 
@@ -668,7 +673,21 @@ async function getOverviewUncached(mode: Mode = 'all') {
             true
         ),
         boostUsed: lineRecord((l) => l.boostUsed, int),
-        lowBoostUsed: lineRecord((l) => (l.trackedTime > 0 ? l.boostUsed : null), int, true)
+        lowBoostUsed: lineRecord((l) => (l.trackedTime > 0 ? l.boostUsed : null), int, true),
+        pointDrought: lineRecord(
+            (l) => l.pointDrought,
+            (v) => `${Math.floor(Math.round(v) / 60)}:${String(Math.round(v) % 60).padStart(2, '0')}`,
+            false,
+            undefined,
+            (l) => l.pointDroughtAt
+        ),
+        postsMunched: lineRecord(
+            (l) => l.postsMunched,
+            int,
+            false,
+            undefined,
+            (l) => l.postMunchTimes[0] ?? null
+        )
     };
 
     // Goals: hardest/softest by ball speed, and quickest after a kickoff

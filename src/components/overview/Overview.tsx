@@ -79,6 +79,9 @@ import { getRecentGames } from '@/lib/queries';
 import { getGoalProfiles, getRatingBreakdown } from '@/lib/insights';
 import { RatingRanking } from '@/components/overview/RatingRanking';
 import { getPower } from '@/lib/powerQueries';
+import { getRecentChanges } from '@/lib/recentChanges';
+import { RecentChanges } from '@/components/overview/RecentChanges';
+import type { StatRecord } from '@/lib/aggregate';
 import { POWER_INFO, POWER_MORE, powerCells } from '@/lib/power';
 import { HallOfShame } from '@/components/overview/HallOfShame';
 import { getHallOfShame } from '@/lib/roast';
@@ -247,7 +250,8 @@ async function overviewData(mode: Mode, tz: string) {
         weightState,
         chem,
         powerRes,
-        MODES
+        MODES,
+        changes
     ] = await Promise.all([
         getOverview(mode),
         getRecentGames(8),
@@ -260,7 +264,8 @@ async function overviewData(mode: Mode, tz: string) {
         getWeightState(),
         getChemistry(),
         getPower(mode === 'all' ? undefined : Number(mode)),
-        getModeOptions()
+        getModeOptions(),
+        getRecentChanges(mode === 'all' ? undefined : Number(mode))
     ]);
     const power = powerCells(powerRes);
     const chemRated = chem.duos.filter((d) => d.score != null);
@@ -311,6 +316,7 @@ async function overviewData(mode: Mode, tz: string) {
         chem,
         powerRes,
         MODES,
+        changes,
         power,
         chemRated,
         chemBest,
@@ -342,6 +348,38 @@ const OVERVIEW_REST_IDS = [
     'recent-games'
 ];
 
+/** Records whose game is in the latest night (for "What changed"). */
+function newRecords(o: Awaited<ReturnType<typeof getOverview>>, gameIds: string[]): { label: string; record: StatRecord }[] {
+    const night = new Set(gameIds);
+    const L = o.lineRecords;
+    const G = o.gameRecords;
+    const Q = o.goalRecords;
+    const all: [string, StatRecord | null | undefined][] = [
+        ['Highest rating', L.rating],
+        ['Lowest rating', L.lowRating],
+        ['Most points', L.score],
+        ['Most goals', L.goals],
+        ['Most assists', L.assists],
+        ['Most saves', L.saves],
+        ['Most shots', L.shots],
+        ['Most demos', L.demos],
+        ['Most touches', L.touches],
+        ['Highest xG', L.xg],
+        ['Hardest hit', L.hardestHit],
+        ['Fastest average speed', L.fastest],
+        ['Most boost stolen', L.stolen],
+        ['Longest point drought', L.pointDrought],
+        ['Most posts munched in a game', L.postsMunched],
+        ['Biggest win', G.biggestWin],
+        ['Biggest comeback', G.biggestComeback],
+        ['Longest game', G.longest],
+        ['Highest-scoring game', G.highestScoring],
+        ['Fastest goal', Q.fastestShot],
+        ['Quickest goal off a kickoff', Q.quickest]
+    ];
+    return all.filter((x): x is [string, StatRecord] => !!x[1]?.game && night.has(x[1].game.gameId)).map(([label, record]) => ({ label, record }));
+}
+
 /** The overview: header, leaderboard and ranking here; the rest streams in after (OverviewRest). */
 export async function Overview({
     mode,
@@ -354,7 +392,7 @@ export async function Overview({
     tzParam: string | null;
     sp: Record<string, string | string[] | undefined>;
 }): Promise<React.ReactElement> {
-    const { o, ratings, ratingCal, weightState, MODES, power, P, rateMin } = await overviewData(
+    const { o, ratings, ratingCal, weightState, MODES, power, P, rateMin, changes } = await overviewData(
         mode,
         tz
     );
@@ -454,6 +492,7 @@ export async function Overview({
                 </div>
             ) : (
                 <>
+                    {changes && <RecentChanges c={changes} records={newRecords(o, changes.gameIds)} />}
                     {/* Leaderboard */}
                     <section id="leaderboard" className="scroll-mt-28">
                         <SectionTitle
@@ -1308,6 +1347,20 @@ export async function OverviewRest({
                         icon={<Rocket />}
                         tone="orange"
                         record={o.lineRecords.stolen}
+                    />
+                    <RecordCard
+                        label="Longest point drought"
+                        info="The longest stretch of live play one player went without earning a single scoreboard point (touches, shots, clears, saves… all count). Kickoff countdowns and goal replays don't count."
+                        icon={<Hourglass />}
+                        tone="red"
+                        record={o.lineRecords.pointDrought}
+                    />
+                    <RecordCard
+                        label="Most posts munched in a game"
+                        info="Solo crashes into a goal post or the crossbar at speed, nobody around, that left the car dead for a moment after. The full list is in the hall of shame."
+                        icon={<Car />}
+                        tone="red"
+                        record={o.lineRecords.postsMunched}
                     />
                 </div>
                 <RecordSubGroup

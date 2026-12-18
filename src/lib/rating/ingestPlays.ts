@@ -46,6 +46,10 @@ export interface PlayColumns {
     goalsFaced: number;
     openNetMisses: number;
     ownGoals: number;
+    pointDrought: number;
+    pointDroughtAt: number | null;
+    postsMunched: number;
+    postMunchTimes: number[];
 }
 
 export const EMPTY_PLAY_COLUMNS: PlayColumns = {
@@ -67,7 +71,11 @@ export const EMPTY_PLAY_COLUMNS: PlayColumns = {
     xgFaced: 0,
     goalsFaced: 0,
     openNetMisses: 0,
-    ownGoals: 0
+    ownGoals: 0,
+    pointDrought: 0,
+    pointDroughtAt: null,
+    postsMunched: 0,
+    postMunchTimes: []
 };
 
 interface EventRowLike {
@@ -130,7 +138,11 @@ export function playsForIngest(analysis: Analysis, winner: number, idOf: (key: s
             xgFaced: r3(s.xgFaced),
             goalsFaced: s.goalsFaced,
             openNetMisses: s.openNetMisses,
-            ownGoals: s.ownGoals
+            ownGoals: s.ownGoals,
+            pointDrought: s.pointDrought,
+            pointDroughtAt: s.pointDroughtAt,
+            postsMunched: s.postMunches.length,
+            postMunchTimes: s.postMunches
         });
     }
 

@@ -135,8 +135,10 @@ export interface HallOfShame {
     openNetMisses: ShameMoment[];
     costlyWhiffs: ShameMoment[];
     ownGoals: ShameMoment[];
+    /** Solo crashes into the post or crossbar that left the car dead (rating/plays.ts postMunches). */
+    postMunches: ShameMoment[];
     /** Tallies per player for each list. */
-    tally: { openNetMisses: ShameCount[]; costlyWhiffs: ShameCount[]; ownGoals: ShameCount[] };
+    tally: { openNetMisses: ShameCount[]; costlyWhiffs: ShameCount[]; ownGoals: ShameCount[]; postMunches: ShameCount[] };
     revenge: DemoRevenge;
 }
 
@@ -153,11 +155,15 @@ const getHallOfShameUncached = cache(async (): Promise<HallOfShame> => {
         game: { select: { playedAt: true } },
         player: { select: { id: true, playerId: true, player: { select: { name: true, imageUrl: true } } } }
     } as const;
-    const [misses, whiffs, ownGoalEvents, revenge] = await Promise.all([
+    const [misses, whiffs, ownGoalEvents, revenge, munchLines] = await Promise.all([
         prisma.gameEvent.findMany({ where: { tags: { has: 'open_net_miss' } }, select }),
         prisma.gameEvent.findMany({ where: { type: 'whiff', tags: { has: 'led_to_goal' } }, select }),
         prisma.gameEvent.findMany({ where: { type: 'goal', tags: { has: 'own_goal' } }, select }),
-        getDemoRevenge()
+        getDemoRevenge(),
+        prisma.gamePlayer.findMany({
+            where: { postsMunched: { gt: 0 } },
+            select: { id: true, gameId: true, playerId: true, postMunchTimes: true, game: { select: { playedAt: true } }, player: { select: { name: true, imageUrl: true } } }
+        })
     ]);
 
     // Own goals are credited to the scorer's team; the culprit is in data.ownGoalBy (a game-player id).
@@ -229,6 +235,20 @@ const getHallOfShameUncached = cache(async (): Promise<HallOfShame> => {
         // Worst first: the most avoidable (least danger before the touch), then most recent.
         .sort((a, b) => (b.xg ?? -1) - (a.xg ?? -1) || b.playedAt.getTime() - a.playedAt.getTime());
 
+    const postMunches: ShameMoment[] = munchLines
+        .flatMap((l) =>
+            l.postMunchTimes.map((t) => ({
+                gameId: l.gameId,
+                gpId: l.id,
+                time: t,
+                playedAt: l.game.playedAt,
+                who: { playerId: l.playerId, name: l.player.name, img: l.player.imageUrl },
+                xg: null,
+                detail: l.postMunchTimes.length > 1 ? `munched the post (${l.postMunchTimes.length} that game)` : 'munched the post'
+            }))
+        )
+        .sort((a, b) => b.playedAt.getTime() - a.playedAt.getTime() || b.time - a.time);
+
     const tallyOf = (list: ShameMoment[]): ShameCount[] => {
         const m = new Map<string, ShameCount>();
         for (const x of list) {
@@ -243,7 +263,8 @@ const getHallOfShameUncached = cache(async (): Promise<HallOfShame> => {
         openNetMisses,
         costlyWhiffs,
         ownGoals,
-        tally: { openNetMisses: tallyOf(openNetMisses), costlyWhiffs: tallyOf(costlyWhiffs), ownGoals: tallyOf(ownGoals) },
+        postMunches,
+        tally: { openNetMisses: tallyOf(openNetMisses), costlyWhiffs: tallyOf(costlyWhiffs), ownGoals: tallyOf(ownGoals), postMunches: tallyOf(postMunches) },
         revenge
     };
 });

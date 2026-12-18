@@ -105,6 +105,8 @@ export const STATS: StatDef[] = [
     s('caught-ahead', 'Caught upfield', 'caughtAhead', 'count', ['caught ahead', 'out of position', 'caught upfield'], 'Goals let in while they were stranded ahead of play.', { asc: true, section: 'leaders-defense' }),
     s('low-boost-concedes', 'Empty-tank concedes', 'concededLowBoost', 'count', ['low boost', 'no boost', 'empty tank'], 'Goals let in while they defended with under 10 boost.', { asc: true, section: 'leaders-defense' }),
     s('whiffs', 'Whiffs', 'whiffs', 'count', ['whiff', 'miss', 'missed'], 'Going for the ball and missing it.', { event: 'whiff', asc: true, section: 'leaders-defense' }),
+    s('posts-munched', 'Posts munched', 'postsMunched', 'count', ['post', 'munch', 'munched', 'crossbar', 'crash', 'ate the post'], 'Solo crashes into a goal post or the crossbar at speed that left the car dead.', { asc: true, section: 'hall-of-shame' }),
+    s('point-drought', 'Point drought', 'pointDrought', 'seconds', ['drought', 'no points', '0 points', 'zero points', 'invisible'], 'Longest live-play stretch in a game without earning a single scoreboard point.', { asc: true, section: 'single-game-records' }),
     s('time-demolished', 'Time demolished', 'timeDemolished', 'seconds', ['dead', 'respawn'], 'Seconds per game spent waiting to respawn.', { asc: true, section: 'leaders-defense' }),
     // boost & movement
     s('boost-stolen', 'Boost stolen', 'boostStolen', 'avg', ['steal', 'stolen', 'boost steal'], "Boost taken from pads in the opponent's half per game.", { section: 'leaders-boost' }),
